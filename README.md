@@ -18,7 +18,7 @@
 
 ## 빠른 시작
 
-macOS 기준이며 Rust 1.89 이상이 필요합니다(윈도우도 가능합니다). Rust 없이 쓰려면 [Docker로 실행](docs/docker.md)하세요.
+macOS 기준이며 Rust 1.89 이상이 필요합니다. Windows는 [아래](#windows에서-빌드)를 보세요. Rust 없이 쓰려면 [Docker로 실행](docs/docker.md)하세요.
 
 1. Rust를 설치합니다. 이미 rustup이 있으면 `rustup update stable`만 하면 됩니다.
 
@@ -57,6 +57,68 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다(윈도우도 가능합니
    tt 005930 AAPL                             # 토스 실시간 호가
    to buy 005930 1 -p 70000 --dry-run         # 보낼 주문만 확인 (전송 안 함)
    ```
+
+### Windows에서 빌드
+
+Windows 10·11(x64)의 PowerShell에서 합니다. 화면은 Windows Terminal에서 가장 잘 보입니다.
+
+1. C++ 빌드 도구(링커), Rust, Git을 설치합니다. 끝나면 터미널을 새로 엽니다. 이미 있는 것은 건너뛰세요.
+
+   ```powershell
+   winget install --id Microsoft.VisualStudio.Community --source winget --override "--wait --passive --add Microsoft.VisualStudio.Workload.NativeDesktop --includeRecommended"
+   winget install --id Rustlang.Rustup --source winget
+   winget install --id Git.Git --source winget
+   ```
+
+2. 저장소를 받아 빌드합니다. 실행 파일은 `target\release\`에 `.exe`로 생깁니다.
+
+   ```powershell
+   cd $HOME
+   git clone https://github.com/snapbuy/tossinvest.git
+   cd tossinvest
+   rustup default stable
+   cargo --version                 # 1.89 이상이면 완료
+   cargo build --release
+   ```
+
+3. PowerShell 프로필을 엽니다.
+
+   ```powershell
+   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned     # 프로필 실행 허용 (한 번만)
+   if (!(Test-Path $PROFILE)) { New-Item -ItemType File -Force $PROFILE }
+   notepad $PROFILE
+   ```
+
+   아래 내용을 넣고 저장한 뒤 터미널을 새로 엽니다. 쓰는 증권사의 키만 있으면 됩니다.
+
+   ```powershell
+   $env:HOME = $HOME
+   $env:COLUMNS = $Host.UI.RawUI.WindowSize.Width
+   $env:LINES = $Host.UI.RawUI.WindowSize.Height
+
+   $env:TOSS_CLIENT_ID = '발급받은 클라이언트 키'
+   $env:TOSS_CLIENT_SECRET = '발급받은 비밀 키'
+   $env:KIWOOM_APP_KEY = '시세용 앱키'
+   $env:KIWOOM_SECRET_KEY = '시세용 시크릿키'
+   $env:KIWOOM_REAL_APP_KEY = '실전투자 앱키'
+   $env:KIWOOM_REAL_SECRET_KEY = '실전투자 시크릿키'
+
+   $TOSSINVEST = "$HOME\tossinvest\target\release"
+   Set-Alias tt "$TOSSINVEST\toss-ticker.exe"
+   Set-Alias to "$TOSSINVEST\toss-order.exe"
+   Set-Alias kt "$TOSSINVEST\kiwoom-ticker.exe"
+   Set-Alias ko "$TOSSINVEST\kiwoom-order.exe"
+   function ttw { tt watch @args }
+   ```
+
+4. 실행 명령은 macOS와 같습니다: `tt 005930 AAPL`
+
+macOS와 다른 점:
+
+- `HOME`은 꼭 필요합니다. Windows에는 이 환경변수가 없어서, 빠지면 관심종목·주문 기록·토큰을 저장할 위치를 찾지 못합니다.
+- 창 크기를 스스로 읽지 못해 `COLUMNS`·`LINES` 값을 씁니다. 창 크기를 바꿨다면 터미널을 새로 여세요.
+- 실시간 화면의 키 입력은 동작하지 않습니다. `sml`의 종목 선택은 쓸 수 없고, `toss-order status`의 주문 취소는 `toss-order cancel <주문ID>`로 하세요.
+- 다시 빌드할 때 `액세스가 거부되었습니다`가 나오면 실행 중인 프로그램을 먼저 종료하세요.
 
 ## 명령 레퍼런스
 

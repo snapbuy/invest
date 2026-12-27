@@ -65,12 +65,48 @@ pub async fn fetch_daily_many(
 
 /// 일봉 count개를 주어진 토큰으로 페이지를 넘기며 받는다 (오래된 봉이 먼저)
 pub async fn fetch_daily_token(http: &reqwest::Client, token: &str, symbol: &str, count: usize) -> Result<Vec<Candle>> {
+    fetch_token(http, token, symbol, "1d", count, |_| false).await
+}
+
+/// 최근 1분봉 (오래된 봉이 먼저). 날짜가 `dates`개를 넘게 모이거나 `max`개가 되면 멈춘다.
+/// 시간외 거래가 많은 종목은 하루 봉이 많아 개수만으로는 며칠치인지 알 수 없다
+pub async fn fetch_minutes(
+    http: &reqwest::Client,
+    auth: &mut TokenCache,
+    symbol: &str,
+    dates: usize,
+    max: usize,
+) -> Result<Vec<Candle>> {
+    let enough = |cs: &[Candle]| {
+        let mut n = 0;
+        let mut day = "";
+        for d in cs.iter().filter_map(|c| c.ts.get(..10)) {
+            if d != day {
+                n += 1;
+                day = d;
+            }
+        }
+        n > dates
+    };
+    crate::toss::with_token(auth, |token| async move { fetch_token(http, &token, symbol, "1m", max, enough).await })
+        .await
+}
+
+/// 봉 count개를 페이지를 넘기며 받는다 (오래된 봉이 먼저). `enough`(최신이 먼저인 목록)가 참이면 일찍 멈춤
+async fn fetch_token(
+    http: &reqwest::Client,
+    token: &str,
+    symbol: &str,
+    interval: &str,
+    count: usize,
+    enough: impl Fn(&[Candle]) -> bool,
+) -> Result<Vec<Candle>> {
     let mut before: Option<String> = None;
     let mut out: Vec<Candle> = Vec::new();
     let mut seen = HashSet::new();
     while out.len() < count {
         let n = (count - out.len()).min(PAGE).to_string();
-        let mut q = vec![("symbol", symbol), ("interval", "1d"), ("count", n.as_str()), ("adjusted", "true")];
+        let mut q = vec![("symbol", symbol), ("interval", interval), ("count", n.as_str()), ("adjusted", "true")];
         if let Some(b) = &before {
             q.push(("before", b.as_str()));
         }
@@ -89,7 +125,7 @@ pub async fn fetch_daily_token(http: &reqwest::Client, token: &str, symbol: &str
             }
         }
         before = result["nextBefore"].as_str().map(String::from);
-        if before.is_none() || out.len() == before_len {
+        if before.is_none() || out.len() == before_len || enough(&out) {
             break;
         }
     }

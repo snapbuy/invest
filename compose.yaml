@@ -9,7 +9,8 @@ services:
     image: toss-ticker
     env_file: .env          # TOSS_CLIENT_ID / TOSS_CLIENT_SECRET
     volumes:
-      - toss-data:/data     # 관심종목 파일(/data/watchlist) 유지
+      - toss-data:/data     # 관심종목·토큰·주문 기록·일봉 캐시 유지
+    init: true              # Ctrl-C 처리가 없는 명령도 신호를 받으면 끝나도록
     stdin_open: true        # watch, sml, chart 같은 화면 갱신 모드는 TTY 필요
     tty: true
 

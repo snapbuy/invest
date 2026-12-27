@@ -1,6 +1,6 @@
 //! `toss-ticker chart`: 캔들(OHLCV)을 받아 터미널에 캔들차트·선차트로 그린다
 //!
-//! 데이터는 REST GET /api/v1/candles (일봉 1d, 분봉 1m — 분봉은 국내만). 한 번에 최대 200개라
+//! 데이터는 REST GET /api/v1/candles (일봉 1d, 분봉 1m). 미국은 체결이 없던 분의 봉이 오지 않는다. 한 번에 최대 200개라
 //! 더 많이 요청하면 응답의 nextBefore로 이어서 받는다. 화면보다 봉이 많으면 여러 봉을 한 칸으로 묶는다.
 
 use std::{
@@ -36,7 +36,7 @@ pub const USAGE: &str = "\
 
   봉 단위:
     -d, --daily      일봉 (기본)
-    -m, --minute     분봉 (국내 종목만 — 토스 Open API 제한)
+    -m, --minute     1분봉 (국내 2022-11-23, 미국 2021-12-01부터. 시각은 한국 시간)
     -i, --interval I 1d 또는 1m 으로 지정 (종목 뒤에 1d / 1m 만 써도 됨)
 
   옵션:
@@ -57,6 +57,7 @@ pub const USAGE: &str = "\
 
   예: toss-ticker chart NVDA
       toss-ticker chart 005930 -m
+      toss-ticker chart NVDA -m
       toss-ticker chart AAPL -n 500 --line";
 
 // ───────────────────────── 옵션 ─────────────────────────
@@ -137,9 +138,6 @@ pub fn parse_args(args: &[String]) -> Result<Opts> {
     }
     if let Some(extra) = pos.next() {
         bail!("인자가 너무 많습니다: {extra}\n\n{USAGE}");
-    }
-    if o.minute && !is_kr(&o.symbol) {
-        bail!("분봉(1m)은 국내 종목(KOSPI·KOSDAQ)만 지원합니다 (토스 Open API 제한). 해외 종목은 1d로 보세요.");
     }
     Ok(o)
 }
@@ -469,12 +467,12 @@ mod tests {
         assert_eq!(o.count, Some(50));
         assert!(args("005930 1m -e 1").unwrap().every == Some(MIN_EVERY_SECS));
         assert!(args("005930 --once").unwrap().once);
-        assert!(format!("{:#}", args("NVDA 1m").unwrap_err()).contains("국내"));
+        assert!(args("NVDA 1m").unwrap().minute);
         assert!(args("NVDA 5m").is_err());
         assert!(args("005930 -m").unwrap().minute);
         assert!(args("005930 --interval 1m").unwrap().minute);
         assert!(!args("005930 -m --daily").unwrap().minute); // 마지막 지정이 이김
-        assert!(format!("{:#}", args("NVDA --minute").unwrap_err()).contains("국내"));
+        assert!(args("NVDA --minute").unwrap().minute);
         assert!(args("005930 1m -d").is_err());
         assert!(args("").is_err());
         assert_eq!(args("AAPL --before 2026-06-30").unwrap().before.as_deref(), Some("2026-06-30T23:59:59+09:00"));

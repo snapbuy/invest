@@ -257,7 +257,8 @@ def toss_book(s):
 # ---------------------------------------------------------------- kiwoom REST (TR은 api-id 헤더로 고른다)
 
 def kiwoom(tr, path, body):
-    s = body.get("stk_cd", "").removeprefix("A")
+    s = body.get("stk_cd", "")
+    s = s[1:] if len(s) == 7 and s[0] == "A" and kr(s[1:]) else s  # "A005930"만 떼고 AAPL은 그대로
     hms = datetime.now(KST).strftime("%H%M%S")
     if path == "/oauth2/token":
         return {"token": "mock-kiwoom-token", "token_type": "bearer", "expires_dt": "20991231235959"}

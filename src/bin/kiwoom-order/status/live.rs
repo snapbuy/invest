@@ -26,7 +26,9 @@ use tokio::{
     time::{interval, sleep_until, Instant},
 };
 use tossinvest_brokers::{
-    kiwoom::{num, take_status_seat, us_item, Config, Event, RealData, Realtime, StatusSeat, TokenManager},
+    kiwoom::{
+        num, take_status_seat, unix_now, us_first, us_item, Config, Event, RealData, Realtime, StatusSeat, TokenManager,
+    },
     kiwoom_rest::quote,
 };
 use tossinvest_tui::{
@@ -202,13 +204,6 @@ async fn find_exchanges(t: TokenManager, symbols: Vec<String>) -> Vec<(String, S
     out
 }
 
-/// 실시간을 미국에 쓸 시각인지. 평일 08:00~20:00(한국 시간, 넥스트레이드 포함 거래 시간)은 국내, 나머지는 미국
-fn us_first(now: i64) -> bool {
-    let kst = now + 9 * 3600;
-    let weekday = (kst.div_euclid(86_400) + 4).rem_euclid(7); // 0 = 일요일
-    !((1..=5).contains(&weekday) && (8 * 3600..20 * 3600).contains(&kst.rem_euclid(86_400)))
-}
-
 struct Live {
     kr: Feed,
     us: Feed,
@@ -273,7 +268,7 @@ impl Live {
             return;
         }
         let old = if self.use_us { &mut self.us } else { &mut self.kr };
-        let was_on = old.rt.take().inspect(|(rt, _)| rt.shutdown()).is_some();
+        let was_on = old.rt.take().inspect(|(rt, _)| rt.pause()).is_some();
         old.paused = false;
         self.use_us = us;
         if was_on {
@@ -282,7 +277,7 @@ impl Live {
     }
 
     /// 직접 고르지 않았으면 시각에 맞춘다. 밀려나 멈춘 동안에는 상대를 끊지 않도록 그대로 둔다
-    fn follow_clock(&mut self, now: i64, tokens: &TokenManager) {
+    fn follow_clock(&mut self, now: u64, tokens: &TokenManager) {
         if !self.picked && !self.active().paused {
             self.switch(us_first(now), tokens);
         }
@@ -384,10 +379,6 @@ impl Live {
             }
         }
     }
-}
-
-fn unix_now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// 돌고 있는 작업의 결과. 작업이 없으면 끝나지 않는다
@@ -631,15 +622,6 @@ mod tests {
         assert!(l.conn_line(Duration::from_secs(30)).contains("kiwoom-ticker 사용 중"));
     }
 
-    #[test]
-    fn domestic_hours_use_the_domestic_feed() {
-        let at = |s: &str| us_first(tossinvest_core::date::unix(s).unwrap());
-        // 2026-12-28은 월요일
-        assert!(at("2026-12-28T07:59:59+09:00") && !at("2026-12-28T08:00:00+09:00"));
-        assert!(!at("2026-12-28T19:59:59+09:00") && at("2026-12-28T20:00:00+09:00"));
-        assert!(at("2026-12-27T10:00:00+09:00"), "일요일");
-    }
-
     #[tokio::test]
     async fn only_one_market_is_connected_at_a_time() {
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -655,7 +637,7 @@ mod tests {
         l.switch(false, &t);
         assert_eq!(open(&l), (true, false));
         // 밀려나 멈춘 동안에는 시각이 바뀌어도 다시 접속하지 않는다
-        let sunday = tossinvest_core::date::unix("2026-12-27T10:00:00+09:00").unwrap();
+        let sunday = tossinvest_core::date::unix("2026-12-27T10:00:00+09:00").unwrap() as u64;
         l.on_event(false, Event::Replaced("R10001".into()));
         l.follow_clock(sunday, &t);
         assert_eq!(open(&l), (true, false));

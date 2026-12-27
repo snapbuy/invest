@@ -3,6 +3,8 @@
 use tossinvest_core::candle::Candle;
 use tossinvest_core::symbol::{fmt_price, with_commas};
 
+use crate::braille;
+
 pub const VOL_ROWS: usize = 3;
 
 const RED: &str = "\x1b[31m"; // 한국식: 상승 빨강
@@ -265,60 +267,16 @@ fn candle_grid(cs: &[Candle], pw: usize, h: usize, color: bool) -> (Canvas, Vec<
 
 /// 선차트: 점자(⠁) 문자로 한 칸에 가로 2 × 세로 4 점. 종가를 선으로 잇는다.
 fn line_grid(cs: &[Candle], pw: usize, h: usize, color: bool) -> (Canvas, Vec<usize>, Vec<Candle>, usize) {
-    let dw = pw * 2;
-    let dh = h * 4;
-    let (cs, k) = merge(cs, dw);
+    let (cs, k) = merge(cs, pw * 2);
     let (lo, hi) = range(&cs, true);
-    let n = cs.len();
-    let x_of = |i: usize| if n <= 1 { 0 } else { i * (dw - 1) / (n - 1).max(1) };
-    let x_of = |i: usize| x_of(i).min(dw - 1);
-    let y_of = |p: f64| ((((p - lo) / (hi - lo)) * (dh as f64 - 1.0)).round().max(0.0) as usize).min(dh - 1);
-    let mut bits = vec![vec![0u8; pw]; h];
-    let mut dot = |x: usize, y: usize| {
-        let top = dh - 1 - y; // 위에서부터
-        const B: [[u8; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
-        bits[top / 4][x / 2] |= B[top % 4][x % 2];
-    };
-    let pts: Vec<(i64, i64)> = (0..n).map(|i| (x_of(i) as i64, y_of(cs[i].c) as i64)).collect();
-    if n == 1 {
-        dot(pts[0].0 as usize, pts[0].1 as usize);
-    }
-    for w in pts.windows(2) {
-        // 브레젠험 직선
-        let ((mut x0, mut y0), (x1, y1)) = (w[0], w[1]);
-        let (dx, dy) = ((x1 - x0).abs(), -(y1 - y0).abs());
-        let (sx, sy) = (if x0 < x1 { 1 } else { -1 }, if y0 < y1 { 1 } else { -1 });
-        let mut err = dx + dy;
-        loop {
-            dot(x0 as usize, y0 as usize);
-            if x0 == x1 && y0 == y1 {
-                break;
-            }
-            let e2 = 2 * err;
-            if e2 >= dy {
-                err += dy;
-                x0 += sx;
-            }
-            if e2 <= dx {
-                err += dx;
-                y0 += sy;
-            }
-        }
-    }
-    let col = match (color, cs[n - 1].c.partial_cmp(&cs[0].c)) {
+    let closes: Vec<f64> = cs.iter().map(|c| c.c).collect();
+    let (cells, xs) = braille::line(&closes, lo, hi, pw, h);
+    let col = match (color, cs[cs.len() - 1].c.partial_cmp(&cs[0].c)) {
         (false, _) => "",
         (true, Some(std::cmp::Ordering::Less)) => BLUE,
         (true, _) => RED,
     };
-    let mut g = Canvas::new(h, pw);
-    for (row, line) in bits.iter().enumerate() {
-        for (x, &b) in line.iter().enumerate() {
-            if b != 0 {
-                g.cells[row][x] = (char::from_u32(0x2800 + b as u32).unwrap_or(' '), col);
-            }
-        }
-    }
-    let xs = (0..n).map(|i| x_of(i) / 2).collect();
+    let g = Canvas { cells: cells.into_iter().map(|row| row.into_iter().map(|ch| (ch, col)).collect()).collect() };
     (g, xs, cs, k)
 }
 

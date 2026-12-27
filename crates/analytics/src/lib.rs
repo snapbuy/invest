@@ -25,3 +25,4 @@ pub mod sigma;
 pub mod sml;
 pub mod strategy;
 pub mod tech;
+pub mod volatility;

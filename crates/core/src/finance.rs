@@ -86,6 +86,39 @@ pub struct History {
     pub annual: Vec<Point>,
 }
 
+/// `ns`·`cs` 명령에 쓰는 한 종목의 주식 수
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ShareCount {
+    pub name: String,
+    /// 발행주식수 (이 종목으로 상장된 주식 수)
+    pub issued: Option<f64>,
+    pub float: Option<FloatShares>,
+}
+
+/// 유통주식수 (대주주 등이 묶어 둔 주식을 뺀 수). 우선주나 클래스주가 있는 회사는 모두 합친 회사 전체 기준이다
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FloatShares {
+    pub floating: f64,
+    /// 회사 전체 주식수 (자사주 제외)
+    pub total: f64,
+    /// 이 종목 말고도 우선주·클래스주가 있음
+    pub multi_class: bool,
+}
+
+impl FloatShares {
+    /// `outstanding`은 이 종목만, `total`은 회사 전체. 유통 수와 전체 수의 단위가 다르면 None:
+    /// ADR은 유통만 본주로 세어 전체보다 많고, BRK.B는 유통만 A주로 세어 0.1%도 안 된다
+    pub fn new(floating: f64, outstanding: f64, total: f64) -> Option<Self> {
+        let ratio = floating / total;
+        // 비상장 클래스가 조금 있거나 두 수의 기준일이 다른 정도(1%)는 한 종목으로 본다
+        (0.01..=1.0).contains(&ratio).then_some(Self { floating, total, multi_class: total > outstanding * 1.01 })
+    }
+
+    pub fn ratio(&self) -> f64 {
+        self.floating / self.total
+    }
+}
+
 /// 한 기간의 항목들 (야후 항목 이름 → 원 통화 금액)
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Period {
@@ -136,5 +169,16 @@ mod tests {
         assert!((per(Some(174800.0), Some(31809.0)).unwrap() - 5.495).abs() < 0.01);
         assert_eq!(per(Some(100.0), Some(-3.0)), None);
         assert_eq!(per(None, Some(3.0)), None);
+    }
+
+    #[test]
+    fn float_needs_the_same_unit_as_total() {
+        // 삼성전자: 보통주 57.1억, 우선주까지 65.1억
+        let f = FloatShares::new(5_154_964_333.0, 5_709_556_199.0, 6_511_927_402.0).unwrap();
+        assert!(f.multi_class && (f.ratio() - 0.7916).abs() < 1e-3);
+        assert!(!FloatShares::new(565_145_692.0, 705_173_324.0, 705_173_324.0).unwrap().multi_class);
+        // TSM(ADR), BRK.B
+        assert_eq!(FloatShares::new(37_842_996_515.0, 5_186_472_994.0, 5_186_472_994.0), None);
+        assert_eq!(FloatShares::new(1_229_166.0, 1_403_805_594.0, 2_124_519_233.0), None);
     }
 }

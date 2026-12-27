@@ -7,7 +7,8 @@
 <img width="100%" alt="tossinvest 실행 화면 1" src="https://github.com/user-attachments/assets/bb607e88-385d-485e-b5c1-b23438569bce" />
 <img width="2032" height="1192" alt="Screenshot 2026-12-27 at 17 43 03" src="https://github.com/user-attachments/assets/027b5f21-c3d3-4cd1-bddd-cf0adc229854" />
 <img width="2032" height="1192" alt="Screenshot 2026-12-27 at 23 02 55" src="https://github.com/user-attachments/assets/8051024a-fae5-4f46-bc45-1ea0dc1ba6c6" />
-<img width="2032" height="1192" alt="Screenshot 2026-12-27 at 23 06 03" src="https://github.com/user-attachments/assets/1606c4d4-6eaf-47f2-92fb-d31edbeaf950" />
+<img width="2032" height="1192" alt="Screenshot 2026-12-27 at 23 10 00" src="https://github.com/user-attachments/assets/7b52ea00-bc39-4d59-a8c7-6709dfa577d3" />
+
 
 ## 프로그램
 

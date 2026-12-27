@@ -32,7 +32,7 @@
 //! 변동성(σ): toss-ticker sd [기간] <종목...> [-k 배수] [-f 비용%]
 //!   (최근 250거래일 일간 수익률 표준편차와 비용 뺀 σ 익절 수익률·목표가. 주문 없음, 주문은 toss-order sd. 자세한 옵션은 toss-ticker sd --help)
 //!
-//! 시장 변동성: toss-ticker vol [-n 거래일]
+//! 시장 변동성: toss-ticker vol [기간]
 //!   (VIX의 최근 1년 위치와 코스피·나스닥 20일 변동성 추이를 평온·주의·불안 색으로. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker vol --help)
 //!
 //! 증권시장선: toss-ticker sml [kr|us] [종목...] [-n 거래일] [--rf PCT] [--rm PCT] [--once]

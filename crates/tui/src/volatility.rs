@@ -16,7 +16,7 @@ const MAX_WIDTH: usize = 100;
 const LABEL_W: usize = 12;
 
 pub const USAGE: &str = "\
-사용법: toss-ticker vol [옵션]
+사용법: toss-ticker vol [기간] [옵션]
 
   지금 시장이 평소보다 얼마나 흔들리는지 한 화면으로 보여 줍니다. 토스 키 없이 됩니다 (네이버 증권 기준).
 
@@ -26,13 +26,16 @@ pub const USAGE: &str = "\
             최근 20거래일 하루 등락의 표준편차를 1년치로 환산한 변동성(%)의 추이. 오늘 장중 등락도 들어갑니다
             최근 3년의 상위 25%부터 주의, 상위 10%부터 불안
 
+  기간      추이 그림에 보일 거래일 수 (20~750, 기본 250 ≈ 1년). 예: vol 60  (-n 60과 같음)
+            바뀌는 것은 코스피·나스닥 그림뿐이고, VIX 막대와 단계 기준은 그대로입니다
+
   옵션:
-    -n, --days N     추이 그림의 기간 (20~750거래일, 기본 250 ≈ 1년)
+    -n, --days N     기간
 
   색: 평온 초록, 주의 노랑, 불안 빨강 (NO_COLOR 환경변수나 파이프 출력이면 색 없음)
 
   예: toss-ticker vol
-      toss-ticker vol -n 60";
+      toss-ticker vol 60";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {
@@ -45,21 +48,25 @@ pub fn is_cmd(cmd: &str) -> bool {
 
 /// args[0]은 "vol". 도움말이면 Ok(None)
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
-    let mut days = DEFAULT_DAYS;
+    let mut days: Option<usize> = None;
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
-        match a.as_str() {
+        let v = match a.as_str() {
             "-h" | "--help" => return Ok(None),
-            "-n" | "--days" => {
-                let v = it.next().ok_or_else(|| anyhow!("{a} 값이 필요합니다\n\n{USAGE}"))?;
-                days = v.parse().map_err(|_| anyhow!("--days는 숫자(거래일): {v}"))?;
-                if !DAYS.contains(&days) {
-                    bail!("기간은 {}~{}거래일로 지정하세요: {days}", DAYS.start(), DAYS.end());
-                }
-            }
+            "-n" | "--days" => it.next().ok_or_else(|| anyhow!("{a} 값이 필요합니다\n\n{USAGE}"))?,
+            _ if a.bytes().all(|b| b.is_ascii_digit()) => a,
             _ => bail!("알 수 없는 옵션: {a}\n\n{USAGE}"),
+        };
+        if days.is_some() {
+            bail!("기간을 두 번 지정했습니다\n\n{USAGE}");
         }
+        let n = v.parse().map_err(|_| anyhow!("기간은 숫자(거래일): {v}"))?;
+        if !DAYS.contains(&n) {
+            bail!("기간은 {}~{}거래일로 지정하세요: {n}", DAYS.start(), DAYS.end());
+        }
+        days = Some(n);
     }
+    let days = days.unwrap_or(DEFAULT_DAYS);
     Ok(Some(Opts { days }))
 }
 
@@ -282,9 +289,10 @@ mod tests {
     fn args() {
         assert!(is_cmd("vol") && !is_cmd("VOL"));
         assert_eq!(parse("vol").unwrap(), Some(Opts { days: 250 }));
+        assert_eq!(parse("vol 60").unwrap(), Some(Opts { days: 60 }));
         assert_eq!(parse("vol -n 60").unwrap(), Some(Opts { days: 60 }));
         assert_eq!(parse("vol --help").unwrap(), None);
-        for bad in ["vol -n", "vol -n x", "vol -n 19", "vol -n 751", "vol NVDA"] {
+        for bad in ["vol -n", "vol -n x", "vol -n 19", "vol 751", "vol 60 -n 60", "vol 60 90", "vol NVDA"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

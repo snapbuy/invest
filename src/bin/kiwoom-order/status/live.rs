@@ -4,7 +4,9 @@
 //!   알림은 바로 한 줄로 보이고, 숫자는 알림을 더하고 빼지 않고 REST로 계좌 전체를 다시 받아 맞춘다.
 //! - 현재가: 보유종목의 국내 `0B`, 미국 `FE` 체결가로 평가금액·손익을 다시 계산한다 (`revalue.rs`).
 //! - REST: 시작할 때, (다시) 접속할 때, 주문 알림이 온 뒤, 그리고 `every`마다. 끊긴 동안의 알림은 다시 오지 않는다.
-//! - 키움은 앱키당 웹소켓이 하나라 새로 접속하면 먼저 붙은 쪽이 끊긴다. 같은 키의 kiwoom-ticker나 다른 status 창이
+//! - 키움은 앱키당 웹소켓이 하나라 새로 접속하면 먼저 붙은 쪽이 끊긴다. 주소가 다른 국내와 미국도 서로 끊는다
+//!   (실계좌에서 `R10001 동일한 App key로 접속`). 그래서 한 번에 한쪽만 접속하고 다른 쪽은 REST로 갱신한다.
+//!   어느 쪽인지는 시각으로 정하고([`us_first`]), `m` 키로 바꿀 수 있다. 같은 키의 kiwoom-ticker나 다른 status 창이
 //!   쓰고 있으면 접속하지 않고 REST로만 갱신하다가, 그쪽이 끝나면 접속한다. 쓰는 중에 밀려나도 마찬가지다.
 
 mod input;
@@ -200,9 +202,20 @@ async fn find_exchanges(t: TokenManager, symbols: Vec<String>) -> Vec<(String, S
     out
 }
 
+/// 실시간을 미국에 쓸 시각인지. 평일 08:00~20:00(한국 시간, 넥스트레이드 포함 거래 시간)은 국내, 나머지는 미국
+fn us_first(now: i64) -> bool {
+    let kst = now + 9 * 3600;
+    let weekday = (kst.div_euclid(86_400) + 4).rem_euclid(7); // 0 = 일요일
+    !((1..=5).contains(&weekday) && (8 * 3600..20 * 3600).contains(&kst.rem_euclid(86_400)))
+}
+
 struct Live {
     kr: Feed,
     us: Feed,
+    /// 지금 실시간을 쓰는 쪽이 미국인지
+    use_us: bool,
+    /// `m`으로 직접 고름: 시각에 따라 바꾸지 않는다
+    picked: bool,
     seat: Option<StatusSeat>,
     /// 연결을 쓰고 있는 다른 프로그램
     busy: Option<&'static str>,
@@ -233,7 +246,7 @@ impl Live {
         match take_status_seat(shares_key) {
             Err(who) => self.busy = Some(who),
             Ok(seat) => {
-                if self.kr.rt.is_none() || self.busy.take().is_some() {
+                if self.active().rt.is_none() || self.busy.take().is_some() {
                     self.seat = Some(seat);
                     self.connect(tokens);
                 }
@@ -242,8 +255,37 @@ impl Live {
     }
 
     fn connect(&mut self, tokens: &TokenManager) {
-        self.kr.connect(tokens);
-        self.us.connect(tokens);
+        let f = if self.use_us { &mut self.us } else { &mut self.kr };
+        f.connect(tokens);
+    }
+
+    fn active(&self) -> &Feed {
+        if self.use_us {
+            &self.us
+        } else {
+            &self.kr
+        }
+    }
+
+    /// 실시간을 쓸 시장을 바꾼다. 붙어 있던 연결은 닫고, 자리가 없어 쉬는 중이면 고른 쪽만 바꿔 둔다
+    fn switch(&mut self, us: bool, tokens: &TokenManager) {
+        if us == self.use_us {
+            return;
+        }
+        let old = if self.use_us { &mut self.us } else { &mut self.kr };
+        let was_on = old.rt.take().inspect(|(rt, _)| rt.shutdown()).is_some();
+        old.paused = false;
+        self.use_us = us;
+        if was_on {
+            self.connect(tokens);
+        }
+    }
+
+    /// 직접 고르지 않았으면 시각에 맞춘다. 밀려나 멈춘 동안에는 상대를 끊지 않도록 그대로 둔다
+    fn follow_clock(&mut self, now: i64, tokens: &TokenManager) {
+        if !self.picked && !self.active().paused {
+            self.switch(us_first(now), tokens);
+        }
     }
 
     /// 실시간 이벤트 하나 반영. 체결이면 true
@@ -299,16 +341,17 @@ impl Live {
     }
 
     fn conn_line(&self, every: Duration) -> String {
+        let (on, off) = if self.use_us { (&self.us, &self.kr) } else { (&self.kr, &self.us) };
+        let secs = every.as_secs();
         let mut s = match self.busy {
-            Some(who) if self.kr.rt.is_none() || self.kr.paused || self.us.paused => {
-                format!("실시간 쉼: {who} 사용 중 · Enter로 이쪽에 접속(그쪽은 끊김)")
+            Some(who) if on.rt.is_none() || on.paused => {
+                format!("실시간 쉼: {who} 사용 중 · Enter로 이쪽에 접속(그쪽은 끊김) · {secs}초마다 조회")
             }
             _ => {
-                let hint = if self.kr.paused || self.us.paused { " (Enter로 다시 접속)" } else { "" };
-                format!("국내 {} · 미국 {}{hint}", self.kr.conn, self.us.conn)
+                let hint = if on.paused { " (Enter로 다시 접속)" } else { "" };
+                format!("{} {}{hint} · {} {secs}초마다 조회", on.name, on.conn, off.name)
             }
         };
-        s += &format!(" · {}초마다 조회", every.as_secs());
         if !self.updated.is_empty() {
             s += &format!(" (마지막 {})", self.updated);
         }
@@ -343,6 +386,10 @@ impl Live {
     }
 }
 
+fn unix_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
 /// 돌고 있는 작업의 결과. 작업이 없으면 끝나지 않는다
 async fn finished<T>(h: &mut Option<JoinHandle<T>>) -> Option<T> {
     match h {
@@ -372,6 +419,8 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
     let mut l = Live {
         kr: Feed::new(false, cfg),
         us: Feed::new(true, cfg),
+        use_us: us_first(unix_now()),
+        picked: false,
         seat: None,
         busy: None,
         account: None,
@@ -415,6 +464,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
                     notice: &notice,
                     events: l.events.iter().map(String::as_str).collect(),
                     keys: key_rx.is_some(),
+                    other: if l.use_us { "국내" } else { "미국" },
                 };
                 let (s, at, p) = frame(&l.body(color), &head, scroll, size.1, color);
                 (scroll, page) = (at, p);
@@ -422,6 +472,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
             },
             _ = clock.tick() => {
                 size = term_size();
+                l.follow_clock(unix_now(), tokens);
                 dirty = true;
             }
             _ = seat_tick.tick() => l.try_seat(tokens, shares_key),
@@ -471,6 +522,10 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
                         }
                         l.connect(tokens);
                     }
+                    Key::Market => {
+                        l.picked = true;
+                        l.switch(!l.use_us, tokens);
+                    }
                     Key::Quit => break,
                 }
             }
@@ -499,6 +554,8 @@ mod tests {
         Live {
             kr: Feed::new(false, &cfg),
             us: Feed::new(true, &cfg),
+            use_us: false,
+            picked: false,
             seat: None,
             busy: None,
             account: None,
@@ -572,6 +629,43 @@ mod tests {
         assert!(l.conn_line(Duration::from_secs(30)).contains("Enter로 다시 접속"));
         l.busy = Some("kiwoom-ticker");
         assert!(l.conn_line(Duration::from_secs(30)).contains("kiwoom-ticker 사용 중"));
+    }
+
+    #[test]
+    fn domestic_hours_use_the_domestic_feed() {
+        let at = |s: &str| us_first(tossinvest_core::date::unix(s).unwrap());
+        // 2026-12-28은 월요일
+        assert!(at("2026-12-28T07:59:59+09:00") && !at("2026-12-28T08:00:00+09:00"));
+        assert!(!at("2026-12-28T19:59:59+09:00") && at("2026-12-28T20:00:00+09:00"));
+        assert!(at("2026-12-27T10:00:00+09:00"), "일요일");
+    }
+
+    #[tokio::test]
+    async fn only_one_market_is_connected_at_a_time() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let cfg = Config { app_key: "k".into(), secret_key: "s".into(), mock: false, detect_server: false };
+        // 닫힌 포트라 접속은 되지 않는다. 연결 작업이 몇 개 떠 있는지만 본다
+        let t = TokenManager::with_base(cfg, "http://127.0.0.1:1");
+        let mut l = live();
+        let open = |l: &Live| (l.kr.rt.is_some(), l.us.rt.is_some());
+        l.switch(true, &t);
+        assert_eq!(open(&l), (false, false), "자리를 얻기 전에는 고른 쪽만 바꿈");
+        l.connect(&t);
+        assert_eq!(open(&l), (false, true));
+        l.switch(false, &t);
+        assert_eq!(open(&l), (true, false));
+        // 밀려나 멈춘 동안에는 시각이 바뀌어도 다시 접속하지 않는다
+        let sunday = tossinvest_core::date::unix("2026-12-27T10:00:00+09:00").unwrap();
+        l.on_event(false, Event::Replaced("R10001".into()));
+        l.follow_clock(sunday, &t);
+        assert_eq!(open(&l), (true, false));
+        l.kr.paused = false;
+        l.picked = true;
+        l.follow_clock(sunday, &t);
+        assert_eq!(open(&l), (true, false), "직접 고른 시장은 그대로");
+        l.picked = false;
+        l.follow_clock(sunday, &t);
+        assert_eq!(open(&l), (false, true));
     }
 
     #[test]

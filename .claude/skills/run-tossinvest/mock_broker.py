@@ -350,8 +350,8 @@ def kiwoom_order(o):
 # ---------------------------------------------------------------- websocket
 
 class Socket:
-    def __init__(self, conn, broker, path):
-        self.conn, self.broker, self.path, self.topics, self.lock = conn, broker, path, set(), threading.Lock()
+    def __init__(self, conn, broker):
+        self.conn, self.broker, self.login, self.topics, self.lock = conn, broker, False, set(), threading.Lock()
 
     def send(self, obj, op=1):
         data = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode()
@@ -390,8 +390,12 @@ class Socket:
                 self.topics = {f"{x['type']}:{c}" for x in m for c in x.get("codes", [])}
                 self.send({"type": "subscriptions", "rejected": []})
             elif m["trnm"] == "LOGIN":
-                for old in [x for x in sockets if x is not self and (x.broker, x.path) == (self.broker, self.path)]:
-                    old.send(struct.pack("!H", 1000) + b"Bye", 8)  # 앱키당 연결 하나: 먼저 붙은 쪽을 끊는다
+                for old in [x for x in sockets if x is not self and x.broker == self.broker and x.login]:  # 앱키당 연결 하나, 국내·미국 주소를 합쳐서
+                    old.send({"trnm": "SYSTEM", "code": "R10001",
+                              "message": "동일한 App key로 접속이 되었습니다. 기존 세션은 종료가 됩니다"})
+                    old.send(struct.pack("!H", 1000) + b"Bye", 8)
+                    old.login = False
+                self.login = True
                 self.send({"trnm": "LOGIN", "return_code": 0, "return_msg": ""})
             elif m["trnm"] in ("REG", "REMOVE"):
                 t = {f"{k}:{i['jmcode'] if isinstance(i, dict) else i}"
@@ -508,7 +512,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.flush()
         self.close_connection = True
-        s = Socket(self.connection, broker, urlsplit(self.path).path)
+        s = Socket(self.connection, broker)
         sockets.append(s)
         try:
             s.serve(self.rfile)

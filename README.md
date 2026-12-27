@@ -91,7 +91,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [수익 확률과 가격 범위](docs/toss-ticker.md#지표와-확률) | `tt prob`, `histo`, `mon` |
 | [시장 지도](docs/toss-ticker.md#map-시장-지도) | `tt map kr`, `tt map us` |
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
-| [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`, `rev chart` |
+| [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal` |
 | [EPS·PER와 변화 그래프](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt per`, `eps`, `per chart`, `eps chart` |
 | [배당 내역과 그래프](docs/toss-ticker.md#배당-보기-div) | `tt div`, `div chart` |
 | [발행·유통 주식수](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt ns`, `cs` |
@@ -103,6 +103,8 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [키움 시세와 지표](docs/kiwoom-ticker.md) | `kt`, `kt sml`, `prob`, `sd`, `ma` |
 | [키움 계좌와 주문](docs/kiwoom-order.md) | `ko status`, `balance`, `buy`, `sell`, `cancel`, `log`, `sdma` |
 | [결과를 모르는 주문 풀기](docs/order-recovery.md) | `to resolve`, `ko resolve` |
+
+재무 명령(`fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`)은 모두 `tt rev chart 005930`처럼 뒤에 `chart`를 붙이면 변화를 막대그래프와 증감률로 보여 줍니다.
 
 `sdma`는 수량을 빼면 **살 수 있는 금액 전부**로 매수하니 주의하세요.
 

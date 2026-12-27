@@ -18,6 +18,7 @@ flowchart TD
         D -->|chart| CR[chart::parse_args → chart::run]
         D -->|histo| HR[histo::parse_args → histo_toss::run]
         D -->|prob| PR[prob_toss::parse_args → prob_toss::run]
+        D -->|mon| MN[montecarlo::parse_args → mon_toss::run]
         D -->|sml| SR[sml_toss::parse_args → sml_toss::run]
         D -->|frontier| FR[covcorl::parse_args → covcorl_toss::run → frontier::render]
         D -->|lasso| LS[lasso::parse_args → lasso_toss::run → lasso::report]
@@ -115,6 +116,7 @@ flowchart LR
 | 차트 | `main → chart::parse_args → chart::run → fetch / fetch_name` | 초기 일봉·분봉을 불러오고, 실시간 모드에서는 웹소켓 체결을 `apply_trade`로 봉에 반영한다. REST 재동기화와 `render`로 화면을 갱신한다. |
 | 수익률 히스토그램 | `main → histo::parse_args → histo_toss::run → candles::fetch_daily` | `daily_returns → render`가 수익률 표본을 요약해 표시한다. |
 | 목표 수익 확률 | `main → prob_toss::parse_args → prob_toss::run → candles::fetch_daily` | `prob` 모듈의 통계·표시 함수로 계산한다. 실시간 모드에서는 `connect_ws → apply_trade → screen`을 사용한다. |
+| 몬테카를로 시뮬레이션 | `main → montecarlo::parse_args → mon_toss::run → candles::fetch_daily_many` | `analytics::montecarlo::simulate`가 경로를 만들고 `tui::montecarlo::render`가 그림과 표를 그린다. |
 | 증권시장선 | `main → sml_toss::parse_args → sml_toss::run` | `pick_symbols → fetch_names → load_all → load_group → fetch_all`로 종목·시장 자료를 준비하고 `build / build_at → render`한다. 실시간 체결은 `parse_trade`와 `apply_live`를 거쳐 화면을 갱신한다. |
 | 관심종목 | `main → split_market → parse_args → run_local` | 목록 편집·조회는 로컬 경로에서 완료할 수 있다. 화면 조회는 `watch::run → Fetcher::rows`로 자료를 모으고 `build_row → sort_rows → render_table`한다. 실시간 체결은 `apply_trade`, REST 보충은 `merge_rest`가 반영한다. `pick`은 `picks::run → analyst::fetch → core picks::merge → save`로 증권사 추천 종목을 목록에 반영한다. |
 

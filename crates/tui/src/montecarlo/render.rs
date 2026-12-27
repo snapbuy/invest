@@ -1,0 +1,265 @@
+//! `toss-ticker mon` 화면: 앞으로의 가격 범위 그림, 날짜별 가격 표, 손익 요약
+
+use tossinvest_analytics::montecarlo::{quantile, tail_mean, Band, Drift, Model, Sim};
+use tossinvest_analytics::prob::multiple;
+use tossinvest_core::candle::Candle;
+use tossinvest_core::symbol::{fmt_price, with_commas};
+
+use super::Opts;
+use crate::text::{pad, rpad};
+
+const MAX_WIDTH: usize = 100;
+const RED: &str = "\x1b[31m";
+const BLUE: &str = "\x1b[34m";
+
+pub struct View {
+    pub width: usize,
+    /// 그림 줄 수
+    pub height: usize,
+    pub krw: bool,
+    pub color: bool,
+    /// 왕복 비용(%)
+    pub fee: f64,
+}
+
+/// 날짜 사이는 직선으로 이은 백분위
+fn band_at(bands: &[Band], day: f64) -> Band {
+    let i = (day.floor() as usize).min(bands.len() - 1);
+    let j = (i + 1).min(bands.len() - 1);
+    std::array::from_fn(|k| bands[i][k] + (bands[j][k] - bands[i][k]) * day.fract())
+}
+
+/// 왼쪽은 지금까지의 종가, 오른쪽은 앞으로의 가격 범위. 가로 눈금은 양쪽이 같다
+fn fan(cs: &[Candle], bands: &[Band], v: &View) -> String {
+    let (dim, bold, rst) = if v.color { ("\x1b[2m", "\x1b[1m", "\x1b[0m") } else { ("", "", "") };
+    let now = cs[cs.len() - 1].c;
+    let hold = bands.len() - 1;
+    let label_w = bands[hold].iter().map(|b| fmt_price(b * now, v.krw).len()).max().unwrap_or(6);
+    let pw = v.width.min(MAX_WIDTH).saturating_sub(label_w + 5).max(30);
+    // 앞으로에 그림의 2/3를 주고, 하루가 너무 넓어지지 않게 한 칸 폭을 제한
+    let future = (pw * 2 / 3).min(hold * 6);
+    let per_day = future as f64 / hold as f64;
+    let past = (pw / 3).min(((cs.len() - 1) as f64 * per_day) as usize);
+    let price_back = |cols: usize| {
+        let back = (cols as f64 / per_day).round() as usize;
+        cs[cs.len() - 1 - back.min(cs.len() - 1)].c / now
+    };
+    let history: Vec<f64> = (0..past).map(|x| price_back(past - x)).collect();
+    let all = || history.iter().copied().chain(bands.iter().flat_map(|b| [b[0], b[4]]));
+    let (lo, hi) = (all().fold(1.0, f64::min), all().fold(1.0, f64::max));
+    let h = v.height.max(6);
+    // 변동이 전혀 없던 종목도 그릴 수 있게
+    let span = (hi - lo).max(1e-6);
+    let row = |m: f64| (((hi - m) / span * (h - 1) as f64).round().max(0.0) as usize).min(h - 1);
+    let mut cells = vec![vec![' '; past + future + 1]; h];
+    for (x, &m) in history.iter().enumerate() {
+        cells[row(m)][x] = '·';
+    }
+    let now_row = row(1.0);
+    for c in 0..=future {
+        let b = band_at(bands, c as f64 / per_day).map(row);
+        for (r, line) in cells.iter_mut().enumerate() {
+            line[past + c] = if r == b[2] {
+                '━'
+            } else if (b[3]..=b[1]).contains(&r) {
+                '▒'
+            } else if (b[4]..=b[0]).contains(&r) {
+                '░'
+            } else {
+                ' '
+            };
+        }
+    }
+    let labels = [bands[hold][4], bands[hold][2], bands[hold][0]].map(|m| (row(m), m));
+    let mut out = String::new();
+    for (r, line) in cells.iter().enumerate() {
+        let side = if r < now_row {
+            RED
+        } else if r > now_row {
+            BLUE
+        } else {
+            ""
+        };
+        let (a, b) = line.split_at(past);
+        let text = |s: &[char]| s.iter().collect::<String>();
+        let col = if v.color { side } else { "" };
+        out += &format!("  {dim}{}{rst}{col}{}{rst}", text(a), text(b));
+        if let Some((_, m)) = labels.iter().rev().find(|(at, _)| *at == r) {
+            out += &format!(" {}", fmt_price(m * now, v.krw));
+        }
+        out.truncate(out.trim_end().len());
+        out.push('\n');
+    }
+    let end = format!("{hold}거래일 뒤");
+    out += &format!(
+        "  {dim}{}{rst}{bold}▲ 현재{rst}{dim}{}{rst}\n",
+        " ".repeat(past),
+        rpad(&end, (future + 1).saturating_sub(6).max(12))
+    );
+    out
+}
+
+/// 표에 보일 날짜: 기간의 1/4, 1/2, 전체
+fn checkpoints(hold: usize) -> Vec<usize> {
+    let mut v = vec![hold.div_ceil(4), hold.div_ceil(2), hold];
+    v.dedup();
+    v
+}
+
+pub fn render(title: &str, cs: &[Candle], sim: &Sim, o: &Opts, v: &View) -> String {
+    let (dim, bold, rst) = if v.color { ("\x1b[2m", "\x1b[1m", "\x1b[0m") } else { ("", "", "") };
+    let now = cs[cs.len() - 1].c;
+    let price = |m: f64| fmt_price(m * now, v.krw);
+    // 비용을 뺀 손익률(%)
+    let net = |m: f64| (m / (1.0 + v.fee / 100.0) - 1.0) * 100.0;
+    let signed = |x: f64| {
+        let col = if !v.color || x.abs() < 0.05 {
+            ""
+        } else if x > 0.0 {
+            RED
+        } else {
+            BLUE
+        };
+        // 반올림해서 0이면 부호를 붙이지 않음
+        let t = if x.abs() < 0.05 { "0.0%".to_string() } else { format!("{x:+.1}%") };
+        format!("{col}{t}{}", if col.is_empty() { "" } else { rst })
+    };
+    let paths = with_commas(&sim.finals.len().to_string()).unwrap_or_default();
+    let model = match o.model {
+        Model::Bootstrap => "등락을 무작위로 다시 뽑음",
+        Model::Normal => "변동성의 정규분포",
+    };
+    let annual = (sim.mu * 252.0).exp_m1() * 100.0;
+    let drift = match o.drift {
+        Drift::Annual(0.0) => "추세 없음".to_string(),
+        Drift::Annual(p) => format!("추세 연 {p:+}%"),
+        Drift::History => format!("과거 평균 추세(연 {annual:+.0}%)"),
+    };
+    let mut out = format!("{bold}{title}{rst} · 앞으로 {}거래일 몬테카를로 시뮬레이션\n", o.hold);
+    out += &format!(
+        "현재가 {bold}{}{rst}  {dim}경로 {paths}개 · 최근 {}거래일 {model} (하루 변동성 {:.2}%) · {drift}{rst}\n\n",
+        price(1.0),
+        sim.samples,
+        sim.sigma * 100.0,
+    );
+    out += &fan(cs, &sim.bands, v);
+    out += &format!("  {dim}· 지금까지의 종가  ━ 중앙값  ▒ 경로의 50%  ░ 경로의 90%{rst}\n\n");
+
+    let days = checkpoints(o.hold);
+    let head: String = days.iter().map(|d| rpad(&format!("{d}거래일 뒤"), 22)).collect();
+    out += &format!("{dim}{}{head}{rst}\n", pad("가격 (현재가 대비)", 20));
+    for (k, name) in [(4, "상위 5%"), (3, "상위 25%"), (2, "중앙값"), (1, "하위 25%"), (0, "하위 5%")] {
+        out += &pad(name, 20);
+        for &d in &days {
+            let m = sim.bands[d][k];
+            out += &rpad(&format!("{} {}", price(m), rpad(&signed((m - 1.0) * 100.0), 8)), 22);
+        }
+        out.push('\n');
+    }
+
+    let n = sim.finals.len() as f64;
+    let even = 1.0 + v.fee / 100.0;
+    let win = sim.finals.iter().filter(|&&m| m > even).count() as f64 / n * 100.0;
+    let mean = sim.finals.iter().sum::<f64>() / n;
+    let line = |name: &str, value: String, note: &str| format!("{}{value}  {dim}{note}{rst}\n", pad(name, 20));
+    out += &format!("\n{dim}지금 사서 {}거래일 뒤 종가에 팔 때 (왕복 비용 {}% 뺌){rst}\n", o.hold, v.fee);
+    out += &line("이익일 확률", format!("{bold}{win:.1}%{rst}"), "");
+    out += &line("평균 손익", signed(net(mean)), "");
+    out += &line("나쁜 5%의 경계", signed(net(quantile(&sim.finals, 0.05))), "20번 중 1번은 이보다 나쁨 (95% VaR)");
+    out += &line("나쁜 5%의 평균", signed(net(tail_mean(&sim.finals, 0.05))), "그 경우들의 평균 손익 (CVaR)");
+    out += &line(
+        "도중 최대 낙폭",
+        signed(-quantile(&sim.drawdowns, 0.5) * 100.0),
+        &format!("종가 고점 대비, 중앙값. 나쁜 5%는 -{:.1}% 이상", quantile(&sim.drawdowns, 0.95) * 100.0),
+    );
+
+    if o.target.is_some() || o.stop.is_some() {
+        let rate = |c: usize| format!("{bold}{:.1}%{rst}", c as f64 / n * 100.0);
+        let both = o.target.is_some() && o.stop.is_some();
+        let first = if both { "먼저 닿을 확률" } else { "닿을 확률" };
+        out += &format!("\n{dim}{}거래일 안에 {first} (장중 고가·저가 기준){rst}\n", o.hold);
+        if let Some(t) = o.target {
+            let name = format!("목표 +{t}%");
+            out += &line(&name, rate(sim.touch.target), &format!("목표가 {}", price(multiple(t, v.fee))));
+        }
+        if let Some(s) = o.stop {
+            let name = format!("손절 -{s}%");
+            out += &line(&name, rate(sim.touch.stop), &format!("손절가 {}", price(multiple(-s, v.fee))));
+        }
+        out += &line(if both { "둘 다 안 닿음" } else { "안 닿음" }, rate(sim.touch.neither), "");
+    }
+    out += &format!("\n{dim}최근의 변동성이 이어진다는 가정의 참고치이며 예측이 아닙니다.{rst}\n");
+    // 설명이 없는 줄 끝의 공백 정리
+    out.lines().map(|l| format!("{}\n", l.trim_end())).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::montecarlo::parse_args;
+    use crate::text::vis_w;
+    use tossinvest_analytics::montecarlo::{simulate, Params};
+
+    fn screen(args: &str, flat: bool, color: bool, width: usize) -> String {
+        let mut c = 70_000.0;
+        let cs: Vec<Candle> = (0..251)
+            .map(|i| {
+                if !flat {
+                    c *= if i % 2 == 0 { 1.02 } else { 0.981 };
+                }
+                Candle { ts: format!("d{i}"), o: c, h: c * 1.01, l: c * 0.99, c, v: 1.0 }
+            })
+            .collect();
+        let args: Vec<String> = args.split_whitespace().map(String::from).collect();
+        let o = parse_args(&args).unwrap().unwrap();
+        let v = View { width, height: 14, krw: true, color, fee: 0.23 };
+        let p = Params {
+            days: o.hold,
+            paths: 2000,
+            model: o.model,
+            drift: o.drift,
+            target: o.target.map(|t| multiple(t, v.fee)),
+            stop: o.stop.map(|s| multiple(-s, v.fee)),
+            seed: o.seed,
+        };
+        render("삼성전자 005930", &cs, &simulate(&cs, &p).unwrap(), &o, &v)
+    }
+
+    #[test]
+    fn shows_chart_table_and_touch() {
+        let s = screen("mon 005930 -t 10 -s 5", false, false, 100);
+        assert!(!s.contains('\x1b'));
+        for t in
+            ["경로 2,000개", "추세 없음", "━", "▒", "░", "5거래일 뒤", "이익일 확률", "먼저 닿을 확률", "목표 +10%"]
+        {
+            assert!(s.contains(t), "{t}\n{s}");
+        }
+        let s = screen("mon 005930 -s 5", false, false, 100);
+        assert!(s.contains("거래일 안에 닿을 확률") && !s.contains("목표가"), "{s}");
+        assert!(!screen("mon 005930", false, false, 100).contains("닿을 확률"));
+    }
+
+    #[test]
+    fn fits_width_for_any_horizon() {
+        for hold in [1, 2, 3, 20, 250] {
+            for width in [80, 100, 200] {
+                let s = screen(&format!("mon 005930 -d {hold}"), false, true, width);
+                for l in s.lines().filter(|l| !l.contains("경로 2,000개")) {
+                    assert!(vis_w(l) <= 100.min(width.max(88)), "{hold} {width}: {l}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn flat_price_does_not_panic() {
+        assert!(screen("mon 005930", true, false, 80).contains("70,000"));
+    }
+
+    #[test]
+    fn checkpoints_have_no_duplicates() {
+        assert_eq!(checkpoints(20), [5, 10, 20]);
+        assert_eq!(checkpoints(1), [1]);
+        assert_eq!(checkpoints(2), [1, 2]);
+    }
+}

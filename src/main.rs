@@ -35,6 +35,9 @@
 //! 시장 변동성: toss-ticker vol [-d 일|-m 월|-y 년]
 //!   (VIX의 최근 1년 위치와 코스피·나스닥 변동성(기본 20일) 추이를 평온·주의·불안 색으로. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker vol --help)
 //!
+//! 시장 지도: toss-ticker map [kr|us] [--top N] [--once]
+//!   (시가총액 상위 종목을 크기와 등락 색으로 칠한 실시간 지도. 토스 자격증명이 없으면 네이버 시세로. 자세한 옵션은 toss-ticker map --help)
+//!
 //! 증권시장선: toss-ticker sml [kr|us] [종목...] [-n 거래일] [--rf PCT] [--rm PCT] [--once]
 //!   (베타 vs 실현수익률, CAPM. 실시간 체결로 수익률·알파 갱신. kr은 코스피·코스피200·코스피200 선물·코스닥, us는 나스닥100 선물·나스닥·S&P 500 시세 상자.
 //!    자세한 옵션은 toss-ticker sml --help)
@@ -82,6 +85,7 @@ mod finance;
 mod histo_toss;
 mod lasso_toss;
 mod ma_toss;
+mod map;
 mod mon_tick;
 mod mon_toss;
 mod prob_toss;
@@ -117,7 +121,7 @@ use tossinvest_tui::book_box::{self, BoxView, Level, BOLD, DIM, RST};
 use tossinvest_tui::cli::{until_ctrl_c, until_ctrl_c_live};
 use tossinvest_tui::finance::{balance, capex, cashflow, income, netprofit, overview, revenue};
 use tossinvest_tui::{
-    bollinger, covcorl, histo, lasso, ma, montecarlo, rsi, sd, shares as shares_view, valuation, volatility,
+    bollinger, covcorl, histo, lasso, ma, market_map, montecarlo, rsi, sd, shares as shares_view, valuation, volatility,
 };
 
 const FRAME_MS: u64 = 250; // 체결이 몰려도 화면은 초당 4번까지만
@@ -541,6 +545,14 @@ async fn run_command(args: &[String]) -> Result<bool> {
         c if volatility::is_cmd(c) => {
             public_table(args, volatility::parse_args(args)?, volatility::USAGE, vol::run).await?
         }
+        c if market_map::is_cmd(c) => {
+            let Some(opts) = market_map::parse_args(args)? else {
+                print_usage(args, market_map::USAGE);
+                return Ok(true);
+            };
+            // 키가 없어도 네이버 시세로 돈다
+            until_ctrl_c_live(map::run(opts, load_auth().ok())).await?;
+        }
         c if cashflow::is_cmd(c) => {
             public_table(args, cashflow::parse_args(args)?, cashflow::USAGE, finance::cashflow).await?
         }
@@ -571,7 +583,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, cash, cpx, np, rev, inc, bal, fds, sml, alpha, cov, corl, frontier, lasso, vol, watch, rank 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, cash, cpx, np, rev, inc, bal, fds, sml, alpha, cov, corl, frontier, lasso, vol, map, watch, rank 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

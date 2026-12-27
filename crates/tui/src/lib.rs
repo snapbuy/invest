@@ -19,6 +19,7 @@ pub mod prob;
 pub mod quotes;
 pub mod rsi;
 pub mod sd;
+pub mod shares;
 pub mod sml;
 pub mod text;
 pub mod tty;

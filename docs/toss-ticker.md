@@ -39,7 +39,7 @@ toss-ticker corl 005930, 000660, NVDA  # 종목 간 상관계수 표 (corl 20 �
 toss-ticker corl --kr --top 20         # 국내 시가총액 상위 20종목 상관계수 (--us --top 30이면 미국 상위 30, 최대 100, 네이버 증권 순위, cov도 같음)
 toss-ticker frontier --us --top 20     # 효율적 투자선 그래프와 최대샤프·최소위험 비중 (종목 나열·기간·--kr/--us --top은 corl과 같음, --rf 무위험수익률)
 toss-ticker lasso 005930                # 라쏘 회귀로 삼성전자의 하루 등락을 설명하는 종목 고르기 (후보: 시가총액 상위 30, lasso NVDA AMD MU …이면 적은 후보, --top 50, lasso 120 …이면 120거래일)
-toss-ticker --rank KR gainers          # 시장 순위
+toss-ticker rank KR --gainers          # 시장 순위
 ```
 
 ## 증권사 추천 종목 자동 반영

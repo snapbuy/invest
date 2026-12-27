@@ -1,4 +1,4 @@
-//! `toss-ticker --rank`: 시장 랭킹을 주기적으로 다시 조회해서 터미널에 표시
+//! `toss-ticker rank`: 시장 랭킹을 주기적으로 다시 조회해서 터미널에 표시
 //!
 //! 랭킹은 웹소켓으로 오지 않으므로 REST(GET /api/v1/rankings)를 폴링한다.
 //! 종목명은 GET /api/v1/stocks로 한 번만 조회해 캐시.
@@ -22,12 +22,12 @@ const RANKING_DURATIONS: &[&str] = &["realtime", "1d", "1w", "1mo", "3mo", "6mo"
 const MIN_EVERY_SECS: u64 = 3;
 
 pub const USAGE: &str = "\
-사용법: toss-ticker --rank [KR|US] [종류] [옵션]
+사용법: toss-ticker rank [KR|US] [종류] [옵션]   (시장 기본 US)
 
-  종류 (기본 volume):
-    volume   시장 거래량        amount   시장 거래대금
-    gainers  급상승             losers   급하락
-    toss-volume / toss-amount   토스증권 체결 기준
+  종류 (하나만, 기본 --volume):
+    --volume   시장 거래량        --amount   시장 거래대금
+    --gainers  급상승             --losers   급하락
+    --toss-volume / --toss-amount   토스증권 체결 기준
     (MARKET_TRADING_VOLUME 같은 API 원래 이름도 가능)
 
   옵션:
@@ -39,8 +39,8 @@ pub const USAGE: &str = "\
 
   색: 상승 빨강, 하락 파랑 (NO_COLOR 환경변수나 파이프 출력이면 색 없음)
 
-  예: toss-ticker --rank US gainers -n 15
-      toss-ticker --rank KR amount -e 5";
+  예: toss-ticker rank US --gainers -n 15
+      toss-ticker rank KR --amount -e 5";
 
 pub struct Opts {
     market: String,
@@ -52,8 +52,9 @@ pub struct Opts {
     once: bool,
 }
 
+/// `--gainers` 같은 종류 옵션. 예전 `--rank KR gainers`처럼 앞의 `--`가 없어도 받는다
 fn parse_kind(s: &str) -> Option<&'static str> {
-    Some(match s.to_lowercase().replace('_', "-").as_str() {
+    Some(match s.strip_prefix("--").unwrap_or(s).to_lowercase().replace('_', "-").as_str() {
         "volume" | "vol" | "market-trading-volume" => "MARKET_TRADING_VOLUME",
         "amount" | "amt" | "value" | "market-trading-amount" => "MARKET_TRADING_AMOUNT",
         "gainers" | "gain" | "up" | "top-gainers" => "TOP_GAINERS",
@@ -64,10 +65,10 @@ fn parse_kind(s: &str) -> Option<&'static str> {
     })
 }
 
-/// `--rank` 뒤의 인자들을 해석. `-h`/`--help`면 `None` (사용법 출력은 호출한 쪽에서)
+/// `rank` 뒤의 인자들을 해석. `-h`/`--help`면 `None` (사용법 출력은 호출한 쪽에서)
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     let mut market = "US".to_string();
-    let mut kind = "MARKET_TRADING_VOLUME";
+    let mut kind: Option<&'static str> = None;
     let mut duration: Option<String> = None;
     let mut count = 20;
     let mut every = MIN_EVERY_SECS;
@@ -86,12 +87,16 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
             "--once" => once = true,
             s if s.eq_ignore_ascii_case("kr") || s.eq_ignore_ascii_case("us") => market = s.to_uppercase(),
             s => match parse_kind(s) {
-                Some(k) => kind = k,
+                Some(k) if kind.is_some_and(|prev| prev != k) => {
+                    bail!("순위 종류는 하나만 쓸 수 있습니다: {s}\n\n{USAGE}")
+                }
+                Some(k) => kind = Some(k),
                 None => bail!("알 수 없는 인자: {s}\n\n{USAGE}"),
             },
         }
     }
 
+    let kind = kind.unwrap_or("MARKET_TRADING_VOLUME");
     let movers = matches!(kind, "TOP_GAINERS" | "TOP_LOSERS");
     let duration = duration.unwrap_or_else(|| if movers { "1d" } else { "realtime" }.into());
     if !RANKING_DURATIONS.contains(&duration.as_str()) {
@@ -392,12 +397,18 @@ mod tests {
         assert_eq!((o.market.as_str(), o.kind, o.duration.as_str()), ("US", "MARKET_TRADING_VOLUME", "realtime"));
         assert_eq!((o.count, o.every, o.exclude_caution, o.once), (20, 3, false, false));
 
-        let o = opts("kr amount -n 500 -e 1 -x --once");
+        let o = opts("kr --amount -n 500 -e 1 -x --once");
         assert_eq!((o.market.as_str(), o.kind), ("KR", "MARKET_TRADING_AMOUNT"));
         assert_eq!((o.count, o.every, o.exclude_caution, o.once), (100, MIN_EVERY_SECS, true, true));
 
-        let o = opts("US gainers");
+        let o = opts("US --gainers");
         assert_eq!((o.kind, o.duration.as_str()), ("TOP_GAINERS", "1d"));
+        assert_eq!(opts("--losers kr").kind, "TOP_LOSERS");
+        assert_eq!(opts("--volume").kind, "MARKET_TRADING_VOLUME");
+        assert_eq!(opts("--toss-volume").kind, "TOSS_SECURITIES_TRADING_VOLUME");
+        assert_eq!(opts("--toss-amount").kind, "TOSS_SECURITIES_TRADING_AMOUNT");
+        // 예전 `--rank KR gainers` 형식
+        assert_eq!(opts("KR gainers").kind, "TOP_GAINERS");
         assert_eq!(opts("MARKET_TRADING_VOLUME -d 1w").duration, "1w");
     }
 
@@ -406,10 +417,13 @@ mod tests {
         assert!(args("-h").unwrap().is_none());
         assert!(args("kr --help").unwrap().is_none());
         assert!(args("bogus").is_err());
+        assert!(args("--bogus").is_err());
+        assert!(args("--gainers --volume").is_err());
+        assert!(args("--gainers volume").is_err());
         assert!(args("-n").is_err());
         assert!(args("-n x").is_err());
         assert!(args("-d 2d").is_err());
-        assert!(args("losers -d realtime").is_err());
+        assert!(args("--losers -d realtime").is_err());
     }
 
     #[test]

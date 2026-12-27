@@ -31,19 +31,21 @@ flowchart TD
         WR -->|pick| WP[watch::picks::run]
     end
     subgraph Order[ toss-order · src/bin/toss-order/main.rs ]
-        OM[main] --> CP[cli::parse]
+        OM[main] --> CP[command::Request::parse → cli::parse]
         CP --> V[명령·옵션 검증 및 요청 본문 생성]
-        V --> API[Api::new]
-        API --> OD{명령 디스패치}
+        V --> TT[Request::needs_terminal → 터미널 확인]
+        TT --> API[Api::new]
+        API --> OD{Request::run}
         OD -->|buy / sell| OP[order::place]
         OD -->|take-profit| TP[cond::take_profit]
         OD -->|buy with TP| OTO[cond::build_oto → cond::place_oto]
-        OD -->|sd / sdma| SIG[sigma::sd / sigma::sdma]
+        OD -->|sd / sdma| SIG[sd::sd / sdma::sdma]
         SIG -.->|σ 계산 공유| LSIG[analytics sigma::daily_sigma]
         SDV -.-> LSIG
         OD -->|signal / strategy / backtest| STR[strategy 모듈 함수]
         OD -->|list / cancel| OL[order::list / order::cancel]
         OD -->|조건 주문 list / cancel| CL[cond::list_cond / cond::cancel_cond]
+        OD -->|status| OST[status::status: sync 조회 → board 상태 → render 화면, input 키 → 취소 전송]
     end
     subgraph Mcp[ toss-mcp · src/bin/toss-mcp/main.rs ]
         MM[main: stdin JSON-RPC 읽기] --> SP[요청별 tokio::spawn]
@@ -71,10 +73,10 @@ flowchart TD
     end
     subgraph KiwoomOrder[ kiwoom-order · src/bin/kiwoom-order/ ]
         KOM[main] --> KOP[parse] --> KOL[login: 실전 서버 토큰] --> KOD{명령}
-        KOD -->|status / balance| KOS[status::status / balance: fetch → render]
-        KOD -->|buy / sell| KOO[order::order: quote → 확인 y → send]
+        KOD -->|status / balance| KOS[status::status / balance: fetch → screen::render]
+        KOD -->|buy / sell| KOO[order::order: quote → screen 확인 y → send::send]
         KOD -->|sdma| KOM2[sdma::sdma: σ 계산 → 확인 y → 매수 send → 체결 대기 → 매도 send]
-        KOD -->|cancel| KOC[order::cancel: 미체결 찾기 → 확인 y → send]
+        KOD -->|cancel| KOC[order::cancel: 미체결 찾기 → screen 확인 y → send::send]
     end
 ```
 

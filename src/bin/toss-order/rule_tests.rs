@@ -16,7 +16,7 @@ use crate::{
     mock_http::{MockServer, Reply},
     order::{build_order, cancel_with, place_with, send_cancel},
     order_rules::{check_all, check_commands, check_source, Ask, Cli, Command, TempDir, COMMAND_TIMEOUT, TIMEOUT},
-    sigma::sdma_with,
+    sdma::sdma_with,
 };
 
 struct Toss;

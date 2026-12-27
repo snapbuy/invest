@@ -9,14 +9,14 @@ use tossinvest_analytics::volatility::{rank, Level, Zones, HISTORY, VIX, WINDOW,
 use crate::braille;
 use crate::text::{pad, rpad, vis_w};
 
-const DEFAULT_DAYS: usize = 250;
-const DAYS: std::ops::RangeInclusive<usize> = 20..=750;
+const MONTH: usize = 21;
+const DAYS: std::ops::RangeInclusive<usize> = 20..=HISTORY;
 const MAX_WIDTH: usize = 100;
 /// 그림 오른쪽 눈금 글자 폭
 const LABEL_W: usize = 12;
 
 pub const USAGE: &str = "\
-사용법: toss-ticker vol [기간] [옵션]
+사용법: toss-ticker vol [-d 일 | -m 월 | -y 년]
 
   지금 시장이 평소보다 얼마나 흔들리는지 한 화면으로 보여 줍니다. 토스 키 없이 됩니다 (네이버 증권 기준).
 
@@ -26,16 +26,17 @@ pub const USAGE: &str = "\
             최근 20거래일 하루 등락의 표준편차를 1년치로 환산한 변동성(%)의 추이. 오늘 장중 등락도 들어갑니다
             최근 3년의 상위 25%부터 주의, 상위 10%부터 불안
 
-  기간      추이 그림에 보일 거래일 수 (20~750, 기본 250 ≈ 1년). 예: vol 60  (-n 60과 같음)
-            바뀌는 것은 코스피·나스닥 그림뿐이고, VIX 막대와 단계 기준은 그대로입니다
-
-  옵션:
-    -n, --days N     기간
+  기간      코스피·나스닥 추이 그림에 보일 기간 (기본 1년, 20거래일~3년). VIX 막대와 단계 기준은 그대로입니다
+    -d, --days N     N거래일. 숫자만 써도 같음 (vol 60 = vol -d 60)
+    -m, --months N   N개월 (한 달 = 21거래일)
+    -y, --years N    N년 (1년 = 252거래일)
 
   색: 평온 초록, 주의 노랑, 불안 빨강 (NO_COLOR 환경변수나 파이프 출력이면 색 없음)
 
   예: toss-ticker vol
-      toss-ticker vol 60";
+      toss-ticker vol -d 60
+      toss-ticker vol -m 3
+      toss-ticker vol -y 2";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {
@@ -51,22 +52,25 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     let mut days: Option<usize> = None;
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
-        let v = match a.as_str() {
+        let mut value = || it.next().ok_or_else(|| anyhow!("{a} 값이 필요합니다\n\n{USAGE}"));
+        let (v, unit) = match a.as_str() {
             "-h" | "--help" => return Ok(None),
-            "-n" | "--days" => it.next().ok_or_else(|| anyhow!("{a} 값이 필요합니다\n\n{USAGE}"))?,
-            _ if a.bytes().all(|b| b.is_ascii_digit()) => a,
+            "-d" | "-n" | "--days" => (value()?, 1), // -n은 다른 명령과 같은 이름
+            "-m" | "--months" => (value()?, MONTH),
+            "-y" | "--years" => (value()?, YEAR),
+            _ if a.bytes().all(|b| b.is_ascii_digit()) => (a, 1),
             _ => bail!("알 수 없는 옵션: {a}\n\n{USAGE}"),
         };
         if days.is_some() {
-            bail!("기간을 두 번 지정했습니다\n\n{USAGE}");
+            bail!("기간은 하나만 지정하세요\n\n{USAGE}");
         }
-        let n = v.parse().map_err(|_| anyhow!("기간은 숫자(거래일): {v}"))?;
-        if !DAYS.contains(&n) {
-            bail!("기간은 {}~{}거래일로 지정하세요: {n}", DAYS.start(), DAYS.end());
-        }
-        days = Some(n);
+        let n: usize = v.parse().map_err(|_| anyhow!("기간은 숫자로 적어 주세요 (예: -m 3): {v}"))?;
+        days =
+            Some(n.checked_mul(unit).filter(|d| DAYS.contains(d)).ok_or_else(|| {
+                anyhow!("기간은 {}거래일부터 3년({}거래일, 36개월)까지입니다", DAYS.start(), DAYS.end())
+            })?);
     }
-    let days = days.unwrap_or(DEFAULT_DAYS);
+    let days = days.unwrap_or(YEAR);
     Ok(Some(Opts { days }))
 }
 
@@ -288,11 +292,30 @@ mod tests {
     #[test]
     fn args() {
         assert!(is_cmd("vol") && !is_cmd("VOL"));
-        assert_eq!(parse("vol").unwrap(), Some(Opts { days: 250 }));
-        assert_eq!(parse("vol 60").unwrap(), Some(Opts { days: 60 }));
-        assert_eq!(parse("vol -n 60").unwrap(), Some(Opts { days: 60 }));
+        for (args, days) in [
+            ("vol", 252),
+            ("vol 60", 60),
+            ("vol -d 60", 60),
+            ("vol -n 60", 60),
+            ("vol -m 1", 21),
+            ("vol -m 36", 756),
+            ("vol --years 2", 504),
+        ] {
+            assert_eq!(parse(args).unwrap(), Some(Opts { days }), "{args}");
+        }
         assert_eq!(parse("vol --help").unwrap(), None);
-        for bad in ["vol -n", "vol -n x", "vol -n 19", "vol 751", "vol 60 -n 60", "vol 60 90", "vol NVDA"] {
+        for bad in [
+            "vol -d",
+            "vol -m x",
+            "vol -d 19",
+            "vol 757",
+            "vol -y 4",
+            "vol -y 0",
+            "vol -m 99999999999999999999",
+            "vol -m 3 -y 1",
+            "vol 60 90",
+            "vol NVDA",
+        ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

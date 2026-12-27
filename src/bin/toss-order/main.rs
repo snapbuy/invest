@@ -70,6 +70,8 @@ mod mock_http;
 #[cfg(test)]
 #[path = "../../../tests/support/order_rules.rs"]
 mod order_rules;
+#[cfg(test)]
+mod rule_tests;
 
 use anyhow::{bail, Result};
 use tossinvest_brokers::auth::load_credentials;

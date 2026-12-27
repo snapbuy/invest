@@ -165,11 +165,11 @@ async fn fetch_fill(t: &TokenManager, us: Option<(&str, &str)>, symbol: &str, no
 }
 
 /// 체결·잔고를 기다리는 시간 (테스트에서 줄임)
-struct Wait {
-    fill: Duration,
+pub struct Wait {
+    pub fill: Duration,
     /// 체결 뒤 잔고에 반영되기를 기다리는 시간
-    balance: Duration,
-    gap: Duration,
+    pub balance: Duration,
+    pub gap: Duration,
 }
 
 const WAIT: Wait = Wait { fill: SDMA_FILL_WAIT, balance: Duration::from_secs(15), gap: Duration::from_secs(1) };
@@ -178,7 +178,7 @@ pub async fn sdma(t: &TokenManager, j: &Journal, r: &SdmaReq) -> Result<()> {
     run(t, j, r, &WAIT, confirm).await
 }
 
-async fn run(
+pub async fn run(
     t: &TokenManager,
     j: &Journal,
     r: &SdmaReq,

@@ -24,6 +24,8 @@ use crate::mock_http::{MockServer, Reply};
 /// 테스트의 요청 시간 제한. 모의 서버의 늦은 응답은 이보다 길다
 // Windows는 닫힌 포트에도 2초쯤 다시 접속해 보고 나서 거절로 알려 준다
 pub const TIMEOUT: Duration = Duration::from_millis(if cfg!(windows) { 3000 } else { 300 });
+/// 명령 전체를 돌릴 때의 요청 시간 제한. 시간 초과는 시험하지 않으므로 느린 컴퓨터에서도 걸리지 않게 넉넉히 둔다
+pub const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 사용자가 실행하는 주문·취소 명령 하나
 pub struct Command {

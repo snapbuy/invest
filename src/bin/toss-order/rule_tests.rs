@@ -15,7 +15,7 @@ use crate::{
     cond::{build_oto, build_take_profit, cancel_cond_with, place_oto_with, send_cond, take_profit_with},
     mock_http::{MockServer, Reply},
     order::{build_order, cancel_with, place_with, send_cancel},
-    order_rules::{check_all, check_commands, check_source, Ask, Cli, Command, TempDir, TIMEOUT},
+    order_rules::{check_all, check_commands, check_source, Ask, Cli, Command, TempDir, COMMAND_TIMEOUT, TIMEOUT},
     sigma::sdma_with,
 };
 
@@ -123,7 +123,7 @@ impl Cli for Toss {
 
     async fn send(base: &str, j: &Journal, action: Action, symbol: &str, qty: u64) -> Result<String> {
         let dir = TempDir::new();
-        let mut api = api(base, j, &dir);
+        let mut api = api(base, j, &dir, TIMEOUT);
         match action {
             Action::Cancel => send_cancel(&mut api, 7, &json!({"symbol": symbol}), "o-1").await,
             Action::Sell => {
@@ -141,7 +141,7 @@ impl Cli for Toss {
 
     async fn run(base: &str, j: &Journal, name: &str, dry_run: bool, ask: Ask<'_>) -> Result<()> {
         let dir = TempDir::new();
-        let mut api = api(base, j, &dir);
+        let mut api = api(base, j, &dir, COMMAND_TIMEOUT);
         let (cmd, rest) = name.split_once(' ').unwrap();
         let mut a = args(rest);
         a.dry_run = dry_run;
@@ -169,14 +169,14 @@ impl Cli for Toss {
 }
 
 /// 토큰은 파일 저장소에 미리 넣어 두고, 새로 발급할 때는 모의 서버로 간다
-fn api(base: &str, j: &Journal, dir: &TempDir) -> Api {
+fn api(base: &str, j: &Journal, dir: &TempDir, timeout: Duration) -> Api {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let store = TokenStore::new(&dir.0);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
     store.write("id", "tok", 3600, now).unwrap();
     let auth = TokenCache::with_store("id".into(), "secret".into(), Some(store))
         .with_token_url(format!("{base}/oauth2/token"));
-    Api::with_base(base, auth, j.clone(), TIMEOUT).unwrap()
+    Api::with_base(base, auth, j.clone(), timeout).unwrap()
 }
 
 #[tokio::test]

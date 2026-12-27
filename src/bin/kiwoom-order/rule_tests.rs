@@ -10,7 +10,7 @@ use tossinvest_core::order_safety::{Action, Journal};
 use crate::{
     mock_http::{MockServer, Reply},
     order::{cancel_with, kr_cancel_call, order_call, order_with, parse, parse_cancel, send, Side},
-    order_rules::{check_all, check_commands, check_source, Ask, Cli, Command, TIMEOUT},
+    order_rules::{check_all, check_commands, check_source, Ask, Cli, Command, COMMAND_TIMEOUT, TIMEOUT},
     sdma::{self, Wait},
 };
 
@@ -133,11 +133,11 @@ impl Cli for Kiwoom {
             Action::Buy => order(Side::Buy),
             Action::Sell => order(Side::Sell),
         };
-        send(&tokens(base), j, action, symbol, "테스트".into(), &call).await
+        send(&tokens(base, TIMEOUT), j, action, symbol, "테스트".into(), &call).await
     }
 
     async fn run(base: &str, j: &Journal, name: &str, dry_run: bool, ask: Ask<'_>) -> Result<()> {
-        let t = tokens(base);
+        let t = tokens(base, COMMAND_TIMEOUT);
         let mut args = words(name);
         let cmd = args.remove(0);
         if dry_run {
@@ -166,9 +166,9 @@ fn words(s: &str) -> Vec<String> {
     s.split_whitespace().map(String::from).collect()
 }
 
-fn tokens(base: &str) -> TokenManager {
+fn tokens(base: &str, timeout: Duration) -> TokenManager {
     let cfg = Config { app_key: "k".into(), secret_key: "s".into(), mock: false, detect_server: false };
-    TokenManager::with_base_timeout(cfg, base, TIMEOUT)
+    TokenManager::with_base_timeout(cfg, base, timeout)
 }
 
 #[tokio::test]

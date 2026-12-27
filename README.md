@@ -1,11 +1,13 @@
 <img width="2032" height="1192" alt="Screenshot 2026-12-27 at 15 11 04" src="https://github.com/user-attachments/assets/dda7456c-cd8c-4170-8d3f-a819a8df578d" />
-<img width="2032" height="1192" alt="Screenshot 2026-12-27 at 15 10 48" src="https://github.com/user-attachments/assets/ec1fdc0e-b8ce-4693-8955-7bbc2affd690" />
-<img width="2032" height="1192" alt="Screenshot 2026-12-27 at 15 14 58" src="https://github.com/user-attachments/assets/2463bbb4-a3c9-4ba3-9936-f2aab95180a6" />
+<img width="2032" height="1192" alt="Screenshot 2026-12-27 at 15 16 40" src="https://github.com/user-attachments/assets/bb607e88-385d-485e-b5c1-b23438569bce" />
+<img width="2032" height="1192" alt="Screenshot 2026-12-27 at 15 17 44" src="https://github.com/user-attachments/assets/004633d3-fdae-475a-9322-0dae958b9886" />
+
 # tossinvest
 
 토스증권·키움증권 API로 시장을 모니터링하고 주문하는 Rust 터미널 프로그램 모음입니다.
 
 | 바이너리 | 하는 일 | 상세 |
+
 |---|---|---|
 | `toss-ticker` | 실시간 시세·관심종목·차트와 분석 | [명령 상세](docs/toss-ticker.md) |
 | `toss-order` | 토스 주문, 조건주문, 매매 전략과 백테스트 | [명령 상세](docs/toss-order.md) |

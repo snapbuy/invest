@@ -18,8 +18,12 @@
 //!     다시 보내지 않으며 `resolve`로 풀 때까지 같은 종목·방향의 새 주문도 막는다. toss-order와 같은 규칙
 //!     (docs/order-safety.md)
 //!
-//! 코드 구성: api.rs 조회 TR·값 해석, status.rs 계좌 화면, order.rs 주문·취소,
-//! sdma.rs 시장가 매수 후 σ 익절 매도.
+//! 코드 구성:
+//!   api.rs     조회 TR·값 해석
+//!   status.rs  status / balance 명령: 조회 (status/: realized 실현손익 합치기, screen 화면 문자열)
+//!   order.rs   buy / sell / cancel 명령 (order/: args 인자, send 요청 본문·전송, screen 확인 화면)
+//!   sdma.rs    시장가 매수 후 σ 익절 매도 (sdma/: args 인자, account 조회·체결 확인, screen 확인 화면)
+//!   lookup.rs  resolve 전에 보여 줄 키움 주문 내역
 
 mod api;
 mod lookup;

@@ -37,6 +37,23 @@
 | tui | `text`, `cli`, `braille`, `book_box`, `quotes`(그리기), `sml`, `chart`(그리기), `watch`(표), `picks`(추천 표), `finance`(재무 명령), 그리고 `prob`·`ma`·`bollinger`·`sd`·`covcorl`·`frontier`·`cluster`·`lasso`·`histo`·`rsi`·`alpha`·`valuation`·`volatility`의 옵션과 표 |
 | 실행 파일 | 가져와서 계산하고 출력하는 실행 흐름: `*_toss.rs`, `finance.rs`, `vol.rs`, `alpha`, `chart`, `watch`, `rank`, 그리고 `toss-order`·`kiwoom-order`·`toss-mcp`·`kiwoom-ticker` |
 
+## 주문 CLI 안의 모듈
+
+`toss-order`와 `kiwoom-order`는 명령마다 파일 하나가 순서(조회 → 안전 확인 → 확인 화면 → `y` → 전송)를 맡고,
+나머지 책임은 같은 이름의 폴더에 나눠 둡니다. 두 CLI에서 같은 일은 같은 이름을 씁니다.
+
+| 모듈 | 맡는 일 | 넣지 않는 것 |
+|---|---|---|
+| `<명령>.rs` | 실행 순서, 안전 확인(`journal.check`), 전송 호출 | 긴 화면 문자열, 인자 해석 |
+| `args` | 인자 해석과 입력 검증 | 네트워크 |
+| `account`, `sync` | 시세·잔고·체결 조회 | 전송, 출력 |
+| `send` | 요청 본문과 전송 (toss-order는 `api.rs`) | 출력 |
+| `screen`, `render`, `report` | 화면 문자열과 확인 화면 | 네트워크, 전송 |
+
+- `toss-order`의 명령 이름 해석은 `command.rs`에 모여 있습니다. 새 명령은 `Command`에 더하고, 주문을 보내면 `needs_terminal`에도 넣습니다.
+- `status` 화면의 키 입력은 `status/input.rs`가 할 일(`Key`)로만 바꿉니다. 취소를 보내는 곳은 `status.rs` 하나입니다.
+- `toss-order`의 `order.rs`와 `cond.rs`는 아직 나누지 않았습니다. 그 기능을 고칠 때 같은 모양으로 나눕니다.
+
 ## 먼저 푼 것
 
 크레이트끼리는 서로 의존할 수 없으므로, 파일을 옮기기 전에 지금 모듈 안에서 물린 곳을 끊었습니다.

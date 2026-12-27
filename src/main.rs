@@ -32,6 +32,9 @@
 //! 변동성(σ): toss-ticker sd [기간] <종목...> [-k 배수] [-f 비용%]
 //!   (최근 250거래일 일간 수익률 표준편차와 비용 뺀 σ 익절 수익률·목표가. 주문 없음, 주문은 toss-order sd. 자세한 옵션은 toss-ticker sd --help)
 //!
+//! 시장 변동성: toss-ticker vol [-n 거래일]
+//!   (VIX의 최근 1년 위치와 코스피·나스닥 20일 변동성 추이를 평온·주의·불안 색으로. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker vol --help)
+//!
 //! 증권시장선: toss-ticker sml [kr|us] [종목...] [-n 거래일] [--rf PCT] [--rm PCT] [--once]
 //!   (베타 vs 실현수익률, CAPM. 실시간 체결로 수익률·알파 갱신. kr은 코스피·코스피200·코스피200 선물·코스닥, us는 나스닥100 선물·나스닥·S&P 500 시세 상자.
 //!    자세한 옵션은 toss-ticker sml --help)
@@ -82,6 +85,7 @@ mod rsi_toss;
 mod sd_toss;
 mod sml_toss;
 mod valuation_toss;
+mod vol;
 mod watch;
 
 use std::{
@@ -106,7 +110,7 @@ use tossinvest_core::value::num;
 use tossinvest_tui::book_box::{self, BoxView, Level, BOLD, DIM, RST};
 use tossinvest_tui::cli::{until_ctrl_c, until_ctrl_c_live};
 use tossinvest_tui::finance::{balance, capex, cashflow, income, netprofit, overview, revenue};
-use tossinvest_tui::{bollinger, covcorl, histo, lasso, ma, montecarlo, rsi, sd, valuation};
+use tossinvest_tui::{bollinger, covcorl, histo, lasso, ma, montecarlo, rsi, sd, valuation, volatility};
 
 const FRAME_MS: u64 = 250; // 체결이 몰려도 화면은 초당 4번까지만
 const CANDLE_FETCH_CONCURRENCY: usize = 8;
@@ -523,6 +527,9 @@ async fn run_command(args: &[String]) -> Result<bool> {
         c if valuation::Kind::of(c).is_some() => {
             public_table(args, valuation::parse_args(args)?, valuation::USAGE, valuation_toss::run).await?
         }
+        c if volatility::is_cmd(c) => {
+            public_table(args, volatility::parse_args(args)?, volatility::USAGE, vol::run).await?
+        }
         c if cashflow::is_cmd(c) => {
             public_table(args, cashflow::parse_args(args)?, cashflow::USAGE, finance::cashflow).await?
         }
@@ -553,7 +560,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, cash, cpx, np, rev, inc, bal, fds, sml, alpha, cov, corl, frontier, lasso, watch, rank 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, cash, cpx, np, rev, inc, bal, fds, sml, alpha, cov, corl, frontier, lasso, vol, watch, rank 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

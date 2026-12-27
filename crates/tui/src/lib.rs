@@ -3,6 +3,7 @@
 pub mod alpha;
 pub mod bollinger;
 pub mod book_box;
+pub mod braille;
 pub mod chart;
 pub mod cli;
 pub mod cluster;
@@ -22,4 +23,5 @@ pub mod sml;
 pub mod text;
 pub mod tty;
 pub mod valuation;
+pub mod volatility;
 pub mod watch;

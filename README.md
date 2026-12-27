@@ -89,6 +89,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | `toss-ticker sd 005930` | σ 익절 목표가 |
 | `toss-ticker prob 005930` | 목표 수익 확률 |
 | `toss-ticker histo 005930` | 수익률 분포 |
+| `toss-ticker mon 005930` | 몬테카를로 시뮬레이션: 앞으로의 가격 범위와 손익 확률 ([사용법](docs/toss-ticker.md#mon-몬테카를로-시뮬레이션)) |
 
 **기업 재무** ([결과 읽는 법](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal))
 

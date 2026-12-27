@@ -1,0 +1,312 @@
+//! 몬테카를로 시뮬레이션: 과거 하루 등락으로 앞으로의 가격 경로를 많이 만들어 분포를 본다
+//!
+//! 가격은 모두 지금 가격을 1로 본 배수로 다룬다. 난수는 시드로 정해져 입력이 같으면 결과가 같다.
+
+use tossinvest_core::candle::Candle;
+
+/// 하루 등락 표본이 이보다 적으면 시뮬레이션하지 않음
+pub const MIN_SAMPLES: usize = 30;
+const TRADING_DAYS: f64 = 252.0;
+/// [`Band`]가 담는 백분위
+pub const QUANTILES: [f64; 5] = [0.05, 0.25, 0.5, 0.75, 0.95];
+
+/// 하루 등락을 만드는 방법
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Model {
+    /// 과거 하루(고가·저가·종가)를 통째로 무작위로 다시 뽑는다. 급등락의 빈도가 그대로 남는다
+    Bootstrap,
+    /// 같은 변동성의 정규분포 (기하 브라운 운동)
+    Normal,
+}
+
+/// 추세: 하루 로그수익률의 평균
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drift {
+    /// 과거 기간의 평균 그대로
+    History,
+    /// 1년에 이만큼(%) 오르는 추세. 0이면 추세 없음
+    Annual(f64),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Params {
+    /// 앞으로 며칠(거래일)
+    pub days: usize,
+    pub paths: usize,
+    pub model: Model,
+    pub drift: Drift,
+    /// 목표가·손절가 (지금 가격의 배수)
+    pub target: Option<f64>,
+    pub stop: Option<f64>,
+    pub seed: u64,
+}
+
+/// 하루 뒤 가격 배수의 5·25·50·75·95 백분위
+pub type Band = [f64; 5];
+
+/// 목표가·손절가 중 먼저 닿은 쪽의 경로 수. 하루에 둘 다 닿으면 순서를 알 수 없어 손절로 센다
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Touch {
+    pub target: usize,
+    pub stop: usize,
+    pub neither: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sim {
+    /// 0일(지금)부터 days일까지의 백분위
+    pub bands: Vec<Band>,
+    /// 마지막 날 가격 배수 (오름차순)
+    pub finals: Vec<f64>,
+    /// 경로마다의 최대 낙폭 (종가 기준 0~1, 오름차순)
+    pub drawdowns: Vec<f64>,
+    pub touch: Touch,
+    /// 과거 하루 등락 표본 수, 로그수익률 표준편차, 시뮬레이션에 쓴 하루 추세
+    pub samples: usize,
+    pub sigma: f64,
+    pub mu: f64,
+}
+
+/// 전일 종가 대비 하루의 로그 고가·저가·종가
+#[derive(Clone, Copy)]
+struct Day {
+    h: f64,
+    l: f64,
+    c: f64,
+}
+
+fn history(cs: &[Candle]) -> Vec<Day> {
+    cs.windows(2)
+        .filter(|w| w[0].c > 0.0 && w[1].c > 0.0)
+        .map(|w| {
+            let c = (w[1].c / w[0].c).ln();
+            // 거래가 없던 날은 고가·저가가 0으로 오기도 한다
+            let or_close = |p: f64| if p > 0.0 { (p / w[0].c).ln() } else { c };
+            Day { h: or_close(w[1].h).max(c), l: or_close(w[1].l).min(c), c }
+        })
+        .collect()
+}
+
+/// SplitMix64
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// (0, 1) 균등분포 (0은 나오지 않아 로그를 취할 수 있음)
+    fn uniform(&mut self) -> f64 {
+        ((self.next() >> 12) as f64 + 0.5) / (1u64 << 52) as f64
+    }
+
+    fn index(&mut self, n: usize) -> usize {
+        ((self.uniform() * n as f64) as usize).min(n - 1)
+    }
+
+    /// 표준정규분포 (박스–뮬러)
+    fn normal(&mut self) -> f64 {
+        (-2.0 * self.uniform().ln()).sqrt() * (std::f64::consts::TAU * self.uniform()).cos()
+    }
+}
+
+/// 오름차순 값의 백분위 (사이는 직선으로 이음). 비어 있으면 안 됨
+pub fn quantile(sorted: &[f64], q: f64) -> f64 {
+    let at = q * (sorted.len() - 1) as f64;
+    let (i, t) = (at.floor() as usize, at.fract());
+    let hi = sorted[(i + 1).min(sorted.len() - 1)];
+    sorted[i] + (hi - sorted[i]) * t
+}
+
+/// 하위 q 구간의 평균 (기대 손실, CVaR 계산용)
+pub fn tail_mean(sorted: &[f64], q: f64) -> f64 {
+    let n = ((sorted.len() as f64 * q).ceil() as usize).clamp(1, sorted.len());
+    sorted[..n].iter().sum::<f64>() / n as f64
+}
+
+/// 일봉(오래된 봉이 먼저)으로 시뮬레이션. 하루 등락 표본이 [`MIN_SAMPLES`]보다 적으면 None
+pub fn simulate(cs: &[Candle], p: &Params) -> Option<Sim> {
+    let past = history(cs);
+    if past.len() < MIN_SAMPLES || p.paths == 0 {
+        return None;
+    }
+    let n = past.len() as f64;
+    let mean = past.iter().map(|d| d.c).sum::<f64>() / n;
+    let sigma = (past.iter().map(|d| (d.c - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+    let mu = match p.drift {
+        Drift::History => mean,
+        Drift::Annual(pct) => (1.0 + pct / 100.0).ln() / TRADING_DAYS,
+    };
+    let shift = mu - mean;
+    let mut rng = Rng(p.seed);
+    let mut draw = || match p.model {
+        Model::Bootstrap => {
+            let d = past[rng.index(past.len())];
+            Day { h: d.h + shift, l: d.l + shift, c: d.c + shift }
+        }
+        Model::Normal => {
+            let c = mu + sigma * rng.normal();
+            // 시작과 끝이 정해진 브라운 운동의 장중 최고·최저 (브라운 다리)
+            let mut reach = || (c * c - 2.0 * sigma * sigma * rng.uniform().ln()).sqrt();
+            Day { h: (c + reach()) / 2.0, l: (c - reach()) / 2.0, c }
+        }
+    };
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Hit {
+        No,
+        Target,
+        Stop,
+    }
+    let (target, stop) = (p.target.map(f64::ln), p.stop.map(f64::ln));
+    // 경로마다의 현재 로그가격, 지금까지의 최고 로그가격, 최대 낙폭(로그), 먼저 닿은 쪽
+    let mut paths = vec![(0.0f64, 0.0f64, 0.0f64, Hit::No); p.paths];
+    let mut closes = vec![1.0; p.paths];
+    let mut bands = vec![[1.0; 5]];
+    for _ in 0..p.days {
+        for ((x, peak, dd, hit), close) in paths.iter_mut().zip(closes.iter_mut()) {
+            let d = draw();
+            if *hit == Hit::No {
+                if stop.is_some_and(|s| *x + d.l <= s) {
+                    *hit = Hit::Stop;
+                } else if target.is_some_and(|t| *x + d.h >= t) {
+                    *hit = Hit::Target;
+                }
+            }
+            *x += d.c;
+            *peak = peak.max(*x);
+            *dd = dd.max(*peak - *x);
+            *close = x.exp();
+        }
+        closes.sort_unstable_by(f64::total_cmp);
+        bands.push(QUANTILES.map(|q| quantile(&closes, q)));
+    }
+    let mut drawdowns: Vec<f64> = paths.iter().map(|s| 1.0 - (-s.2).exp()).collect();
+    drawdowns.sort_unstable_by(f64::total_cmp);
+    let count = |h: Hit| paths.iter().filter(|s| s.3 == h).count();
+    let touch = Touch { target: count(Hit::Target), stop: count(Hit::Stop), neither: count(Hit::No) };
+    Some(Sim { bands, finals: closes, drawdowns, touch, samples: past.len(), sigma, mu })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prob::{model_touch, norm_cdf};
+
+    /// 하루 등락이 ±2%를 오가는 일봉 (평균은 0이 아님: 세 번 오르고 두 번 내림)
+    fn candles(n: usize) -> Vec<Candle> {
+        let mut c = 100.0;
+        (0..n)
+            .map(|i| {
+                let o = c;
+                c *= if i % 5 < 3 { 1.02 } else { 0.98 };
+                Candle { ts: format!("d{i}"), o, h: o.max(c) * 1.005, l: o.min(c) * 0.995, c, v: 1.0 }
+            })
+            .collect()
+    }
+
+    fn params() -> Params {
+        Params {
+            days: 20,
+            paths: 20_000,
+            model: Model::Bootstrap,
+            drift: Drift::Annual(0.0),
+            target: None,
+            stop: None,
+            seed: 1,
+        }
+    }
+
+    #[test]
+    fn same_seed_same_result() {
+        let cs = candles(251);
+        let a = simulate(&cs, &params()).unwrap();
+        assert_eq!(a, simulate(&cs, &params()).unwrap());
+        assert_ne!(a.finals, simulate(&cs, &Params { seed: 2, ..params() }).unwrap().finals);
+        assert_eq!((a.bands.len(), a.finals.len(), a.samples), (21, 20_000, 250));
+        assert_eq!(a.bands[0], [1.0; 5]);
+    }
+
+    #[test]
+    fn needs_enough_history() {
+        assert!(simulate(&candles(MIN_SAMPLES), &params()).is_none());
+        assert!(simulate(&candles(MIN_SAMPLES + 1), &params()).is_some());
+    }
+
+    #[test]
+    fn both_models_match_theory_at_horizon() {
+        let cs = candles(251);
+        for model in [Model::Bootstrap, Model::Normal] {
+            let s = simulate(&cs, &Params { model, ..params() }).unwrap();
+            let logs: Vec<f64> = s.finals.iter().map(|x| x.ln()).collect();
+            let m = logs.iter().sum::<f64>() / logs.len() as f64;
+            let sd = (logs.iter().map(|x| (x - m).powi(2)).sum::<f64>() / logs.len() as f64).sqrt();
+            let want = s.sigma * 20f64.sqrt();
+            assert!(m.abs() < want * 0.03, "추세 0: {m}");
+            assert!((sd / want - 1.0).abs() < 0.03, "σ√h: {sd} {want}");
+            // 95 백분위 = exp(1.645σ√h). 이 표본은 등락이 두 값뿐이라 다시 뽑기의 백분위는 띄엄띄엄해서 비교하지 않음
+            if model == Model::Normal {
+                assert!((s.bands[20][4].ln() / want - 1.645).abs() < 0.06, "{}", s.bands[20][4]);
+            }
+        }
+    }
+
+    #[test]
+    fn drift_moves_the_median() {
+        let cs = candles(251);
+        let median = |drift| simulate(&cs, &Params { drift, days: 252, ..params() }).unwrap().bands[252][2];
+        assert!((median(Drift::Annual(0.0)) - 1.0).abs() < 0.02);
+        assert!((median(Drift::Annual(50.0)) - 1.5).abs() < 0.03);
+        let s = simulate(&cs, &Params { drift: Drift::History, ..params() }).unwrap();
+        assert!((s.mu - (3.0 * 1.02f64.ln() + 2.0 * 0.98f64.ln()) / 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn normal_touch_matches_reflection_principle() {
+        let cs = candles(251);
+        for m in [1.1, 1.0 / 1.1] {
+            let (target, stop) = if m > 1.0 { (Some(m), None) } else { (None, Some(m)) };
+            let s = simulate(&cs, &Params { model: Model::Normal, target, stop, ..params() }).unwrap();
+            let got = (s.touch.target + s.touch.stop) as f64 / 20_000.0 * 100.0;
+            let want = model_touch(s.sigma, 20, m);
+            assert!((got - want).abs() < 1.2, "{m}: {got} {want}");
+        }
+    }
+
+    #[test]
+    fn first_touch_splits_all_paths_and_stop_wins_ties() {
+        let cs = candles(251);
+        let s = simulate(&cs, &Params { target: Some(1.05), stop: Some(0.95), ..params() }).unwrap();
+        assert_eq!(s.touch.target + s.touch.stop + s.touch.neither, 20_000);
+        // 비슷한 거리면 비슷하게 닿음
+        assert!((s.touch.target as f64 / s.touch.stop as f64 - 1.0).abs() < 0.15, "{:?}", s.touch);
+        // 매일 고가·저가가 둘 다 닿는 거리면 전부 손절
+        let s = simulate(&cs, &Params { target: Some(1.0001), stop: Some(0.9999), ..params() }).unwrap();
+        assert_eq!((s.touch.target, s.touch.neither), (0, 0));
+    }
+
+    #[test]
+    fn quantiles_and_tail() {
+        let v = [1.0, 2.0, 3.0, 4.0, 5.0];
+        assert_eq!((quantile(&v, 0.0), quantile(&v, 0.5), quantile(&v, 1.0)), (1.0, 3.0, 5.0));
+        assert_eq!(quantile(&v, 0.125), 1.5);
+        assert_eq!((tail_mean(&v, 0.4), tail_mean(&v, 0.01)), (1.5, 1.0));
+        let mut r = Rng(7);
+        let mut z: Vec<f64> = (0..50_000).map(|_| r.normal()).collect();
+        z.sort_unstable_by(f64::total_cmp);
+        assert!((norm_cdf(quantile(&z, 0.9)) - 0.9).abs() < 0.01);
+    }
+
+    #[test]
+    fn halted_day_without_high_low_is_flat() {
+        let mut cs = candles(100);
+        cs[50] = Candle { o: 0.0, h: 0.0, l: 0.0, c: cs[49].c, ..cs[50].clone() };
+        let s = simulate(&cs, &Params { stop: Some(0.5), days: 5, ..params() }).unwrap();
+        assert_eq!(s.touch.stop, 0);
+        assert!(s.drawdowns.iter().all(|d| (0.0..1.0).contains(d)));
+    }
+}

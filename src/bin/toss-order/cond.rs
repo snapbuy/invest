@@ -165,8 +165,9 @@ async fn submit_cond(
     body: &Value,
     summary: String,
     prompt: &str,
+    ask: impl Fn(&str) -> Result<bool>,
 ) -> Result<()> {
-    if !confirm(prompt)? {
+    if !ask(prompt)? {
         println!("취소했습니다. 조건주문을 보내지 않았습니다.");
         return Ok(());
     }
@@ -179,6 +180,17 @@ async fn submit_cond(
 
 /// buy --take-profit: OTO 확인 화면 → 전송
 pub async fn place_oto(api: &mut Api, a: &Args, body: Value, summary: String) -> Result<()> {
+    place_oto_with(api, a, body, summary, confirm).await
+}
+
+/// `ask`는 확인을 받는 방법. 실제 명령은 항상 터미널 [`confirm`]이고 테스트만 바꾼다 (아래 `_with`도 같음)
+pub async fn place_oto_with(
+    api: &mut Api,
+    a: &Args,
+    body: Value,
+    summary: String,
+    ask: impl Fn(&str) -> Result<bool>,
+) -> Result<()> {
     let symbol = body["symbol"].as_str().unwrap_or_default().to_string();
     let currency = if is_kr(&symbol) { "KRW" } else { "USD" };
     let account = api.account(a.account).await?;
@@ -223,11 +235,15 @@ pub async fn place_oto(api: &mut Api, a: &Args, body: Value, summary: String) ->
     if a.dry_run {
         return print_cond_dry_run(&body);
     }
-    submit_cond(api, account, Action::Buy, &body, summary, "위 내용으로 조건주문을 등록할까요?").await
+    submit_cond(api, account, Action::Buy, &body, summary, "위 내용으로 조건주문을 등록할까요?", ask).await
 }
 
 /// take-profit <종목> <R%> [수량|all]: 보유분을 평균단가(또는 --base) 대비 R% 위에서 매도
 pub async fn take_profit(api: &mut Api, a: &Args) -> Result<()> {
+    take_profit_with(api, a, confirm).await
+}
+
+pub async fn take_profit_with(api: &mut Api, a: &Args, ask: impl Fn(&str) -> Result<bool>) -> Result<()> {
     let symbol = normalize_code(a.positional.first().ok_or_else(|| anyhow!("종목이 필요합니다\n\n{USAGE}"))?);
     let kr = is_kr(&symbol);
     let currency = if kr { "KRW" } else { "USD" };
@@ -298,6 +314,9 @@ pub async fn take_profit(api: &mut Api, a: &Args) -> Result<()> {
         if a.market { "시장가 매도".to_string() } else { format!("{tp} {currency} 지정가 매도") }
     );
     println!("  현재가    {} {currency}", last.as_deref().unwrap_or("-"));
+    if last.is_none() {
+        println!("  \x1b[33m주의: 현재가를 받지 못해 바로 발동할지 확인할 수 없습니다\x1b[0m");
+    }
     if let (Some(l), Ok(t)) = (last.as_deref().and_then(|l| l.parse::<f64>().ok()), tp.parse::<f64>()) {
         if l >= t {
             println!("  \x1b[33m주의: 현재가가 이미 감시가 이상이라 등록 즉시 발동할 수 있습니다\x1b[0m");
@@ -316,7 +335,7 @@ pub async fn take_profit(api: &mut Api, a: &Args) -> Result<()> {
         return print_cond_dry_run(&body);
     }
     let summary = format!("{tp} {currency} × {qty}주");
-    submit_cond(api, account, Action::Sell, &body, summary, "위 내용으로 익절 조건주문을 등록할까요?")
+    submit_cond(api, account, Action::Sell, &body, summary, "위 내용으로 익절 조건주문을 등록할까요?", ask)
         .await
         .map_err(|e| explain_tp_error(e, &qty))
 }
@@ -373,6 +392,10 @@ pub async fn list_cond(api: &mut Api, a: &Args) -> Result<()> {
 }
 
 pub async fn cancel_cond(api: &mut Api, a: &Args) -> Result<()> {
+    cancel_cond_with(api, a, confirm).await
+}
+
+pub async fn cancel_cond_with(api: &mut Api, a: &Args, ask: impl Fn(&str) -> Result<bool>) -> Result<()> {
     let id = check_id(
         a.positional
             .first()
@@ -389,7 +412,7 @@ pub async fn cancel_cond(api: &mut Api, a: &Args) -> Result<()> {
         println!("\n[dry-run] 전송하지 않음: DELETE {path}");
         return Ok(());
     }
-    if !confirm("이 조건주문을 취소할까요?")? {
+    if !ask("이 조건주문을 취소할까요?")? {
         println!("그대로 두었습니다.");
         return Ok(());
     }

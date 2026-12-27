@@ -316,6 +316,17 @@ fn parse_token_response(v: &Value, now: u64) -> Result<Token> {
     Ok(Token { token: token.to_string(), expires_at })
 }
 
+/// 서버가 토큰 무효(8005)로 막은 요청을, 새 토큰을 받지 못해 다시 보내지 않았다는 표시.
+/// 인증에서 막혔으므로 주문이어도 처리되지 않은 것이 확실하다
+#[derive(Debug, Clone, Copy)]
+pub struct ReissueFailed;
+
+impl std::fmt::Display for ReissueFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("토큰이 무효라 새로 발급받으려 했지만 실패했습니다")
+    }
+}
+
 /// `return_code`가 0이 아닌 응답 → 거절 오류. 실패 종류는 키움 코드와 문구로 정한다
 pub fn rejected(api_id: &str, code: i64, msg: &str) -> Rejected {
     // 초당 한도는 return_code가 5라, 문구 안쪽 번호로 본다: `[1700:허용된 요청 개수를 초과하였습니다]`
@@ -458,7 +469,10 @@ impl TokenManager {
         next: Option<&str>,
     ) -> Result<(Value, Option<String>)> {
         for attempt in 0..2 {
-            let t = self.get().await?;
+            let t = match self.get().await {
+                Err(e) if attempt > 0 => return Err(e.context(ReissueFailed)),
+                t => t?,
+            };
             let mut req = self
                 .http
                 .post(format!("{}{path}", self.base))

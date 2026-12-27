@@ -8,7 +8,7 @@
 
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
-use tossinvest_brokers::kiwoom::{is_kr_code, split_us, Rejected, TokenManager};
+use tossinvest_brokers::kiwoom::{is_kr_code, split_us, ReissueFailed, Rejected, TokenManager};
 use tossinvest_brokers::kiwoom_rest::quote;
 use tossinvest_core::http::ApiError;
 use tossinvest_core::order_safety::{
@@ -203,7 +203,7 @@ pub fn order_call(r: &Req, us: Option<(&str, &str)>, qty: u64) -> Call {
 }
 
 /// 국내 미체결 한 줄 → 잔량 전부 취소 요청
-fn kr_cancel_call(o: &Value) -> Call {
+pub fn kr_cancel_call(o: &Value) -> Call {
     let exchange = match (text(o, "sor_yn"), text(o, "stex_tp")) {
         ("Y", _) => "SOR",
         (_, "1") => "KRX",
@@ -252,6 +252,8 @@ async fn deliver(t: &TokenManager, call: &Call) -> Outcome {
             "" => Outcome::Unknown(anyhow!("응답에 주문번호 없음: {}", text(&v, "return_msg"))),
             no => Outcome::Accepted(no.to_string()),
         },
+        // 8005로 막힌 주문은 처리되지 않았고, 새 토큰을 받지 못해 다시 보내지도 않았음 (토스의 401과 같은 판정)
+        Err(e) if e.is::<ReissueFailed>() => Outcome::NotSent(e),
         Err(e) => match (e.downcast_ref::<Rejected>().map(|r| r.msg.contains("1999")), e.downcast_ref::<ApiError>()) {
             // 1999: 서버의 예기치 못한 오류라 처리 여부를 알 수 없음
             (Some(true), _) => Outcome::Unknown(e),
@@ -296,6 +298,11 @@ fn buying_power(v: &Value, us: bool) -> Option<f64> {
 }
 
 pub async fn order(t: &TokenManager, j: &Journal, r: &Req) -> Result<()> {
+    order_with(t, j, r, confirm).await
+}
+
+/// `ask`는 확인을 받는 방법. 실제 명령은 항상 터미널 [`confirm`]이고 테스트만 바꾼다
+pub async fn order_with(t: &TokenManager, j: &Journal, r: &Req, ask: impl Fn(&str) -> Result<bool>) -> Result<()> {
     let q = quote(t, &r.symbol).await?;
     let us = q.us.as_ref().map(|(x, s)| (x.as_str(), s.as_str()));
     let usd = us.is_some();
@@ -346,7 +353,7 @@ pub async fn order(t: &TokenManager, j: &Journal, r: &Req) -> Result<()> {
     if r.dry_run {
         return print_dry_run(&call);
     }
-    if !confirm(&format!("실계좌로 {ko} 주문을 전송할까요?"))? {
+    if !ask(&format!("실계좌로 {ko} 주문을 전송할까요?"))? {
         println!("취소했습니다. 주문을 보내지 않았습니다.");
         return Ok(());
     }
@@ -384,6 +391,15 @@ fn find_open<'a>(v: &'a Value, us: bool, r: &CancelReq) -> Vec<&'a Value> {
 }
 
 pub async fn cancel(t: &TokenManager, j: &Journal, r: &CancelReq) -> Result<()> {
+    cancel_with(t, j, r, confirm).await
+}
+
+pub async fn cancel_with(
+    t: &TokenManager,
+    j: &Journal,
+    r: &CancelReq,
+    ask: impl Fn(&str) -> Result<bool>,
+) -> Result<()> {
     // 종목을 적었으면 그 시장만 조회
     let kr_wanted = r.symbol.as_deref().map(is_kr_code);
     let empty = || Ok(Value::Null);
@@ -426,7 +442,7 @@ pub async fn cancel(t: &TokenManager, j: &Journal, r: &CancelReq) -> Result<()> 
     if r.dry_run {
         return print_dry_run(&call);
     }
-    if !confirm("이 주문을 취소할까요?")? {
+    if !ask("이 주문을 취소할까요?")? {
         println!("그대로 두었습니다.");
         return Ok(());
     }
@@ -439,12 +455,6 @@ pub async fn cancel(t: &TokenManager, j: &Journal, r: &CancelReq) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tossinvest_brokers::kiwoom::Config;
-
-    use crate::{
-        mock_http::{MockServer, Reply},
-        order_rules::{check_all, Cli, TempDir, TIMEOUT},
-    };
 
     fn v(s: &str) -> Vec<String> {
         s.split_whitespace().map(String::from).collect()
@@ -533,66 +543,5 @@ mod tests {
             kr_cancel_call(&kr["oso"][0]).body,
             json!({"dmst_stex_tp": "NXT", "orig_ord_no": "0000069", "stk_cd": "005930", "cncl_qty": "0"})
         );
-    }
-
-    struct Kiwoom;
-
-    impl Cli for Kiwoom {
-        const BUY: &'static str = "kt10000";
-        const SELL: &'static str = "kt10001";
-        const CANCEL: &'static str = "kt10003";
-
-        fn prepare(s: &MockServer) {
-            s.on("POST /oauth2/token", [token()]);
-        }
-
-        fn accepted() -> (Reply, &'static str) {
-            (Reply::json(200, json!({"ord_no": "0000138", "return_code": 0})), "0000138")
-        }
-
-        fn rejected() -> Reply {
-            Reply::json(200, json!({"return_code": 20, "return_msg": "증거금 부족"}))
-        }
-
-        fn own_unclear() -> Vec<(&'static str, Reply)> {
-            vec![
-                ("return_code가 있는 500", Reply::json(500, json!({"return_code": 1, "return_msg": "x"}))),
-                ("1999", Reply::json(200, json!({"return_code": 1, "return_msg": "[1999:예기치 못한 에러]"}))),
-            ]
-        }
-
-        async fn send(base: &str, j: &Journal, action: Action, symbol: &str, qty: u64) -> Result<String> {
-            let cfg = Config { app_key: "k".into(), secret_key: "s".into(), mock: false, detect_server: false };
-            let t = TokenManager::with_base_timeout(cfg, base, TIMEOUT);
-            let call = match action {
-                Action::Cancel => kr_cancel_call(&json!({"ord_no": "0000138", "stk_cd": symbol, "stex_tp": "1"})),
-                Action::Buy => order_call(&req(Side::Buy, &format!("{symbol} 1")), None, qty),
-                Action::Sell => order_call(&req(Side::Sell, &format!("{symbol} 1")), None, qty),
-            };
-            send(&t, j, action, symbol, "테스트".into(), &call).await
-        }
-    }
-
-    fn token() -> Reply {
-        Reply::json(200, json!({"return_code": 0, "token": "tok", "expires_dt": "20991231235959"}))
-    }
-
-    #[tokio::test]
-    async fn follows_the_shared_order_rules() {
-        check_all::<Kiwoom>().await;
-    }
-
-    #[tokio::test]
-    async fn invalid_token_is_the_only_automatic_resend() {
-        let s = MockServer::start().await;
-        let d = TempDir::new();
-        let j = Journal::at(&d.0, "kiwoom-order", "status");
-        s.on("POST /oauth2/token", [token()]);
-        s.on("kt10000", [Reply::json(200, json!({"return_code": 8005, "return_msg": "Token"})), Kiwoom::accepted().0]);
-        Kiwoom::send(&s.base, &j, Action::Buy, "005930", 1).await.unwrap();
-        let sent = s.requests("kt10000");
-        assert_eq!((sent.len(), sent[0].json()), (2, sent[1].json()));
-        assert_eq!(sent[0].header("authorization"), "Bearer tok");
-        assert_eq!(j.records().unwrap().len(), 1);
     }
 }

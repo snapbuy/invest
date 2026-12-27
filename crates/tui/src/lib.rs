@@ -24,5 +24,6 @@ pub mod sml;
 pub mod text;
 pub mod tty;
 pub mod valuation;
+pub mod valuation_chart;
 pub mod volatility;
 pub mod watch;

@@ -62,6 +62,8 @@
 //!   (매출에서 순이익까지 항목별 추이와 이익률. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker inc --help)
 //! 대차대조표: toss-ticker bal <종목...>
 //!   (자산·부채·자본 요약과 부채비율·유동비율·순현금. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker bal --help)
+//! EPS·PER 변화: toss-ticker eps|per chart <종목...>
+//!   (분기·연간 막대그래프와 상승·하락률. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker eps --help)
 //! 재무 요약: toss-ticker fds <종목...>
 //!   (위 재무 명령들의 핵심을 한 화면에. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker fds --help)
 //!

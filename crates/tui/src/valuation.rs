@@ -34,9 +34,17 @@ impl Kind {
 pub const USAGE: &str = "\
 사용법: toss-ticker per <종목...>
         toss-ticker eps <종목...>
+        toss-ticker per chart <종목...>
+        toss-ticker eps chart <종목...>
 
   per: 현재가·EPS·PER·추정PER을 종목마다 한 줄로 출력합니다.
   eps: 현재가·EPS·추정EPS를 종목마다 한 줄로 출력합니다.
+  per chart, eps chart: 분기·연간 PER·EPS 변화를 막대그래프와 상승·하락률로 보여 줍니다.
+    상승·하락률은 직전 분기, 1년 전 같은 분기, 전년 대비입니다.
+    PER은 기간 끝 주가 ÷ 그때까지 4분기 EPS이고, 지금 PER도 함께 나옵니다. 적자인 기간은 막대가 없습니다.
+    국내는 네이버 증권 기준이고 다음 추정치(░)가 붙습니다. 해외는 야후 파이낸스 기준이고,
+    EPS는 순이익 ÷ 기말 주식수로 계산해 회사가 발표한 값과 조금 다를 수 있습니다.
+
   EPS는 네이버 증권 기준(최근 4분기), PER = 현재가 ÷ EPS (적자면 -).
   현재가는 토스 기준이고, 토스 자격증명이 없으면 네이버 현재가를 씁니다.
   추정PER·추정EPS(컨센서스)는 국내 종목만 나옵니다.
@@ -44,11 +52,15 @@ pub const USAGE: &str = "\
   종목: 국내 6자리 코드(005930) 또는 해외 티커(AAPL). 쉼표나 공백으로 여러 개.
 
   예: toss-ticker per 005930 NVDA
-      toss-ticker eps AAPL,TSLA";
+      toss-ticker eps AAPL,TSLA
+      toss-ticker eps chart 005930 NVDA
+      toss-ticker per chart 005930";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {
     pub kind: Kind,
+    /// `per chart`·`eps chart`: 표 대신 추이 그래프
+    pub chart: bool,
     pub symbols: Vec<String>,
 }
 
@@ -58,7 +70,9 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
         bail!("{USAGE}");
     };
     let mut symbols = Vec::new();
-    for a in &args[1..] {
+    // 소문자 chart만 하위 명령. CHART는 종목으로 본다
+    let chart = args.get(1).is_some_and(|a| a == "chart");
+    for a in &args[1 + usize::from(chart)..] {
         if a == "-h" || a == "--help" {
             return Ok(None);
         }
@@ -74,7 +88,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     if symbols.is_empty() {
         return Ok(None);
     }
-    Ok(Some(Opts { kind, symbols }))
+    Ok(Some(Opts { kind, chart, symbols }))
 }
 
 pub struct Line {
@@ -163,7 +177,11 @@ mod tests {
     #[test]
     fn args_parse_symbols() {
         let o = parse_args(&a(&["per", "005930,nvda", "NVDA"])).unwrap().unwrap();
-        assert_eq!(o, Opts { kind: Kind::Per, symbols: a(&["005930", "NVDA"]) });
+        assert_eq!(o, Opts { kind: Kind::Per, chart: false, symbols: a(&["005930", "NVDA"]) });
+        let o = parse_args(&a(&["eps", "chart", "nvda"])).unwrap().unwrap();
+        assert_eq!(o, Opts { kind: Kind::Eps, chart: true, symbols: a(&["NVDA"]) });
+        assert!(!parse_args(&a(&["eps", "CHART"])).unwrap().unwrap().chart);
+        assert!(parse_args(&a(&["eps", "chart"])).unwrap().is_none());
         assert!(parse_args(&a(&["eps"])).unwrap().is_none());
         assert!(parse_args(&a(&["eps", "--help"])).unwrap().is_none());
         assert!(parse_args(&a(&["per", "-x"])).is_err());

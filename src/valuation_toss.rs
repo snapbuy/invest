@@ -43,6 +43,9 @@ async fn toss_names_prices(
 }
 
 pub async fn run(o: Opts) -> Result<()> {
+    if o.chart {
+        return crate::finance::valuation_chart(o.kind, o.symbols).await;
+    }
     let http = tossinvest_core::http::client(tossinvest_core::http::READ_TIMEOUT)?;
     let http_ref = &http;
     let naver = stream::iter(o.symbols.iter().cloned())

@@ -71,6 +71,38 @@ fn parse_stock(v: &Value, m: Market) -> Option<Stock> {
     })
 }
 
+/// 실시간 조회 응답의 종목 하나 (순위 응답과 달리 종목 종류가 없다)
+fn parse_quote(v: &Value, m: Market) -> Option<Stock> {
+    let s = |k: &str| v[k].as_str();
+    let code = match m {
+        Market::Kr => s("itemCode")?.to_string(),
+        Market::Us => s("symbolCode")?.replace(' ', "."),
+    };
+    let name = s("stockName")?.trim().to_string();
+    Some(Stock {
+        reuters: s("reutersCode").unwrap_or(&code).to_string(),
+        price: s("closePrice").and_then(parse_value),
+        change: s("fluctuationsRatio").and_then(parse_value),
+        at: s("localTradedAt").unwrap_or("").to_string(),
+        cap: s("marketValueFullRaw").and_then(parse_value).unwrap_or(0.0),
+        company: name.clone(),
+        name,
+        code,
+    })
+}
+
+/// 정한 종목들의 시세. `reuters`는 [`Stock::reuters`] (국내는 종목코드). 응답에 없는 종목은 빠진다
+pub async fn quotes(http: &reqwest::Client, m: Market, reuters: &[String]) -> Result<Vec<Stock>> {
+    if reuters.is_empty() {
+        return Ok(Vec::new());
+    }
+    let kind = if m == Market::Kr { "domestic" } else { "worldstock" };
+    let url = format!("https://polling.finance.naver.com/api/realtime/{kind}/stock/{}", reuters.join(","));
+    let v = get_json(http, &url).await?;
+    let list = v["datas"].as_array().context("네이버 시세 응답 형식이 바뀌었습니다")?;
+    Ok(list.iter().filter_map(|x| parse_quote(x, m)).collect())
+}
+
 /// 거래소별 응답들 → 시가총액이 큰 순서로 n종목
 pub fn pick(pages: &[Value], m: Market, n: usize) -> Vec<Stock> {
     let mut all: Vec<_> =
@@ -161,6 +193,15 @@ mod tests {
         let s = pick(&[page], Market::Kr, 1).remove(0);
         assert_eq!((s.price, s.change, s.cap), (Some(1_175_000.0), Some(-0.17), 830.0));
         assert_eq!(s.at, "2026-12-24T20:20:24+09:00");
+    }
+
+    #[test]
+    fn realtime_quote_uses_our_codes() {
+        let v = json!({"symbolCode": "BRK B", "reutersCode": "BRKb", "stockName": "버크셔 해서웨이 Class B",
+            "closePrice": "587.84", "fluctuationsRatio": "0.41", "marketValueFullRaw": "825213080377"});
+        let s = parse_quote(&v, Market::Us).unwrap();
+        assert_eq!((s.code.as_str(), s.reuters.as_str()), ("BRK.B", "BRKb"));
+        assert_eq!((s.price, s.change, s.cap), (Some(587.84), Some(0.41), 825_213_080_377.0));
     }
 
     #[test]

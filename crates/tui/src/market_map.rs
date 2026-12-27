@@ -11,7 +11,7 @@ use crate::text::{clip, pad, rpad, short, vis_w};
 
 const DEFAULT_TOP: usize = 30;
 const MIN_TOP: usize = 5;
-/// 숫자 없이 `--picks`만 쓰거나 미국 지도일 때의 추천 종목 수. 국내 지도는 `--picks`를 써야 나온다
+/// 숫자 없이 `--picks`만 쓸 때의 추천 종목 수. `--picks`가 없으면 추천을 보여 주지 않는다
 const DEFAULT_PICKS: usize = 10;
 const MAX_PICKS: usize = 30;
 /// 추천 종목 칸의 최소 폭 ("의견 4.33/5"와 실선이 들어가는 폭)
@@ -28,8 +28,7 @@ pub const USAGE: &str = "\
   kr         국내 (기본, 코스피·코스닥 합산. 우선주·ETF 제외)
   us         미국 (해외 기업 제외)
   --top N    시가총액 상위 N종목 (5~100, 기본 30)
-  --picks N  지도 아래에 증권사 추천 N종목을 더함 (0~30, 숫자를 생략하면 10, 0이면 끔)
-             쓰지 않으면 국내는 0, 미국은 10
+  --picks N  지도 아래에 증권사 추천 N종목을 더함 (0~30, 숫자를 생략하면 10). 기본은 0
   --once     한 번만 그리고 끝냄
 
   증권사 추천은 watch pick과 같은 기준이고(추천 순, 관심종목은 바꾸지 않음) 1시간마다 다시 받습니다.
@@ -62,7 +61,6 @@ pub fn is_cmd(cmd: &str) -> bool {
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     let mut market = None;
     let mut o = Opts { market: Market::Kr, top: DEFAULT_TOP, picks: 0, once: false };
-    let mut picks = None;
     let mut it = args.iter().skip(1).peekable();
     while let Some(a) = it.next() {
         let m = match a.to_ascii_lowercase().as_str() {
@@ -81,13 +79,13 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
             }
             "--picks" => {
                 // 숫자로 시작하지 않으면 다음 옵션이다 (map --picks us)
-                picks = Some(match it.next_if(|v| v.starts_with(|c: char| c.is_ascii_digit())) {
+                o.picks = match it.next_if(|v| v.starts_with(|c: char| c.is_ascii_digit())) {
                     None => DEFAULT_PICKS,
                     Some(v) => {
                         let n = v.trim_end_matches('개').parse().ok().filter(|n| *n <= MAX_PICKS);
                         n.ok_or_else(|| anyhow!("--picks는 0~{MAX_PICKS}종목입니다: {v}\n\n{USAGE}"))?
                     }
-                });
+                };
                 continue;
             }
             _ => bail!("알 수 없는 옵션: {a}\n\n{USAGE}"),
@@ -98,7 +96,6 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
         market = Some(m);
     }
     o.market = market.unwrap_or_default();
-    o.picks = picks.unwrap_or(if o.market == Market::Kr { 0 } else { DEFAULT_PICKS });
     Ok(Some(o))
 }
 
@@ -399,7 +396,7 @@ mod tests {
     fn parses_market_and_options() {
         let get = |s: &str| parse_args(&a(s)).unwrap().unwrap();
         assert_eq!(get("map"), Opts { market: Market::Kr, top: 30, picks: 0, once: false });
-        assert_eq!((get("map kr").picks, get("map us").picks), (0, 10));
+        assert_eq!((get("map kr").picks, get("map us").picks), (0, 0));
         assert_eq!((get("map kr --picks").picks, get("map kr --picks 20").picks), (10, 20));
         assert_eq!(get("map --picks us --once"), Opts { market: Market::Us, top: 30, picks: 10, once: true });
         assert_eq!(get("map us --top 50 --picks 0 --once"), Opts { market: Market::Us, top: 50, picks: 0, once: true });

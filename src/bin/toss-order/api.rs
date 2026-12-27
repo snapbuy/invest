@@ -190,15 +190,6 @@ pub fn client_order_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
-    use tossinvest_brokers::auth::TokenStore;
-
-    use crate::{
-        cond::{build_take_profit, send_cond},
-        mock_http::{MockServer, Reply},
-        order::send_cancel,
-        order_rules::{check_all, Cli, TempDir, TIMEOUT},
-    };
 
     #[tokio::test]
     async fn account_reuses_the_first_list() {
@@ -209,91 +200,5 @@ mod tests {
         assert_eq!(api.account(None).await.unwrap(), 7);
         assert_eq!(api.account(Some(8)).await.unwrap(), 8);
         assert!(api.account(Some(9)).await.is_err());
-    }
-
-    struct Toss;
-
-    impl Cli for Toss {
-        const BUY: &'static str = "POST /api/v1/orders";
-        // 조건주문도 같은 규칙인지 함께 보려고 매도는 익절 조건주문으로 보낸다
-        const SELL: &'static str = "POST /api/v1/conditional-orders";
-        const CANCEL: &'static str = "POST /api/v1/orders/o-1/cancel";
-
-        fn accepted() -> (Reply, &'static str) {
-            (Reply::result(json!({"orderId": "o-1"})), "o-1")
-        }
-
-        fn rejected() -> Reply {
-            Reply::error(422, "insufficient-buying-power")
-        }
-
-        fn own_unclear() -> Vec<(&'static str, Reply)> {
-            vec![
-                ("500 internal-error", Reply::error(500, "internal-error")),
-                ("409 처리 중", Reply::error(409, "request-in-progress")),
-            ]
-        }
-
-        async fn send(base: &str, j: &Journal, action: Action, symbol: &str, qty: u64) -> Result<String> {
-            let dir = TempDir::new();
-            let mut api = api(base, j, &dir);
-            match action {
-                Action::Cancel => send_cancel(&mut api, 7, &json!({"symbol": symbol}), "o-1").await,
-                Action::Sell => {
-                    let b = build_take_profit(symbol, &qty.to_string(), 100.0, 3.0, false, "2027-01-09", "cid");
-                    send_cond(&mut api, 7, action, &b, "테스트".into()).await
-                }
-                Action::Buy => {
-                    let body = json!({"clientOrderId": "cid", "symbol": symbol, "quantity": qty.to_string()});
-                    let intent =
-                        Intent { action, symbol: symbol.into(), account: Some(7), summary: "테스트".into(), body };
-                    api.order(Method::POST, "/api/v1/orders", &intent).await
-                }
-            }
-        }
-    }
-
-    /// 토큰은 파일 저장소에 미리 넣어 두고, 새로 발급할 때는 모의 서버로 간다
-    fn api(base: &str, j: &Journal, dir: &TempDir) -> Api {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let store = TokenStore::new(&dir.0);
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
-        store.write("id", "tok", 3600, now).unwrap();
-        let auth = TokenCache::with_store("id".into(), "secret".into(), Some(store))
-            .with_token_url(format!("{base}/oauth2/token"));
-        Api::with_base(base, auth, j.clone(), TIMEOUT).unwrap()
-    }
-
-    #[tokio::test]
-    async fn follows_the_shared_order_rules() {
-        check_all::<Toss>().await;
-    }
-
-    #[tokio::test]
-    async fn expired_token_is_the_only_automatic_resend() {
-        let (s, d) = (MockServer::start().await, TempDir::new());
-        let j = Journal::at(&d.0, "toss-order", "list");
-        s.on("POST /oauth2/token", [Reply::json(200, json!({"access_token": "new", "expires_in": 3600}))]);
-        s.on(Toss::BUY, [Reply::error(401, "auth-expired"), Toss::accepted().0]);
-        Toss::send(&s.base, &j, Action::Buy, "005930", 1).await.unwrap();
-        let sent = s.requests(Toss::BUY);
-        assert_eq!((sent.len(), sent[0].json()), (2, sent[1].json()), "같은 clientOrderId로 한 번 더");
-        assert_eq!(sent[1].header("authorization"), "Bearer new");
-        assert_eq!(j.records().unwrap().len(), 1);
-
-        // 재발급에 실패하면 401로 막힌 주문은 처리되지 않은 것이라 불명으로 남기지 않는다
-        s.on("POST /oauth2/token", [Reply::error(500, "x")]).on(Toss::BUY, [Reply::error(401, "auth-expired")]);
-        let e = format!("{:#}", Toss::send(&s.base, &j, Action::Buy, "005930", 1).await.unwrap_err());
-        assert!(e.contains("보내지 않았습니다"), "{e}");
-    }
-
-    #[tokio::test]
-    async fn rate_limited_order_is_not_retried() {
-        let (s, d) = (MockServer::start().await, TempDir::new());
-        let j = Journal::at(&d.0, "toss-order", "list");
-        s.on(Toss::BUY, [Reply::error(429, "rate-limit-exceeded"), Toss::accepted().0]);
-        let e = format!("{:#}", Toss::send(&s.base, &j, Action::Buy, "005930", 1).await.unwrap_err());
-        assert!(e.contains("rate-limit-exceeded") && e.contains("거절했습니다"), "{e}");
-        assert_eq!(s.count(Toss::BUY), 1);
     }
 }

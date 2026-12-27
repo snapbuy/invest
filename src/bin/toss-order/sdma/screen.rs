@@ -1,5 +1,7 @@
 //! sdma 확인 화면 (출력만)
 
+use tossinvest_core::order_safety::{warnings, Action, PreCheck};
+
 use super::{
     account::Before,
     args::{BuyAs, SdmaReq},
@@ -23,6 +25,18 @@ pub fn print_confirm(r: &SdmaReq, s: &SigmaTp, before: &Before, order: &BuyAs, w
     println!("  현재가    {} {currency} → 이 값에 체결되면 감시가 약 {est_tp} {currency}", fmt_price(last, *kr));
     println!("  예상금액  약 {est:.2} {currency} (시장가라 달라질 수 있음)");
     println!("  매수가능  {} {currency}", before.cash.as_deref().unwrap_or("-"));
+    let check = PreCheck {
+        action: Action::Buy,
+        limit: None,
+        last: Some(last),
+        est: Some(est),
+        cash: before.cash(),
+        qty: None,
+        sellable: None,
+    };
+    for w in warnings(&check) {
+        println!("  \x1b[33m주의: {w}\x1b[0m");
+    }
     if held_before > 0.0 {
         println!("  \x1b[33m주의: 이미 {held_before}주 보유 중입니다. 매도는 기존 보유분까지 합친 전량, 합친 평균단가 기준입니다\x1b[0m");
     }

@@ -18,13 +18,13 @@ use tossinvest_core::order_safety::{confirm, Action, Journal};
 
 use self::{
     screen::{how, print_cancel, print_order, Shown},
-    send::{kr_cancel_call, us_cancel_call},
+    send::us_cancel_call,
 };
 use crate::api::{kr_cash, kr_code, kr_holdings, kr_open, num, text, us_cash, us_holdings, us_open};
 
 pub use self::{
     args::{check_exchange, check_symbol, parse, parse_cancel, CancelReq, Qty, Req, Side},
-    send::{order_call, print_dry_run, send},
+    send::{kr_cancel_call, order_call, print_dry_run, send},
 };
 
 /// 매도가능수량. 신용 보유분은 현금 매도 주문으로 팔 수 없어 뺀다. 보유하지 않으면 0
@@ -49,6 +49,11 @@ fn buying_power(v: &Value, us: bool) -> Option<f64> {
 }
 
 pub async fn order(t: &TokenManager, j: &Journal, r: &Req) -> Result<()> {
+    order_with(t, j, r, confirm).await
+}
+
+/// `ask`는 확인을 받는 방법. 실제 명령은 항상 터미널 [`confirm`]이고 테스트만 바꾼다
+pub async fn order_with(t: &TokenManager, j: &Journal, r: &Req, ask: impl Fn(&str) -> Result<bool>) -> Result<()> {
     let q = quote(t, &r.symbol).await?;
     let us = q.us.as_ref().map(|(x, s)| (x.as_str(), s.as_str()));
     let usd = us.is_some();
@@ -84,7 +89,7 @@ pub async fn order(t: &TokenManager, j: &Journal, r: &Req) -> Result<()> {
     if r.dry_run {
         return print_dry_run(&call);
     }
-    if !confirm(&format!("실계좌로 {} 주문을 전송할까요?", r.side.ko()))? {
+    if !ask(&format!("실계좌로 {} 주문을 전송할까요?", r.side.ko()))? {
         println!("취소했습니다. 주문을 보내지 않았습니다.");
         return Ok(());
     }
@@ -112,6 +117,15 @@ fn find_open<'a>(v: &'a Value, us: bool, r: &CancelReq) -> Vec<&'a Value> {
 }
 
 pub async fn cancel(t: &TokenManager, j: &Journal, r: &CancelReq) -> Result<()> {
+    cancel_with(t, j, r, confirm).await
+}
+
+pub async fn cancel_with(
+    t: &TokenManager,
+    j: &Journal,
+    r: &CancelReq,
+    ask: impl Fn(&str) -> Result<bool>,
+) -> Result<()> {
     // 종목을 적었으면 그 시장만 조회
     let kr_wanted = r.symbol.as_deref().map(is_kr_code);
     let empty = || Ok(Value::Null);
@@ -144,7 +158,7 @@ pub async fn cancel(t: &TokenManager, j: &Journal, r: &CancelReq) -> Result<()> 
     if r.dry_run {
         return print_dry_run(&call);
     }
-    if !confirm("이 주문을 취소할까요?")? {
+    if !ask("이 주문을 취소할까요?")? {
         println!("그대로 두었습니다.");
         return Ok(());
     }

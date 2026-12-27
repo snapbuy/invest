@@ -24,19 +24,22 @@ use tossinvest_core::price::{fmt_price, take_profit_price};
 use tossinvest_tui::book_box::fmt_qty;
 
 use self::{
-    account::{cash_limit, fetch_held, wait_balance, wait_filled, Wait, WAIT},
+    account::{cash_limit, fetch_held, wait_balance, wait_filled, WAIT},
     screen::{print_confirm, unit, Shown},
 };
 use crate::api::money;
 use crate::order::{order_call, print_dry_run, send, Qty, Req, Side};
 
-pub use self::args::{parse, SdmaReq};
+pub use self::{
+    account::Wait,
+    args::{parse, SdmaReq},
+};
 
 pub async fn sdma(t: &TokenManager, j: &Journal, r: &SdmaReq) -> Result<()> {
     run(t, j, r, &WAIT, confirm).await
 }
 
-async fn run(
+pub async fn run(
     t: &TokenManager,
     j: &Journal,
     r: &SdmaReq,

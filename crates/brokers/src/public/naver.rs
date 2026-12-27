@@ -8,7 +8,7 @@
 use anyhow::{anyhow, Result};
 use futures_util::{stream, StreamExt};
 use serde_json::Value;
-use tossinvest_core::finance::{Info, Snapshot};
+use tossinvest_core::finance::{Info, ShareCount, Snapshot};
 use tossinvest_core::http::{get_public, Provider, Retry};
 use tossinvest_core::symbol::is_kr;
 
@@ -163,6 +163,39 @@ pub async fn fetch_info(http: &reqwest::Client, code: &str) -> Info {
     Info::default()
 }
 
+/// 국내 시세 응답의 시가총액 ÷ 현재가 = 상장주식수. 네이버가 주식 수에 현재가를 곱해 만든 값이라 나누어떨어지고,
+/// 나머지가 남으면 두 값의 시점이 어긋난 것이므로 쓰지 않는다
+fn kr_issued(quote: &Value) -> Option<f64> {
+    let raw = |k: &str| quote["datas"][0][k].as_str()?.parse::<u64>().ok();
+    let (cap, price) = (raw("marketValueFullRaw")?, raw("closePriceRaw")?);
+    (cap > 0 && price > 0 && cap % price == 0).then(|| (cap / price) as f64)
+}
+
+/// 한 종목의 이름·발행주식수와 코스닥 여부. 유통주식수는 네이버에 없어 비워 둔다
+pub async fn fetch_issued(http: &reqwest::Client, code: &str) -> Result<(ShareCount, bool)> {
+    if is_kr(code) {
+        let quote =
+            get_json(http, &format!("https://polling.finance.naver.com/api/realtime/domestic/stock/{code}")).await?;
+        let d = &quote["datas"][0];
+        let name = d["stockName"].as_str().ok_or_else(|| anyhow!("네이버에서 {code}를 찾지 못함"))?.to_string();
+        let kosdaq = d["stockExchangeType"]["code"].as_str() == Some("KQ");
+        return Ok((ShareCount { name, issued: kr_issued(&quote), float: None }, kosdaq));
+    }
+    let mut last_err = anyhow!("네이버에서 {code}를 찾지 못함");
+    for c in us_candidates(code) {
+        match get_json(http, &format!("https://api.stock.naver.com/stock/{c}/basic")).await {
+            Ok(v) if v["reutersCode"].is_string() => {
+                let name = v["stockName"].as_str().unwrap_or_default().to_string();
+                let issued = v["countOfListedStock"].as_f64().filter(|n| *n > 0.0);
+                return Ok((ShareCount { name, issued, float: None }, false));
+            }
+            Ok(_) => {}
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
+}
+
 /// 여러 종목 EPS를 동시에 조회. 조회에 성공한 종목만 (코드, EPS) 돌려줌
 pub async fn fetch_many(http: &reqwest::Client, codes: &[String]) -> Vec<(String, Option<f64>)> {
     stream::iter(codes.iter().cloned())
@@ -214,6 +247,14 @@ mod tests {
         let s = parse_snapshot(&us, &us);
         assert_eq!((s.price, s.eps, s.cns_eps), (Some(137.91), Some(9.38), None));
         assert_eq!(parse_snapshot(&info, &Value::Null).price, None);
+    }
+
+    #[test]
+    fn kr_issued_from_market_value() {
+        let q = |cap: &str| json!({"datas": [{"closePriceRaw": "183900", "marketValueFullRaw": cap}]});
+        assert_eq!(kr_issued(&q("1075130636011200")), Some(5846278608.0));
+        assert_eq!(kr_issued(&q("1075130636011201")), None);
+        assert_eq!(kr_issued(&json!({"datas": []})), None);
     }
 
     #[test]

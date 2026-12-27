@@ -13,6 +13,7 @@ pub mod frontier;
 pub mod histo;
 pub mod lasso;
 pub mod ma;
+pub mod market_map;
 pub mod montecarlo;
 pub mod picks;
 pub mod prob;

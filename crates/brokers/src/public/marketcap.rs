@@ -1,4 +1,4 @@
-//! 시가총액 상위 N종목 (`cov`·`corl --top N`)
+//! 시가총액 상위 N종목 (`map`, `cov`·`corl --top N`)
 //!
 //! 토스 Open API에는 시가총액 순위가 없어서 실행할 때 네이버 증권에서 받는다.
 //!   국내: GET https://m.stock.naver.com/api/stocks/marketValue/{KOSPI|KOSDAQ}
@@ -26,14 +26,19 @@ const FOREIGN: &[&str] = &[
 
 /// 순위의 종목 하나
 #[derive(Debug, Clone)]
-pub(super) struct Stock {
+pub struct Stock {
     pub code: String,
     pub name: String,
     /// 네이버의 종목 주소에 쓰는 코드 (국내는 종목코드와 같음)
     pub reuters: String,
     pub price: Option<f64>,
+    /// 전일 대비 등락률(%). 정규장 기준
+    pub change: Option<f64>,
+    /// 마지막 체결 시각 (현지 시각과 시간대)
+    pub at: String,
+    /// 시가총액 (원 또는 달러)
+    pub cap: f64,
     company: String,
-    cap: f64,
 }
 
 /// 응답의 종목 하나. 목록에 넣지 않을 종목이면 None
@@ -57,6 +62,8 @@ fn parse_stock(v: &Value, m: Market) -> Option<Stock> {
     Some(Stock {
         reuters: v["reutersCode"].as_str().unwrap_or(&code).to_string(),
         price: v["closePrice"].as_str().and_then(parse_value),
+        change: v["fluctuationsRatio"].as_str().and_then(parse_value),
+        at: v["localTradedAt"].as_str().unwrap_or("").to_string(),
         name: name.to_string(),
         company,
         code,
@@ -65,7 +72,7 @@ fn parse_stock(v: &Value, m: Market) -> Option<Stock> {
 }
 
 /// 거래소별 응답들 → 시가총액이 큰 순서로 n종목
-pub(super) fn pick(pages: &[Value], m: Market, n: usize) -> Vec<Stock> {
+pub fn pick(pages: &[Value], m: Market, n: usize) -> Vec<Stock> {
     let mut all: Vec<_> =
         pages.iter().filter_map(|p| p["stocks"].as_array()).flatten().filter_map(|v| parse_stock(v, m)).collect();
     all.sort_by(|a, b| b.cap.total_cmp(&a.cap));
@@ -83,8 +90,8 @@ pub(super) fn pick(pages: &[Value], m: Market, n: usize) -> Vec<Stock> {
     out
 }
 
-/// 시가총액 상위 n종목을 이름·현재가와 함께 (큰 순서)
-pub(super) async fn fetch(http: &reqwest::Client, m: Market, n: usize) -> Result<Vec<Stock>> {
+/// 시가총액 상위 n종목을 이름·현재가·등락률과 함께 (큰 순서)
+pub async fn fetch(http: &reqwest::Client, m: Market, n: usize) -> Result<Vec<Stock>> {
     let bases: &[&str] = match m {
         Market::Kr => &[
             "https://m.stock.naver.com/api/stocks/marketValue/KOSPI",
@@ -143,6 +150,17 @@ mod tests {
         ]});
         let kosdaq = json!({"stocks": [s("196170", "알테오젠", "stock", "500")]});
         assert_eq!(codes(&[kospi, kosdaq], Market::Kr, 10), ["005930", "196170", "000660"]);
+    }
+
+    #[test]
+    fn reads_change_and_time() {
+        let page = json!({"stocks": [
+            {"itemCode": "000660", "stockName": "SK하이닉스", "stockEndType": "stock", "marketValueRaw": "830",
+             "closePrice": "1,175,000", "fluctuationsRatio": "-0.17", "localTradedAt": "2026-12-24T20:20:24+09:00"},
+        ]});
+        let s = pick(&[page], Market::Kr, 1).remove(0);
+        assert_eq!((s.price, s.change, s.cap), (Some(1_175_000.0), Some(-0.17), 830.0));
+        assert_eq!(s.at, "2026-12-24T20:20:24+09:00");
     }
 
     #[test]

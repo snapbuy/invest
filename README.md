@@ -76,7 +76,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 - `가격` 자리에는 1번에서 본 현재가와 가까운 값을 숫자로 넣습니다(예: `-p 70000`). **`-p`를 빼면 시장가 주문**이 됩니다.
 - 3번은 가상 돈으로 사고파는 모의투자가 아니라, 주문을 보내기 직전에 멈추는 연습입니다. 체결은 일어나지 않습니다.
 - 4번 전에 [주문 전에 알아둘 것](#주문-전에-알아둘-것)을 읽어 보세요. 주문 뒤에는 2번으로 상태를 보고, 미체결 주문은 `to cancel <주문ID>`나 `ko cancel <주문번호>`로 취소합니다.
-- 키가 아직 없으면 `tt vol`(시장 변동성)이나 `tt fds 005930`(재무 요약)부터 해 보세요. 키 관련 오류는 [인증과 토큰](docs/auth.md#문제-해결)에 있습니다.
+- 키가 아직 없으면 `tt map kr`(시장 지도)이나 `tt fds 005930`(재무 요약)부터 해 보세요. 키 관련 오류는 [인증과 토큰](docs/auth.md#문제-해결)에 있습니다.
 
 ## 명령 찾기
 
@@ -88,6 +88,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [증권사 추천 종목](docs/toss-ticker.md#증권사-추천-종목-자동-반영) | `tt watch pick` |
 | [기술 지표](docs/toss-ticker.md#지표와-확률) | `tt rsi`, `ma`, `bol`, `sd` |
 | [수익 확률과 가격 범위](docs/toss-ticker.md#지표와-확률) | `tt prob`, `histo`, `mon` |
+| [시장 지도](docs/toss-ticker.md#map-시장-지도) | `tt map kr`, `tt map us` |
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
 | [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal` |
 | [EPS·PER와 변화 그래프](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt per`, `eps`, `per chart`, `eps chart` |

@@ -19,7 +19,7 @@ use crate::{
     mock_http::{MockServer, Reply, Request},
     order::{build_order, cancel_with, place_with},
     order_rules::TempDir,
-    sigma::sdma_with,
+    sdma::sdma_with,
 };
 
 const TOKEN: &str = "POST /oauth2/token";

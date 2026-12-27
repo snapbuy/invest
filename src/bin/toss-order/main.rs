@@ -44,20 +44,29 @@
 //!   - 이 기능은 MCP 서버(toss-mcp)에는 노출하지 않는다.
 //!
 //! 코드 구성:
+//!   command.rs   명령 이름 → 검증된 명령 → 실행. 터미널·인증이 필요한지도 여기서 정한다
 //!   cli.rs       인자 파싱·입력 검증(숫자, 주문ID, 만료일)·터미널 확인. 네트워크 없음
 //!   api.rs       주문 API 호출(인증·계좌 헤더, 401 재시도, 에러 메시지, 응답 없는 주문 안내)
 //!   order.rs     일반 주문 본문·확인 화면·전송, 주문 조회·취소
 //!   cond.rs      조건주문(OTO, 보유분 익절) 본문·확인 화면·전송, 조회·취소
-//!   sigma.rs     250일 표준편차(σ) 익절: σ 계산, `sd` 명령
-//!   strategy.rs  signal / strategy / backtest 명령
+//!   sigma.rs     σ 익절 공통: 옵션 해석, σ 조회
+//!   sd.rs        `sd`: 지정가 매수 + σ 익절 조건주문
+//!   sdma.rs      `sdma`: 시장가 매수 → 체결 확인 → 매도 등록 (sdma/: args 인자, account 조회, screen 확인 화면)
+//!   strategy.rs  signal / strategy / backtest 명령 (strategy/: args 인자, report 결과 문자열)
+//!   candles.rs   신호·σ 계산용 일봉 조회
 //!   status.rs    status 명령: 실시간 주문 이벤트·미체결·잔고 화면, 화면에서 취소
+//!                (status/: board 상태, sync 조회, input 키 입력, render 화면 문자열)
 //!   인증·토큰은 crates/brokers/src/auth.rs, REST 공통은 crates/brokers/src/toss.rs와 crates/core/src/http.rs에 있다.
 
 mod api;
+mod candles;
 mod cli;
+mod command;
 mod cond;
 mod lookup;
 mod order;
+mod sd;
+mod sdma;
 mod sigma;
 mod status;
 mod strategy;
@@ -71,17 +80,15 @@ mod mock_http;
 #[path = "../../../tests/support/order_rules.rs"]
 mod order_rules;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use tossinvest_brokers::auth::load_credentials;
 use tossinvest_core::order_safety::require_terminal;
 use tossinvest_core::price;
 
 use crate::{
-    api::{client_order_id, Api},
-    cli::{confirm, expire_date, is_all, parse, today_kst, USAGE},
-    cond::{build_oto, cancel_cond, list_cond, place_oto, print_cond_dry_run, resolve_oto, take_profit},
-    order::{build_order, cancel, list, place, print_dry_run},
-    strategy::{backtest, fee_rate, signal, strategy, strategy_args},
+    api::Api,
+    cli::{confirm, USAGE},
+    command::Request,
 };
 
 #[tokio::main]
@@ -101,128 +108,13 @@ async fn main() -> Result<()> {
         }
         _ => {}
     }
-    let mut args = parse(&argv[1..])?;
-    if !matches!(
-        cmd.as_str(),
-        "buy"
-            | "sell"
-            | "list"
-            | "ls"
-            | "cancel"
-            | "status"
-            | "st"
-            | "take-profit"
-            | "tp"
-            | "sd"
-            | "sdma"
-            | "signal"
-            | "strategy"
-            | "backtest"
-    ) {
-        bail!("알 수 없는 명령: {cmd}\n\n{USAGE}");
-    }
-
-    if matches!(cmd.as_str(), "sd" | "sdma") {
-        sigma::take_days_prefix(&mut args)?;
-    }
-    if cmd == "sd" && args.positional.is_empty() {
-        bail!("종목이 필요합니다: toss-order sd <종목> <수량> [-p 가격]\n\n{USAGE}");
-    }
-    if cmd == "sd" && args.positional.len() == 1 {
-        bail!(
-            "수량이 필요합니다: toss-order sd <종목> <수량> [-p 가격]\n  σ 값만 보기는 toss-ticker로 옮겼습니다: {} {}",
-            sigma::SD_VIEW_HINT,
-            args.positional[0]
-        );
-    }
-    if cmd == "sdma" && args.positional.is_empty() {
-        bail!("종목이 필요합니다: toss-order sdma <종목> [수량|all]\n\n{USAGE}");
-    }
-
-    // 주문 본문은 인증 전에 만들고 검증한다 → 입력 오류는 키 없이도 바로 드러남
-    let oto = match cmd.as_str() {
-        "buy" if args.take_profit.is_some() => {
-            Some(build_oto(&args, &client_order_id(), &expire_date(args.expire.as_deref(), today_kst())?, None)?)
-        }
-        "sell" if args.take_profit.is_some() => {
-            bail!("--take-profit은 buy에서만 씁니다. 보유분 익절은 `toss-order take-profit <종목> 3%`")
-        }
-        _ => None,
-    };
-    let order = match cmd.as_str() {
-        _ if oto.is_some() => None,
-        "buy" => Some(build_order("BUY", &args, &client_order_id())?),
-        "sell" => Some(build_order("SELL", &args, &client_order_id())?),
-        _ => None,
-    };
-
-    // 전략 명령: 전략 이름·기간을 떼고, 매수 신호에서 낼 주문과 기간·비용 입력을 미리 검증한다
-    let strat = match cmd.as_str() {
-        "signal" | "strategy" | "backtest" => {
-            let s = strategy_args(&args)?;
-            fee_rate(&s.args)?;
-            if cmd == "strategy" {
-                s.check_buy()?;
-            } else if s.args.take_profit.is_some() || s.args.amount.is_some() || s.args.price.is_some() {
-                bail!("{cmd}는 조회 전용이라 주문 옵션(-p, --amount, --take-profit)을 받지 않습니다");
-            }
-            Some(s)
-        }
-        _ => None,
-    };
-
+    let req = Request::parse(&cmd, &argv[1..])?;
     // 확인을 받을 수 없으면 조회도 하기 전에 멈춘다
-    if !args.dry_run && matches!(cmd.as_str(), "buy" | "sell" | "cancel" | "take-profit" | "tp" | "sd" | "sdma") {
+    if req.needs_terminal() {
         require_terminal()?;
     }
-
-    let (id, secret) = match load_credentials() {
-        Ok(c) => c,
-        // 인증 정보가 없어도 dry-run 주문은 검증된 요청 본문까지는 보여준다
-        Err(e) if args.dry_run && oto.is_some() && oto.as_ref().unwrap().0["second"]["triggerPrice"] == "?" => {
-            return Err(e.context("σ 익절은 일봉으로 σ를 계산해야 해서 dry-run에도 인증 정보가 필요합니다"));
-        }
-        Err(e) if args.dry_run && oto.is_some() => {
-            eprintln!("인증 정보를 불러오지 못해 계좌·시세 조회 없이 요청 본문만 출력합니다: {e:#}");
-            return print_cond_dry_run(&oto.unwrap().0);
-        }
-        Err(e) if args.dry_run && order.is_some() => {
-            eprintln!("인증 정보를 불러오지 못해 계좌·시세 조회 없이 요청 본문만 출력합니다: {e:#}");
-            if args.amount.as_deref().is_some_and(is_all) {
-                eprintln!("--amount all: 금액(매수)·수량(매도)은 계좌 조회 후 채워지므로 아래 본문에는 빠져 있습니다");
-            }
-            return print_dry_run(&order.unwrap().0);
-        }
-        Err(e) => return Err(e),
-    };
-    let mut api = Api::new(id, secret)?;
-    match cmd.as_str() {
-        "buy" if oto.is_some() => {
-            let (body, summary) = oto.expect("위에서 확인");
-            // σ 익절이면 일봉으로 감시가를 채운다 (clientOrderId는 그대로)
-            let (body, summary) = if body["second"]["triggerPrice"] == "?" {
-                resolve_oto(&mut api, &args, body["clientOrderId"].as_str().unwrap_or_default()).await?
-            } else {
-                (body, summary)
-            };
-            place_oto(&mut api, &args, body, summary).await
-        }
-        "take-profit" | "tp" => take_profit(&mut api, &args).await,
-        "sd" => sigma::sd(&mut api, &args).await,
-        "sdma" => sigma::sdma(&mut api, &args).await,
-        "signal" => signal(&mut api, strat.as_ref().expect("위에서 만듦")).await,
-        "strategy" => strategy(&mut api, strat.as_ref().expect("위에서 만듦")).await,
-        "backtest" => backtest(&mut api, strat.as_ref().expect("위에서 만듦")).await,
-        "status" | "st" => status::status(&mut api, &args).await,
-        "list" | "ls" if args.cond => list_cond(&mut api, &args).await,
-        "cancel" if args.cond => cancel_cond(&mut api, &args).await,
-        "buy" | "sell" => {
-            let (body, summary) = order.expect("buy/sell은 위에서 본문을 만든다");
-            let side = if cmd == "buy" { "BUY" } else { "SELL" };
-            place(&mut api, side, &args, body, summary).await
-        }
-        "list" | "ls" => list(&mut api, &args).await,
-        "cancel" => cancel(&mut api, &args).await,
-        _ => unreachable!(),
+    match load_credentials() {
+        Ok((id, secret)) => req.run(&mut Api::new(id, secret)?).await,
+        Err(e) => req.without_credentials(e),
     }
 }

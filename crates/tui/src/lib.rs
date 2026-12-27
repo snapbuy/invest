@@ -19,5 +19,6 @@ pub mod rsi;
 pub mod sd;
 pub mod sml;
 pub mod text;
+pub mod tty;
 pub mod valuation;
 pub mod watch;

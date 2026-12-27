@@ -167,14 +167,14 @@ impl Config {
 fn lock_path(name: &str) -> Option<std::path::PathBuf> {
     let dir = match std::env::var_os("KIWOOM_LOCK_DIR") {
         Some(d) => std::path::PathBuf::from(d),
-        None => std::path::Path::new(&std::env::var_os("HOME")?).join(".config/kiwoom"),
+        None => tossinvest_core::home::home_dir()?.join(".config/kiwoom"),
     };
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir.join(name))
 }
 
 fn open_lock(name: &str) -> Option<std::fs::File> {
-    std::fs::OpenOptions::new().create(true).append(true).open(lock_path(name)?).ok()
+    tossinvest_core::file::open_lock(&lock_path(name)?).ok()
 }
 
 /// kiwoom-ticker 시작 때 부름: 프로세스가 끝날 때까지 `ws.lock`을 잡는다.

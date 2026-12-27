@@ -92,10 +92,6 @@ Windows 10·11(x64)의 PowerShell에서 합니다. 화면은 Windows Terminal에
    아래 내용을 넣고 저장한 뒤 터미널을 새로 엽니다. 쓰는 증권사의 키만 있으면 됩니다.
 
    ```powershell
-   $env:HOME = $HOME
-   $env:COLUMNS = $Host.UI.RawUI.WindowSize.Width
-   $env:LINES = $Host.UI.RawUI.WindowSize.Height
-
    $env:TOSS_CLIENT_ID = '발급받은 클라이언트 키'
    $env:TOSS_CLIENT_SECRET = '발급받은 비밀 키'
    $env:KIWOOM_APP_KEY = '시세용 앱키'
@@ -113,12 +109,8 @@ Windows 10·11(x64)의 PowerShell에서 합니다. 화면은 Windows Terminal에
 
 4. 실행 명령은 macOS와 같습니다: `tt 005930 AAPL`
 
-macOS와 다른 점:
-
-- `HOME`은 꼭 필요합니다. Windows에는 이 환경변수가 없어서, 빠지면 관심종목·주문 기록·토큰을 저장할 위치를 찾지 못합니다.
-- 창 크기를 스스로 읽지 못해 `COLUMNS`·`LINES` 값을 씁니다. 창 크기를 바꿨다면 터미널을 새로 여세요.
-- 실시간 화면의 키 입력은 동작하지 않습니다. `sml`의 종목 선택은 쓸 수 없고, `toss-order status`의 주문 취소는 `toss-order cancel <주문ID>`로 하세요.
-- 다시 빌드할 때 `액세스가 거부되었습니다`가 나오면 실행 중인 프로그램을 먼저 종료하세요.
+설정과 주문 기록은 macOS의 `~`와 같은 자리인 `%USERPROFILE%` 아래(`.config`, `.cache`)에 저장합니다. `HOME` 환경변수가 있으면 그 폴더를 씁니다.
+다시 빌드할 때 `액세스가 거부되었습니다`가 나오면 실행 중인 프로그램을 먼저 종료하세요.
 
 ## 명령 레퍼런스
 

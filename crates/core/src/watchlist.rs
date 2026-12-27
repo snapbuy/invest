@@ -70,7 +70,7 @@ pub fn watchlist_path() -> Option<PathBuf> {
             return Some(p.into());
         }
     }
-    std::env::var("HOME").ok().map(|h| std::path::Path::new(&h).join(".config/toss/watchlist"))
+    crate::home::home_dir().map(|h| h.join(".config/toss/watchlist"))
 }
 
 /// 목록별 파일: kr은 기본 파일, us는 같은 자리의 "<파일>-us"

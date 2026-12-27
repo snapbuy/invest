@@ -68,7 +68,7 @@ struct Infos(BTreeMap<String, (String, String)>);
 
 impl Infos {
     fn path() -> Option<std::path::PathBuf> {
-        Some(std::path::Path::new(&std::env::var_os("HOME")?).join(".cache/tossinvest/kiwoom-symbols.json"))
+        Some(tossinvest_core::home::home_dir()?.join(".cache/tossinvest/kiwoom-symbols.json"))
     }
 
     fn load() -> Self {

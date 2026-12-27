@@ -12,6 +12,9 @@ tossinvest-core.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console"] } # 창 크기와 키 입력
+
 [dev-dependencies]
 tossinvest-brokers.workspace = true # 테스트에서만: 실제 응답 모양을 해석해 그린 표를 확인
 serde_json.workspace = true

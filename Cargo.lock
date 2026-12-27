@@ -1266,6 +1266,7 @@ dependencies = [
  "tossinvest-analytics",
  "tossinvest-brokers",
  "tossinvest-core",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

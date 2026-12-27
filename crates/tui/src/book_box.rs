@@ -294,43 +294,33 @@ pub fn term_size() -> (usize, usize) {
 
 /// [`term_size`]인데 터미널 크기를 모를 때 쓸 값을 지정.
 ///
-/// 크기는 `stty`를 띄워 읽으므로, 실시간 화면이 1초마다 물어도 매번 띄우지 않게 캐시해 두고 창 크기가 바뀌었다는
-/// 신호(SIGWINCH)를 받았을 때만 다시 읽는다. 신호를 받을 수 없으면(tokio 런타임 밖 등) 예전처럼 매번 읽는다.
+/// macOS·Linux에서는 `stty`를 띄워 크기를 읽으므로, 실시간 화면이 1초마다 물어도 매번 띄우지 않게 캐시해 두고 창 크기가 바뀌었다는
+/// 신호(SIGWINCH)를 받았을 때만 다시 읽는다. 신호를 받을 수 없으면(tokio 런타임 밖, Windows 등) 매번 읽는다.
 pub fn term_size_or(fallback: (usize, usize)) -> (usize, usize) {
     let env = |k: &str| std::env::var(k).ok().and_then(|s| s.parse::<usize>().ok());
     if let (Some(c), Some(r)) = (env("COLUMNS"), env("LINES")) {
         return (c, r);
     }
-    let (c, r) = resize::cached(stty_size).unwrap_or(fallback);
+    let (c, r) = resize::cached(crate::tty::size).unwrap_or(fallback);
     (env("COLUMNS").unwrap_or(c), env("LINES").unwrap_or(r))
-}
-
-/// `stty size`로 읽은 (cols, rows). 터미널이 아니면 None
-fn stty_size() -> Option<(usize, usize)> {
-    let tty = std::fs::File::open("/dev/tty").ok()?;
-    let out = std::process::Command::new("stty").arg("size").stdin(tty).output().ok()?;
-    let s = String::from_utf8(out.stdout).ok()?;
-    let mut it = s.split_whitespace().map(|x| x.parse::<usize>().ok());
-    let (rows, cols) = (it.next()??, it.next()??);
-    (rows > 0 && cols > 0).then_some((cols, rows))
 }
 
 /// 창 크기 캐시: SIGWINCH를 받으면 다음 조회 때 다시 읽는다
 mod resize {
     use std::sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex, Once,
+        Mutex,
     };
 
     static DIRTY: AtomicBool = AtomicBool::new(true);
     /// 신호 감시가 동작 중인지. 아니면 캐시를 믿지 않고 매번 읽는다
     static WATCHING: AtomicBool = AtomicBool::new(false);
-    static START: Once = Once::new();
     static SIZE: Mutex<Option<(usize, usize)>> = Mutex::new(None);
 
     fn start_watch() {
         #[cfg(unix)]
         if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            static START: std::sync::Once = std::sync::Once::new();
             START.call_once(|| {
                 rt.spawn(async {
                     use tokio::signal::unix::{signal, SignalKind};

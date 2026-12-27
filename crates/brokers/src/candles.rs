@@ -114,7 +114,7 @@ fn cache_dir() -> Option<std::path::PathBuf> {
     match std::env::var("TOSS_CANDLE_CACHE") {
         Ok(v) if matches!(v.trim(), "off" | "0" | "false") => None,
         Ok(v) if !v.trim().is_empty() => Some(v.trim().into()),
-        _ => std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".cache/tossinvest/daily")),
+        _ => tossinvest_core::home::home_dir().map(|h| h.join(".cache/tossinvest/daily")),
     }
 }
 

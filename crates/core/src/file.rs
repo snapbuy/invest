@@ -35,6 +35,12 @@ pub fn atomic_write(path: &Path, content: impl AsRef<[u8]>, kind: Kind) -> Resul
     done.with_context(|| format!("{} 저장 실패", path.display()))
 }
 
+/// 프로세스끼리 겹치지 않게 잠글 파일을 연다 (없으면 만들고, 내용은 건드리지 않음).
+/// Windows는 append 권한만으로 연 파일을 잠그지 못하므로 읽기 권한도 함께 연다
+pub fn open_lock(path: &Path) -> std::io::Result<fs::File> {
+    OpenOptions::new().create(true).read(true).append(true).open(path)
+}
+
 fn write_new(tmp: &Path, content: &[u8], kind: Kind) -> std::io::Result<()> {
     let mut opts = OpenOptions::new();
     opts.write(true).create(true).truncate(true);
@@ -106,6 +112,17 @@ mod tests {
         assert!(e.to_string().contains("taken 저장 실패"), "{e}");
         assert_eq!(d.files(), ["taken"]);
         assert!(atomic_write(&d.0.join("no-dir/f"), "x", Kind::Cache).is_err());
+    }
+
+    #[test]
+    fn lock_file_is_held_by_one_opener() {
+        let d = Dir::new("lock");
+        let p = d.0.join("x.lock");
+        let (a, b) = (open_lock(&p).unwrap(), open_lock(&p).unwrap());
+        a.try_lock().unwrap();
+        assert!(matches!(b.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        drop(a);
+        b.try_lock().unwrap();
     }
 
     #[test]

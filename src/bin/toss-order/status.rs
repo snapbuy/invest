@@ -26,6 +26,7 @@ use tossinvest_core::symbol::{normalize_code, with_commas};
 use tossinvest_core::value::num;
 use tossinvest_tui::book_box::{draw, now_hms, term_size};
 use tossinvest_tui::text::{pad, rpad};
+use tossinvest_tui::tty::RawMode;
 
 use crate::{api::Api, cli::Args, order::order_line};
 
@@ -378,51 +379,29 @@ fn order_declaration(account: i64) -> String {
     json!([{"id": "order-status"}, {"type": "personal:order", "codes": [account.to_string()]}]).to_string()
 }
 
-/// 키를 한 글자씩 받도록 터미널을 바꾸고(에코 끔), 끝날 때 되돌린다. Ctrl-C는 그대로 동작.
-struct RawKeys {
-    saved: Option<String>,
-}
-
-impl RawKeys {
-    fn enable() -> Option<(Self, mpsc::UnboundedReceiver<u8>)> {
-        if !std::io::stdin().is_terminal() {
-            return None;
-        }
-        let stty = |args: &[&str]| {
-            let tty = std::fs::File::open("/dev/tty").ok()?;
-            let out = std::process::Command::new("stty").args(args).stdin(tty).output().ok()?;
-            out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
-        };
-        let saved = stty(&["-g"])?;
-        stty(&["-icanon", "-echo", "min", "1"])?;
-        let (tx, rx) = mpsc::unbounded_channel();
-        // 표준입력 읽기는 막히므로 별도 스레드 (프로그램이 끝나면 같이 끝남)
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 64];
-            let mut stdin = std::io::stdin();
-            while let Ok(n) = stdin.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                for &c in &buf[..n] {
-                    if tx.send(c).is_err() {
-                        return;
-                    }
+/// 키를 한 글자씩 받는 채널. 돌려준 [`RawMode`]를 버리면 터미널 설정이 돌아온다
+fn read_keys() -> Option<(RawMode, mpsc::UnboundedReceiver<u8>)> {
+    if !std::io::stdin().is_terminal() {
+        return None;
+    }
+    let raw = RawMode::enable()?;
+    let (tx, rx) = mpsc::unbounded_channel();
+    // 표준입력 읽기는 막히므로 별도 스레드 (프로그램이 끝나면 같이 끝남)
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        let mut stdin = std::io::stdin();
+        while let Ok(n) = stdin.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            for &c in &buf[..n] {
+                if tx.send(c).is_err() {
+                    return;
                 }
             }
-        });
-        Some((Self { saved: Some(saved) }, rx))
-    }
-}
-
-impl Drop for RawKeys {
-    fn drop(&mut self) {
-        if let Some(s) = self.saved.take() {
-            if let Ok(tty) = std::fs::File::open("/dev/tty") {
-                let _ = std::process::Command::new("stty").arg(&s).stdin(tty).status();
-            }
         }
-    }
+    });
+    Some((raw, rx))
 }
 
 async fn recv_key(rx: &mut Option<mpsc::UnboundedReceiver<u8>>) -> Option<u8> {
@@ -467,7 +446,7 @@ pub async fn status(api: &mut Api, a: &Args) -> Result<()> {
     }
     let every = Duration::from_secs(a.interval.unwrap_or(30).clamp(5, 3600));
 
-    let (_raw_guard, mut key_rx) = match RawKeys::enable() {
+    let (_raw_guard, mut key_rx) = match read_keys() {
         Some((g, rx)) => (Some(g), Some(rx)),
         None => (None, None),
     };

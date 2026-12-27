@@ -559,7 +559,9 @@ mod retry_tests {
         assert_eq!(kind(&e), ErrorKind::Timeout, "{e:#}");
         drop(l);
         let e = get_public(&http, Provider::Naver, &url, &[], Retry::READ).await.unwrap_err();
-        assert_eq!(kind(&e), ErrorKind::Network, "{e:#}");
+        // Windows는 닫힌 포트에도 2초쯤 다시 접속해 보므로 여기서는 제한 시간(0.3초)이 먼저 온다
+        let expected = if cfg!(windows) { ErrorKind::Timeout } else { ErrorKind::Network };
+        assert_eq!(kind(&e), expected, "{e:#}");
         assert!(e.to_string().contains("네이버"));
     }
 

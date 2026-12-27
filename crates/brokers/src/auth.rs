@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use tossinvest_core::file::{atomic_write, Kind};
+use tossinvest_core::file::{atomic_write, open_lock, Kind};
 use tossinvest_core::http::{read_body, redact};
 
 pub const TOKEN_URL: &str = "https://openapi.tossinvest.com/oauth2/token";
@@ -18,7 +18,7 @@ pub fn credentials_path() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("TOSS_CREDENTIALS_FILE") {
         return Some(p.into());
     }
-    std::env::var("HOME").ok().map(|h| std::path::Path::new(&h).join(".config/toss/credentials"))
+    tossinvest_core::home::home_dir().map(|h| h.join(".config/toss/credentials"))
 }
 
 /// (client_id, client_secret) 로드. 우선순위: 환경변수 → 자격증명 파일.
@@ -128,9 +128,7 @@ impl TokenStore {
         match std::env::var("TOSS_TOKEN_DIR") {
             Ok(d) if d.is_empty() || d.eq_ignore_ascii_case("off") => None,
             Ok(d) => Some(Self::new(d)),
-            Err(_) => {
-                std::env::var("HOME").ok().map(|h| Self::new(std::path::Path::new(&h).join(".config/tossinvest")))
-            }
+            Err(_) => tossinvest_core::home::home_dir().map(|h| Self::new(h.join(".config/tossinvest"))),
         }
     }
 
@@ -145,10 +143,7 @@ impl TokenStore {
     /// 다른 프로세스와 겹치지 않게 잠근다 (파일을 닫으면 풀림)
     pub fn lock(&self) -> Result<std::fs::File> {
         self.ensure_dir()?;
-        let f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.path("token.lock"))
+        let f = open_lock(&self.path("token.lock"))
             .with_context(|| format!("{} 열기 실패", self.path("token.lock").display()))?;
         f.lock().context("토큰 잠금 실패")?;
         Ok(f)

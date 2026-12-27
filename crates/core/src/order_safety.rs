@@ -294,8 +294,8 @@ impl Journal {
         let dir = match std::env::var_os("ORDER_LOG_DIR").filter(|d| !d.is_empty()) {
             Some(d) => PathBuf::from(d),
             None => {
-                let home = std::env::var_os("HOME").context("HOME을 알 수 없습니다. ORDER_LOG_DIR을 지정하세요")?;
-                Path::new(&home).join(".config/tossinvest/orders")
+                let home = crate::home::home_dir().context("HOME을 알 수 없습니다. ORDER_LOG_DIR을 지정하세요")?;
+                home.join(".config/tossinvest/orders")
             }
         };
         Ok(Self::at(&dir, cmd, check))

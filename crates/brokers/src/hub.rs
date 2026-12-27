@@ -165,7 +165,7 @@ async fn try_become_hub(dir: &Path, auth: TokenCache) -> Result<Option<HubInfo>>
     let path = dir.to_path_buf();
     let lock = blocking(move || {
         std::fs::create_dir_all(&path)?;
-        let lock = std::fs::OpenOptions::new().create(true).append(true).open(path.join("ws.lock"))?;
+        let lock = tossinvest_core::file::open_lock(&path.join("ws.lock"))?;
         match lock.try_lock() {
             Ok(()) => Ok(Some(lock)),
             Err(std::fs::TryLockError::WouldBlock) => Ok(None),

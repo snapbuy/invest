@@ -1,6 +1,7 @@
 //! SML 실시간 화면의 키 입력: 터미널 설정, 바이트 → 키, 선택 상태
 
 use super::render::marker_index;
+use crate::tty::{self, RawMode};
 
 /// 그래프에서 누른 키
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,25 +33,17 @@ pub fn apply_key(sel: Option<usize>, k: Key) -> Option<usize> {
     }
 }
 
-/// 터미널을 한 글자씩·에코 없이 읽게 바꾸고, 끝날 때(Ctrl+C 포함) 원래 설정으로 돌린다
+/// 키를 받는 동안 터미널을 한 글자씩 읽는 모드로 두고, 끝날 때(Ctrl+C 포함) 원래 설정으로 돌린다
 pub struct TtyKeys {
-    saved: String,
+    _raw: RawMode,
 }
 
 impl TtyKeys {
-    fn stty(args: &[&str]) -> Option<String> {
-        let tty = std::fs::File::open("/dev/tty").ok()?;
-        let out = std::process::Command::new("stty").args(args).stdin(tty).output().ok()?;
-        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
-    }
-
-    /// 키 수신 채널. 터미널이 없거나 stty가 실패하면 None (키 없이 동작)
+    /// 키 수신 채널. 터미널이 없거나 설정을 바꾸지 못하면 None (키 없이 동작)
     pub fn start() -> Option<(TtyKeys, tokio::sync::mpsc::UnboundedReceiver<Key>)> {
         use std::io::Read;
-        let saved = Self::stty(&["-g"])?;
-        Self::stty(&["-icanon", "-echo", "min", "1"])?;
-        let guard = TtyKeys { saved };
-        let mut tty = std::fs::File::open("/dev/tty").ok()?;
+        let guard = TtyKeys { _raw: RawMode::enable()? };
+        let mut tty = tty::open_input()?;
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         std::thread::spawn(move || {
             let mut buf = [0u8; 32];
@@ -66,12 +59,6 @@ impl TtyKeys {
             }
         });
         Some((guard, rx))
-    }
-}
-
-impl Drop for TtyKeys {
-    fn drop(&mut self) {
-        let _ = Self::stty(&[&self.saved]);
     }
 }
 

@@ -31,6 +31,35 @@ pub fn kst_ymd(back: i64) -> String {
     format!("{y:04}{m:02}{d:02}")
 }
 
+/// "2026-12-10T09:31:00.000+09:00"(또는 끝이 `Z`) → 유닉스 초. 시간대가 없거나 형식이 다르면 None
+pub fn unix(ts: &str) -> Option<i64> {
+    let n = |r: std::ops::Range<usize>| ts.get(r)?.parse::<i64>().ok();
+    let days = days_from_civil(n(0..4)?, n(5..7)? as u32, n(8..10)? as u32);
+    let secs = n(11..13)? * 3600 + n(14..16)? * 60 + n(17..19)?;
+    let zone = ts.get(19..)?.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let offset = if zone == "Z" {
+        0
+    } else {
+        let sign = match zone.as_bytes().first()? {
+            b'+' => 1,
+            b'-' => -1,
+            _ => return None,
+        };
+        let part = |r: std::ops::Range<usize>| zone.get(r)?.parse::<i64>().ok();
+        sign * (part(1..3)? * 3600 + part(4..6)? * 60)
+    };
+    Some(days * 86_400 + secs - offset)
+}
+
+/// 정규장 시작·끝 (현지 시각, 0시부터 분): 국내 09:00~15:30, 미국 09:30~16:00
+pub fn session_minutes(kr: bool) -> (i64, i64) {
+    if kr {
+        (9 * 60, 15 * 60 + 30)
+    } else {
+        (9 * 60 + 30, 16 * 60)
+    }
+}
+
 /// 유닉스 초 → YYYY-MM-DD (UTC 기준 날짜)
 pub fn ymd(secs: i64) -> String {
     let (y, m, d) = civil(secs.div_euclid(86_400));
@@ -102,6 +131,16 @@ pub fn month(date: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unix_reads_offsets() {
+        assert_eq!(unix("1970-01-01T09:00:00+09:00"), Some(0));
+        assert_eq!(unix("2026-12-10T09:31:00.123+09:00"), unix("2026-12-10T00:31:00Z"));
+        assert_eq!(unix("2026-12-09T19:31:00-05:00"), unix("2026-12-10T00:31:00Z"));
+        for bad in ["", "2026-12-10", "2026-12-10T09:31:00", "2026-12-10T09:31:00 KST"] {
+            assert_eq!(unix(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn civil_dates() {

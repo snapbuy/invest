@@ -170,12 +170,17 @@ def toss(method, path, q, body):
     if p == "/candles":
         s, n, before = get("symbol"), int(get("count", "200")), get("before")
         if get("interval") != "1d":
-            t0 = datetime.now(KST).replace(second=0, microsecond=0)
-            r = random.Random(s)
-            ps = [snap(s, price(s) * (1 + r.gauss(0, .004))) for _ in range(n + 1)]
-            rows = [((t0 - timedelta(minutes=i)).isoformat(), ps[i + 1], max(ps[i:i + 2]), min(ps[i:i + 2]), ps[i],
-                     r.randint(10, 9999)) for i in range(n)]
-            more = None
+            # 시각은 봉이 끝난 시각. 24시간 이어지는 봉을 before로 며칠이든 거슬러 받을 수 있다
+            end = datetime.fromisoformat(before) if before else datetime.now(KST).replace(second=0, microsecond=0) + timedelta(minutes=1)
+            m0 = int(end.timestamp()) // 60
+
+            def at(m):
+                wave = .01 * (math.sin(m / 97) - math.sin(time.time() / 60 / 97))
+                return snap(s, price(s) * (1 + wave + random.Random(f"{s}{m}").gauss(0, .0004)))
+            ps = [at(m0 - i) for i in range(n + 1)]
+            rows = [((end - timedelta(minutes=i)).isoformat(), ps[i + 1], max(ps[i:i + 2]), min(ps[i:i + 2]), ps[i],
+                     1000 + (m0 - i) % 997) for i in range(n)]
+            more = (end - timedelta(minutes=n)).isoformat()
         else:
             all_ = [(f"{d}T00:00:00.000+09:00", *r) for d, *r in reversed(series(s))]
             all_ = [r for r in all_ if not before or r[0] < before]

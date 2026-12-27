@@ -11,7 +11,7 @@ use tossinvest_core::watchlist;
 
 pub mod render;
 
-pub use render::{render, View};
+pub use render::{render, render_minutes, View};
 
 const DEFAULT_DAYS: usize = 250;
 const MIN_DAYS: usize = 60;
@@ -20,9 +20,14 @@ const DEFAULT_HOLD: usize = 20;
 const MAX_HOLD: usize = 250;
 const DEFAULT_PATHS: usize = 10_000;
 const MAX_PATHS: usize = 100_000;
+const DEFAULT_MINUTES: usize = 60;
+const MAX_MINUTES: usize = 390;
+/// 실시간 화면은 체결마다 다시 계산하므로 경로 수를 더 작게 묶는다
+const MAX_TICK_PATHS: usize = 20_000;
 
 pub const USAGE: &str = "\
-사용법: toss-ticker mon <종목...> [옵션]
+사용법: toss-ticker mon <종목...> [옵션]          앞으로 며칠
+        toss-ticker mon <종목> -tick [-m 분] [옵션]   앞으로 몇 분, 실시간 체결마다 다시 계산
 
   종목의 몬테카를로 시뮬레이션. 최근 하루 등락을 무작위로 다시 뽑아 앞으로의 가격 경로를 10,000개 만들고,
   날짜별 가격 범위와 손익 확률을 보여 줍니다.
@@ -40,6 +45,15 @@ pub const USAGE: &str = "\
     -f, --fee PCT      왕복 매매비용(%) (기본 국내 0.23, 해외 0.2)
     --seed N           난수 시드 (기본 1). 시드와 일봉이 같으면 결과도 같음
 
+  실시간 (-tick):
+    -tick              실시간 체결이 들어올 때마다 현재가부터 다시 계산. 한 종목만. Ctrl-C로 종료
+    -m, --minutes N    앞으로 몇 분 (1~390, 기본 60). 그 전에 거래가 끝나면 끝날 때까지만
+    --once             한 번만 계산하고 끝냄
+    -t, -s, -p(최대 20000), -f, --seed를 함께 쓸 수 있습니다. 추세는 넣지 않습니다.
+    토스 API는 지난 체결을 당일 최근 50건까지만 주므로, 최근 5거래일의 1분봉으로 시작해 실시간 체결로 1분봉을 이어 갑니다.
+    개장 직후처럼 시간대마다 변동성이 달라 같은 시간대(앞뒤 15분)의 등락만 뽑고, 오르내림은 반반으로 섞습니다.
+    거래가 없는 시간이면 다음 정규장 개장 직후를 계산합니다 (밤사이 갭은 빠짐).
+
   그림: · 는 지금까지의 종가, ━ 는 중앙값, ▒ 는 경로의 절반이 지나는 범위, ░ 는 90%가 지나는 범위
         (현재가 위는 빨강, 아래는 파랑. NO_COLOR 환경변수나 파이프 출력이면 색 없음)
 
@@ -49,7 +63,9 @@ pub const USAGE: &str = "\
 
   예: toss-ticker mon NVDA
       toss-ticker mon 005930 -d 60
-      toss-ticker mon NVDA -t 10 -s 5";
+      toss-ticker mon NVDA -t 10 -s 5
+      toss-ticker mon NVDA -tick
+      toss-ticker mon 005930 -tick -m 30 -t 1 -s 1";
 
 /// 첫 인자가 mon 명령인지
 pub fn is_cmd(cmd: &str) -> bool {
@@ -70,6 +86,10 @@ pub struct Opts {
     pub drift: Drift,
     pub model: Model,
     pub seed: u64,
+    /// 실시간 장중 계산이면 앞으로 몇 분
+    pub tick: Option<usize>,
+    /// 실시간으로 갱신하지 않고 한 번만
+    pub once: bool,
 }
 
 fn count(s: &str, name: &str, lo: usize, hi: usize) -> Result<usize> {
@@ -96,11 +116,23 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
         drift: Drift::Annual(0.0),
         model: Model::Bootstrap,
         seed: 1,
+        tick: None,
+        once: false,
     };
+    let mut tick = false;
+    let mut minutes = None;
+    // -tick과 함께 쓸 수 없는 옵션을 적었는지
+    let mut daily_only: Option<&str> = None;
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
         let mut value = || it.next().ok_or_else(|| anyhow!("{a} 값이 필요합니다\n\n{USAGE}"));
+        if matches!(a.as_str(), "-n" | "--days" | "-d" | "--hold" | "--drift" | "--normal") {
+            daily_only = Some(a);
+        }
         match a.as_str() {
+            "-tick" | "--tick" => tick = true,
+            "--once" => o.once = true,
+            "-m" | "--minutes" => minutes = Some(count(value()?, "--minutes", 1, MAX_MINUTES)?),
             "-h" | "--help" => return Ok(None),
             "-n" | "--days" => o.days = count(value()?, "--days", MIN_DAYS, MAX_DAYS)?,
             "-d" | "--hold" => o.hold = count(value()?, "--hold", 1, MAX_HOLD)?,
@@ -145,6 +177,20 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     if o.symbols.is_empty() {
         bail!("종목이 필요합니다\n\n{USAGE}");
     }
+    if tick {
+        if let Some(a) = daily_only {
+            bail!("{a}는 -tick과 함께 쓸 수 없습니다. 앞으로의 기간은 -m 60처럼 분으로 적어 주세요");
+        }
+        if o.symbols.len() > 1 {
+            bail!("-tick은 한 종목만 됩니다: {}", o.symbols.join(" "));
+        }
+        if o.paths > MAX_TICK_PATHS {
+            bail!("-tick에서 --paths는 {MAX_TICK_PATHS}까지입니다");
+        }
+        o.tick = Some(minutes.unwrap_or(DEFAULT_MINUTES));
+    } else if minutes.is_some() {
+        bail!("--minutes는 -tick과 함께 씁니다 (예: mon NVDA -tick -m 30)");
+    }
     Ok(Some(o))
 }
 
@@ -176,6 +222,18 @@ mod tests {
         assert_eq!((o.drift, o.model), (Drift::Annual(-20.0), Model::Normal));
         assert_eq!(parse("mon NVDA --drift hist").unwrap().unwrap().drift, Drift::History);
         assert_eq!(parse("mon --help").unwrap(), None);
+    }
+
+    #[test]
+    fn tick_options() {
+        let o = parse("mon nvda -tick").unwrap().unwrap();
+        assert_eq!((o.tick, o.once, o.paths), (Some(60), false, 10_000));
+        let o = parse("mon nvda --tick -m 30 -t 1 -s 0.5 --once").unwrap().unwrap();
+        assert_eq!((o.tick, o.once, o.target, o.stop), (Some(30), true, Some(1.0), Some(0.5)));
+        assert_eq!(parse("mon nvda").unwrap().unwrap().tick, None);
+        for s in ["NVDA AAPL -tick", "NVDA -tick -d 5", "NVDA --drift 1 -tick", "NVDA -m 30", "NVDA -tick -p 50000"] {
+            assert!(parse(&format!("mon {s}")).is_err(), "{s}");
+        }
     }
 
     #[test]

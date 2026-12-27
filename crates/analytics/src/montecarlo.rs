@@ -4,6 +4,8 @@
 
 use tossinvest_core::candle::Candle;
 
+pub mod intraday;
+
 /// 하루 등락 표본이 이보다 적으면 시뮬레이션하지 않음
 pub const MIN_SAMPLES: usize = 30;
 const TRADING_DAYS: f64 = 252.0;
@@ -143,7 +145,7 @@ pub fn simulate(cs: &[Candle], p: &Params) -> Option<Sim> {
     };
     let shift = mu - mean;
     let mut rng = Rng(p.seed);
-    let mut draw = || match p.model {
+    let draw = |_: usize| match p.model {
         Model::Bootstrap => {
             let d = past[rng.index(past.len())];
             Day { h: d.h + shift, l: d.l + shift, c: d.c + shift }
@@ -155,21 +157,47 @@ pub fn simulate(cs: &[Candle], p: &Params) -> Option<Sim> {
             Day { h: (c + reach()) / 2.0, l: (c - reach()) / 2.0, c }
         }
     };
+    let r = run_paths(p.days, p.paths, p.target, p.stop, draw);
+    Some(Sim {
+        bands: r.bands,
+        finals: r.finals,
+        drawdowns: r.drawdowns,
+        touch: r.touch,
+        samples: past.len(),
+        sigma,
+        mu,
+    })
+}
 
+struct Paths {
+    bands: Vec<Band>,
+    finals: Vec<f64>,
+    drawdowns: Vec<f64>,
+    touch: Touch,
+}
+
+/// 경로를 한 걸음씩 함께 나아가게 하며 분포를 모은다. `draw(k)`는 k번째 걸음의 등락 하나
+fn run_paths(
+    steps: usize,
+    paths: usize,
+    target: Option<f64>,
+    stop: Option<f64>,
+    mut draw: impl FnMut(usize) -> Day,
+) -> Paths {
     #[derive(Clone, Copy, PartialEq)]
     enum Hit {
         No,
         Target,
         Stop,
     }
-    let (target, stop) = (p.target.map(f64::ln), p.stop.map(f64::ln));
+    let (target, stop) = (target.map(f64::ln), stop.map(f64::ln));
+    let mut closes = vec![1.0; paths];
     // 경로마다의 현재 로그가격, 지금까지의 최고 로그가격, 최대 낙폭(로그), 먼저 닿은 쪽
-    let mut paths = vec![(0.0f64, 0.0f64, 0.0f64, Hit::No); p.paths];
-    let mut closes = vec![1.0; p.paths];
+    let mut paths = vec![(0.0f64, 0.0f64, 0.0f64, Hit::No); paths];
     let mut bands = vec![[1.0; 5]];
-    for _ in 0..p.days {
+    for step in 0..steps {
         for ((x, peak, dd, hit), close) in paths.iter_mut().zip(closes.iter_mut()) {
-            let d = draw();
+            let d = draw(step);
             if *hit == Hit::No {
                 if stop.is_some_and(|s| *x + d.l <= s) {
                     *hit = Hit::Stop;
@@ -189,7 +217,7 @@ pub fn simulate(cs: &[Candle], p: &Params) -> Option<Sim> {
     drawdowns.sort_unstable_by(f64::total_cmp);
     let count = |h: Hit| paths.iter().filter(|s| s.3 == h).count();
     let touch = Touch { target: count(Hit::Target), stop: count(Hit::Stop), neither: count(Hit::No) };
-    Some(Sim { bands, finals: closes, drawdowns, touch, samples: past.len(), sigma, mu })
+    Paths { bands, finals: closes, drawdowns, touch }
 }
 
 #[cfg(test)]

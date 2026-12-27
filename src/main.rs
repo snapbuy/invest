@@ -20,8 +20,8 @@
 //! 수익 확률: toss-ticker prob <종목...> [-t 목표%,...] [-d 거래일] [-f 비용%]
 //!   (지금 사서 1거래일 안에 비용 빼고 +0.5~5% 수익 낼 과거 확률 표와 막대. 자세한 옵션은 toss-ticker prob --help)
 //!
-//! 몬테카를로 시뮬레이션: toss-ticker mon <종목...> [-d 거래일] [-t 목표%] [-s 손절%]
-//!   (과거 하루 등락으로 앞으로의 가격 경로 10,000개를 만들어 가격 범위와 손익 확률을 표시. 자세한 옵션은 toss-ticker mon --help)
+//! 몬테카를로 시뮬레이션: toss-ticker mon <종목...> [-d 거래일] [-t 목표%] [-s 손절%] | <종목> -tick [-m 분]
+//!   (과거 하루 등락으로 앞으로의 가격 경로 10,000개를 만들어 가격 범위와 손익 확률을 표시. -tick이면 앞으로 60분을 실시간 체결마다 다시 계산. 자세한 옵션은 toss-ticker mon --help)
 //!
 //! 이동평균: toss-ticker ma <N...> [종목...]
 //!   (N일 종가 이동평균과 현재가 괴리. 예: ma 30 005930, ma 60. 종목 생략 시 관심종목. 자세한 옵션은 toss-ticker ma --help)
@@ -74,6 +74,7 @@ mod finance;
 mod histo_toss;
 mod lasso_toss;
 mod ma_toss;
+mod mon_tick;
 mod mon_toss;
 mod prob_toss;
 mod rank;
@@ -513,7 +514,11 @@ async fn run_command(args: &[String]) -> Result<bool> {
         c if alpha::is_cmd(c) => toss_table(alpha::parse(args)?, alpha::USAGE, alpha::run).await?,
         c if lasso::is_cmd(c) => toss_table(lasso::parse_args(args)?, lasso::USAGE, lasso_toss::run).await?,
         c if montecarlo::is_cmd(c) => {
-            toss_table(montecarlo::parse_args(args)?, montecarlo::USAGE, mon_toss::run).await?
+            let opts = montecarlo::parse_args(args)?;
+            match opts {
+                Some(o) if o.tick.is_some() => until_ctrl_c_live(mon_tick::run(o, load_auth()?)).await?,
+                opts => toss_table(opts, montecarlo::USAGE, mon_toss::run).await?,
+            }
         }
         c if valuation::Kind::of(c).is_some() => {
             public_table(args, valuation::parse_args(args)?, valuation::USAGE, valuation_toss::run).await?

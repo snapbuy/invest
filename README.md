@@ -102,6 +102,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | `toss-ticker mon NVDA` | 앞으로 20거래일 |
 | `toss-ticker mon 005930 -d 60` | 앞으로 60거래일 |
 | `toss-ticker mon NVDA -t 10 -s 5` | +10% 목표와 -5% 손절 중 어디에 먼저 닿을지 |
+| `toss-ticker mon NVDA -tick` | 앞으로 60분을 실시간 체결마다 다시 계산 |
 | `toss-ticker mon NVDA --drift 10` | 1년에 10% 오르는 추세를 넣어서 (기본은 추세 없음) |
 
 최근의 변동성이 이어진다는 가정의 참고치이며 예측이 아닙니다.

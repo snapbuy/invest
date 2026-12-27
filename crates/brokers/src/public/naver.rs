@@ -8,7 +8,7 @@
 use anyhow::{anyhow, Result};
 use futures_util::{stream, StreamExt};
 use serde_json::Value;
-use tossinvest_core::finance::{per, History, Info, Point, ShareCount, Snapshot};
+use tossinvest_core::finance::{per, History, Info, Items, Period, Point, ShareCount, Snapshot};
 use tossinvest_core::http::{get_public, Provider, Retry};
 use tossinvest_core::symbol::is_kr;
 
@@ -149,6 +149,42 @@ pub fn parse_points(v: &Value, title: &str) -> Vec<Point> {
     out
 }
 
+/// 네이버 재무 항목(억원) → 야후 항목 이름
+const ESTIMATES: [(&str, &str); 3] =
+    [("매출액", "OperatingRevenue"), ("영업이익", "OperatingIncome"), ("당기순이익", "NetIncome")];
+
+/// 야후 실적(`list`, 오래된 순) 다음 기간의 네이버 컨센서스.
+/// 은행 매출처럼 두 곳의 기준이 다르면 실적과 이어 볼 수 없어, 최근 실적이 3% 넘게 다른 항목은 뺀다
+pub fn parse_estimate(v: &Value, list: &[Period]) -> Option<Period> {
+    let newest = &list.last()?.label;
+    let mut out = Period { estimate: true, ..Default::default() };
+    for (title, name) in ESTIMATES {
+        let points = parse_points(v, title);
+        let Some(next) = points.iter().find(|p| p.estimate && p.month > *newest) else { continue };
+        let same_basis = points.iter().rfind(|p| !p.estimate).is_some_and(|actual| {
+            let known = list.iter().find(|p| p.label == actual.month).and_then(|p| p.get(name));
+            known.is_some_and(|k| (actual.value * 1e8 - k).abs() <= k.abs() * 0.03)
+        });
+        if same_basis {
+            out.date = next.month.clone();
+            out.label = next.month.clone();
+            out.values.insert(name.into(), next.value * 1e8);
+        }
+    }
+    (!out.values.is_empty()).then_some(out)
+}
+
+/// 국내 종목의 야후 실적 뒤에 다음 분기·연도 추정치를 붙인다. 네이버에서 못 받으면 실적만 남는다
+pub async fn add_estimates(http: &reqwest::Client, code: &str, items: &mut Items) {
+    let base = format!("https://m.stock.naver.com/api/stock/{code}/finance");
+    let (q_url, a_url) = (format!("{base}/quarter"), format!("{base}/annual"));
+    let (q, a) = tokio::join!(get_json(http, &q_url), get_json(http, &a_url));
+    for (v, list) in [(q, &mut items.quarterly), (a, &mut items.annual)] {
+        let next = v.ok().and_then(|v| parse_estimate(&v, list));
+        list.extend(next);
+    }
+}
+
 /// 국내 종목의 분기·연간 `title`(EPS·PER)과 다음 추정치
 pub async fn fetch_history(http: &reqwest::Client, code: &str, title: &str) -> Result<History> {
     let base = format!("https://m.stock.naver.com/api/stock/{code}/finance");
@@ -273,6 +309,32 @@ pub async fn fetch_many(http: &reqwest::Client, codes: &[String]) -> Vec<(String
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn estimate_follows_matching_actuals() {
+        let row = |title: &str, actual: &str, next: &str| json!({"title": title, "columns": {"202609": {"value": actual}, "202612": {"value": next}}});
+        let v = json!({"financeInfo": {
+            "trTitleList": [{"key": "202609", "isConsensus": "N"}, {"key": "202612", "isConsensus": "Y"}],
+            "rowList": [
+                row("매출액", "1,952,532", "2,178,605"),
+                row("영업이익", "1,074,405", "-"),
+                row("당기순이익", "751,361", "969,668"),
+            ]
+        }});
+        let known = |month: &str, income: f64| Period {
+            label: month.into(),
+            values: [("OperatingRevenue".to_string(), 195.25e12), ("NetIncome".to_string(), income)].into(),
+            ..Default::default()
+        };
+        let e = parse_estimate(&v, &[known("2026-09", 75.2e12)]).unwrap();
+        assert!(e.estimate && e.date == "2026-12");
+        assert_eq!((e.get("OperatingRevenue"), e.get("OperatingIncome")), (Some(217.8605e12), None));
+        assert_eq!(e.get("NetIncome"), Some(96.9668e12));
+        // 야후와 기준이 다른 항목은 빼고, 이미 발표한 기간의 추정은 쓰지 않는다
+        assert_eq!(parse_estimate(&v, &[known("2026-09", 60.0e12)]).unwrap().get("NetIncome"), None);
+        assert_eq!(parse_estimate(&v, &[known("2026-09", 75.2e12), known("2026-12", 90.0e12)]), None);
+        assert_eq!(parse_estimate(&v, &[]), None);
+    }
 
     #[test]
     fn parses_kr_and_us_responses() {

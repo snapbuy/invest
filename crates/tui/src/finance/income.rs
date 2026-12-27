@@ -13,6 +13,7 @@ use crate::text::pad;
 
 pub const USAGE: &str = "\
 사용법: toss-ticker inc <종목...>
+        toss-ticker inc chart <종목...>
 
   기업의 손익계산서 추이를 종목마다 출력합니다.
     표      연간 최근 4년 + 최근 4분기 합, 그리고 최근 5분기 (항목이 줄, 기간이 열)
@@ -28,10 +29,14 @@ pub const USAGE: &str = "\
   은행·보험사 등은 원가·영업이익 구분이 없어 그 줄이 빠지고, 은행은 순이자이익·비이자비용이 나옵니다.
   자료: 야후 파이낸스(재무제표), 네이버 증권(종목명). 토스 자격증명 없이 됩니다.
 
+  chart: 매출·영업이익·순이익을 나란히 세운 막대그래프와 증감률로 보여 줍니다.
+    국내 종목은 네이버 증권의 다음 추정치(E)가 있으면 함께 나옵니다.
+
   종목: 국내 6자리 코드(005930) 또는 해외 티커(AAPL). 쉼표나 공백으로 여러 개. ETF는 없음.
 
   예: toss-ticker inc 005930
-      toss-ticker inc NVDA AAPL";
+      toss-ticker inc NVDA AAPL
+      toss-ticker inc chart 005930";
 
 const BAR: usize = 40;
 

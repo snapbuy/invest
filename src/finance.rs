@@ -1,4 +1,4 @@
-//! 재무 명령(`cash`·`cpx`·`np`·`rev`·`inc`·`bal`·`fds`·`per chart`·`eps chart`) 실행: 야후·네이버에서 받아 종목마다 표를 출력. 토스 자격증명은 필요 없다
+//! 재무 명령(`cash`·`cpx`·`np`·`rev`·`inc`·`bal`·`fds`와 각각의 `chart`, `per chart`·`eps chart`) 실행: 야후·네이버에서 받아 종목마다 표를 출력. 토스 자격증명은 필요 없다
 //!
 //! 옵션과 표는 `tossinvest-tui`의 `finance`, 조회는 `tossinvest-brokers`의 `public`에 있다.
 
@@ -7,14 +7,14 @@ use std::{future::Future, io::IsTerminal};
 use anyhow::{bail, Context, Result};
 use futures_util::{stream, StreamExt};
 use serde_json::Value;
-use tossinvest_brokers::public::naver::{fetch_history, fetch_info};
+use tossinvest_brokers::public::naver::{add_estimates, fetch_history, fetch_info};
 use tossinvest_brokers::public::yahoo::{
-    class_ratio, fetch_series, flow_types, parse_eps_history, parse_items, parse_per_history, parse_statement,
-    series_types, EPS_FIELDS, PER_FIELDS,
+    class_ratio, fetch_series, flow_types, newest_quarter, parse_eps_history, parse_items, parse_per_history,
+    parse_statement, series_types, EPS_FIELDS, PER_FIELDS,
 };
 use tossinvest_core::finance::{Info, Statement};
 use tossinvest_core::symbol::is_kr;
-use tossinvest_tui::finance::{balance, capex, cashflow, income, netprofit, overview, revenue};
+use tossinvest_tui::finance::{balance, capex, cashflow, chart, income, netprofit, overview, revenue};
 use tossinvest_tui::valuation::Kind;
 use tossinvest_tui::valuation_chart;
 
@@ -113,6 +113,27 @@ pub async fn overview(symbols: Vec<String>) -> Result<()> {
     let fields = overview::FLOWS.iter().chain(&balance::FIELDS).copied();
     let types = series_types(&["annual", "quarterly", "trailing"], fields);
     show_with(&symbols, &types, |v| parse_items(v, income::REVENUE), overview::render).await
+}
+
+/// `rev chart` 등 재무 명령의 그래프. 야후 실적에 막 발표한 분기와 국내 추정치를 이어 붙인다
+pub async fn chart(o: chart::Opts) -> Result<()> {
+    let http = tossinvest_core::http::client(tossinvest_core::http::READ_TIMEOUT)?;
+    let http = &http;
+    let fields = o.kind.fields();
+    let key = fields[0];
+    let types = series_types(&["annual", "quarterly", "trailing"], fields.iter().copied());
+    let types = types.as_str();
+    let fetch = |code: String, info: Info| async move {
+        let mut items = fetch_series(http, &code, info.kosdaq, types, |v| parse_items(v, key)).await;
+        if let Ok(items) = &mut items {
+            items.quarterly.extend(newest_quarter(items));
+            if o.kind.has_estimates() && is_kr(&code) {
+                add_estimates(http, &code, items).await;
+            }
+        }
+        (info, items)
+    };
+    show_fetched(http, &o.symbols, fetch, |code, info, s, color| chart::render(o.kind, code, info, s, color)).await
 }
 
 /// `eps chart`·`per chart`: 국내는 네이버(추정 포함), 해외는 야후

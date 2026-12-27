@@ -68,6 +68,8 @@
 //!   (자산·부채·자본 요약과 부채비율·유동비율·순현금. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker bal --help)
 //! EPS·PER 변화: toss-ticker eps|per chart <종목...>
 //!   (분기·연간 막대그래프와 상승·하락률. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker eps --help)
+//! 재무 그래프: toss-ticker rev|inc|np|cash|cpx|bal|fds chart <종목...>
+//!   (그 명령의 핵심 항목을 막대그래프와 증감률로. 토스 자격증명 없이 됨)
 //! 재무 요약: toss-ticker fds <종목...>
 //!   (위 재무 명령들의 핵심을 한 화면에. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker fds --help)
 //!
@@ -119,7 +121,7 @@ use tossinvest_core::symbol::{is_kr, normalize_code};
 use tossinvest_core::value::num;
 use tossinvest_tui::book_box::{self, BoxView, Level, BOLD, DIM, RST};
 use tossinvest_tui::cli::{until_ctrl_c, until_ctrl_c_live};
-use tossinvest_tui::finance::{balance, capex, cashflow, income, netprofit, overview, revenue};
+use tossinvest_tui::finance::{balance, capex, cashflow, chart as finance_chart, income, netprofit, overview, revenue};
 use tossinvest_tui::{
     bollinger, covcorl, histo, lasso, ma, market_map, montecarlo, rsi, sd, shares as shares_view, valuation, volatility,
 };
@@ -476,6 +478,10 @@ where
 /// 옵션 오류와 사용법은 자격증명을 읽기 전에 나온다
 async fn run_command(args: &[String]) -> Result<bool> {
     let Some((cmd, rest)) = args.split_first() else { return Ok(false) };
+    if let Some(kind) = finance_chart::command(args) {
+        public_table(args, finance_chart::parse_args(kind, args)?, kind.usage(), finance::chart).await?;
+        return Ok(true);
+    }
     match cmd.as_str() {
         "rank" | "--rank" => {
             let Some(opts) = rank::parse_args(rest)? else {

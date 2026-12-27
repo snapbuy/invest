@@ -7,6 +7,7 @@ pub mod braille;
 pub mod chart;
 pub mod cli;
 pub mod cluster;
+pub mod columns;
 pub mod corrmap;
 pub mod covcorl;
 pub mod finance;

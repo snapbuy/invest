@@ -3,6 +3,7 @@
 pub mod balance;
 pub mod capex;
 pub mod cashflow;
+pub mod chart;
 pub mod income;
 pub mod netprofit;
 pub mod overview;

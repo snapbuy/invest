@@ -125,6 +125,8 @@ pub struct Period {
     pub date: String,
     /// "2025-12" 또는 "최근4분기"
     pub label: String,
+    /// 아직 발표 전인 컨센서스 추정치
+    pub estimate: bool,
     pub values: BTreeMap<String, f64>,
 }
 

@@ -11,6 +11,7 @@ use crate::text::{pad, rpad};
 
 pub const USAGE: &str = "\
 사용법: toss-ticker rev <종목...>
+        toss-ticker rev chart <종목...>
 
   기업의 매출(revenue) 성장을 종목마다 출력합니다.
     표      연간 최근 4년 + 최근 4분기 합, 그리고 최근 5분기
@@ -24,10 +25,14 @@ pub const USAGE: &str = "\
   은행·보험사 등은 야후에 영업이익이 없어 -로 나오고, 매출도 회사 발표와 기준이 다를 수 있습니다.
   자료: 야후 파이낸스(재무제표), 네이버 증권(종목명·시가총액). 토스 자격증명 없이 됩니다.
 
+  chart: 분기·연간 매출을 막대그래프와 증감률로 보여 줍니다.
+    국내 종목은 네이버 증권의 다음 추정치(E)가 있으면 함께 나옵니다.
+
   종목: 국내 6자리 코드(005930) 또는 해외 티커(AAPL). 쉼표나 공백으로 여러 개. ETF는 없음.
 
   예: toss-ticker rev 005930
-      toss-ticker rev NVDA AAPL";
+      toss-ticker rev NVDA AAPL
+      toss-ticker rev chart 005930";
 
 /// 막대 최대 칸 수
 const BAR: usize = 40;

@@ -12,6 +12,7 @@ use crate::text::{pad, rpad};
 
 pub const USAGE: &str = "\
 사용법: toss-ticker cpx <종목...>
+        toss-ticker cpx chart <종목...>
 
   기업의 설비투자(CAPEX) 추이를 종목마다 출력합니다.
     표      연간 최근 4년 + 최근 4분기 합, 그리고 최근 5분기
@@ -26,10 +27,13 @@ pub const USAGE: &str = "\
   설비투자는 공장·장비 같은 유형자산에 무형자산 취득을 더한 금액입니다.
   자료: 야후 파이낸스. 토스 자격증명 없이 됩니다.
 
+  chart: 설비투자·감가상각을 나란히 세운 막대그래프와 증감률로 보여 줍니다.
+
   종목: 국내 6자리 코드(005930) 또는 해외 티커(AAPL). 쉼표나 공백으로 여러 개. ETF는 없음.
 
   예: toss-ticker cpx 005930
-      toss-ticker cpx MSFT GOOGL AMZN META";
+      toss-ticker cpx MSFT GOOGL AMZN META
+      toss-ticker cpx chart 005930";
 
 /// 막대 최대 칸 수
 const BAR: usize = 40;

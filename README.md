@@ -89,7 +89,9 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [기술 지표](docs/toss-ticker.md#지표와-확률) | `tt rsi`, `ma`, `bol`, `sd` |
 | [수익 확률과 가격 범위](docs/toss-ticker.md#지표와-확률) | `tt prob`, `histo`, `mon` |
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
-| [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`, `per`, `eps`, `ns`, `cs` |
+| [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal` |
+| [EPS·PER와 변화 그래프](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt per`, `eps`, `per chart`, `eps chart` |
+| [발행·유통 주식수](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt ns`, `cs` |
 | [종목 비교와 포트폴리오](docs/toss-ticker.md#종목-비교와-포트폴리오) | `tt sml`, `alpha`, `cov`, `corl`, `frontier`, `lasso` |
 | [토스 계좌와 주문 내역](docs/toss-order.md#계좌와-주문-조회) | `to status`, `list`, `log` |
 | [토스 매수·매도·취소](docs/toss-order.md#주문과-취소) | `to buy`, `sell`, `cancel` |

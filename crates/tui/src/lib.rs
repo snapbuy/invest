@@ -10,6 +10,7 @@ pub mod cluster;
 pub mod columns;
 pub mod corrmap;
 pub mod covcorl;
+pub mod dividend;
 pub mod finance;
 pub mod frontier;
 pub mod histo;

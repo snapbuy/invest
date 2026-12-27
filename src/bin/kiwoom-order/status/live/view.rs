@@ -9,6 +9,8 @@ pub struct Head<'a> {
     pub events: Vec<&'a str>,
     /// 키 입력을 받는지
     pub keys: bool,
+    /// `m`을 누르면 실시간으로 바뀔 시장
+    pub other: &'a str,
 }
 
 /// `account`(첫 줄은 제목)를 창 높이에 맞춘다. 돌려준 스크롤 값은 끝을 넘지 않게 고친 것, 마지막은 본문 높이
@@ -25,7 +27,11 @@ pub fn frame(account: &str, h: &Head, scroll: usize, rows: usize, color: bool) -
     let page = rows.saturating_sub(head.len()).max(1);
     let scroll = scroll.min(body.len().saturating_sub(page));
     let below = body.len().saturating_sub(scroll + page);
-    let mut keys = if h.keys { "r 새로고침 · q 종료" } else { "Ctrl-C 종료" }.to_string();
+    let mut keys = if h.keys {
+        format!("m {} 실시간으로 · r 새로고침 · q 종료", h.other)
+    } else {
+        "Ctrl-C 종료".into()
+    };
     if h.keys && scroll + below > 0 {
         keys = format!("↑↓ 스크롤 (위 {scroll}줄, 아래 {below}줄 더 있음) · {keys}");
     }
@@ -41,7 +47,7 @@ mod tests {
     #[test]
     fn long_account_scrolls_under_a_fixed_head() {
         let account = format!("제목\n\n{}", (1..=20).map(|i| format!("줄{i}\n")).collect::<String>());
-        let h = Head { conn: "국내 실시간", notice: "", events: vec!["체결"], keys: true };
+        let h = Head { conn: "국내 실시간", notice: "", events: vec!["체결"], keys: true, other: "미국" };
         let (s, scroll, page) = frame(&account, &h, 0, 10, false);
         assert_eq!((s.lines().count(), scroll, page), (10, 0, 5));
         assert!(s.contains("제목\n국내 실시간\n↑↓") && s.contains("아래 15줄") && s.ends_with("줄5"), "{s}");

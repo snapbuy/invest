@@ -1,4 +1,4 @@
-//! 실시간 화면의 키: 스크롤, 새로고침, 다시 접속, 종료. 주문을 보내는 키는 없다
+//! 실시간 화면의 키: 스크롤, 새로고침, 시장 전환, 다시 접속, 종료. 주문을 보내는 키는 없다
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Key {
@@ -7,6 +7,8 @@ pub enum Key {
     /// 쪽 단위 스크롤 (아래가 +)
     Page(isize),
     Refresh,
+    /// 실시간을 국내 ↔ 미국으로 바꾼다
+    Market,
     Reconnect,
     Quit,
 }
@@ -32,6 +34,7 @@ impl Decoder {
             (_, b'b') => return Some(Key::Page(-1)),
             (_, b' ') => return Some(Key::Page(1)),
             (_, b'r' | b'R') => return Some(Key::Refresh),
+            (_, b'm' | b'M') => return Some(Key::Market),
             (_, b'\r' | b'\n') => return Some(Key::Reconnect),
             (_, b'q' | b'Q') => return Some(Key::Quit),
             _ => {}
@@ -52,7 +55,7 @@ mod tests {
         };
         assert_eq!(keys("\x1b[A\x1b[B\x1bOB"), [Key::Scroll(-1), Key::Scroll(1), Key::Scroll(1)]);
         assert_eq!(keys("\x1b[5~\x1b[6~ b"), [Key::Page(-1), Key::Page(1), Key::Page(1), Key::Page(-1)]);
-        assert_eq!(keys("\x1b[Cr\rq"), [Key::Refresh, Key::Reconnect, Key::Quit]);
+        assert_eq!(keys("\x1b[Crm\rq"), [Key::Refresh, Key::Market, Key::Reconnect, Key::Quit]);
         assert_eq!(keys("\x1bq"), [Key::Quit], "Esc만 눌러도 다음 키를 먹지 않음");
     }
 }

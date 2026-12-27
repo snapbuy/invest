@@ -59,7 +59,7 @@ sml은 키움에 접속하지 않고 네이버를 쓰고, sml이 붙어 있는 �
 
 `kiwoom-order status`의 실시간 화면은 창 하나만 접속합니다(`status.lock`). 앱키가 `kiwoom-ticker`와 같으면 `kiwoom-ticker`가
 떠 있는 동안은 접속하지 않고 REST 조회로 갱신하며, 붙어 있는 중에 `kiwoom-ticker`를 띄우면 물러났다가 그쪽이 끝나면 다시 붙습니다.
-`status`가 붙어 있는 동안 `sml kr` 지수는 네이버를 씁니다. `KIWOOM_REAL_*`에 다른 앱키를 쓰면 서로 영향을 주지 않습니다.
+국내와 미국은 주소가 달라도 같은 키면 서로 끊어서(`R10001`) `status`는 한 번에 한 시장에만 접속합니다. `status`가 붙어 있는 동안 `sml kr` 지수는 네이버를 씁니다. `KIWOOM_REAL_*`에 다른 앱키를 쓰면 서로 영향을 주지 않습니다.
 
 잠금 파일 위치는 `KIWOOM_LOCK_DIR`로 바꿀 수 있습니다.
 

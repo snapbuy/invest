@@ -13,6 +13,8 @@ use tossinvest_core::finance::{Flow, History, Items, Period, Point, Statement};
 use tossinvest_core::http::{get_public, Provider, Retry};
 use tossinvest_core::symbol::is_kr;
 
+use super::naver::BRK_A_TO_B;
+
 type Slot = fn(&mut Flow) -> &mut Option<f64>;
 
 const FIELDS: [(&str, Slot); 11] = [
@@ -162,7 +164,7 @@ fn history(currency: String, quarterly: Vec<Point>, annual: Vec<Point>) -> Optio
 /// 야후의 버크셔 주식수는 클래스 A로 환산한 값이다. A 1주 = B 1,500주
 pub fn class_ratio(code: &str) -> f64 {
     if matches!(code, "BRK.B" | "BRK-B") {
-        1500.0
+        BRK_A_TO_B
     } else {
         1.0
     }

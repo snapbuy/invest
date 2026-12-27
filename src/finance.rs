@@ -124,10 +124,7 @@ pub async fn valuation_chart(kind: Kind, symbols: Vec<String>) -> Result<()> {
         Kind::Per => ("PER", series_types(&["annual", "quarterly"], PER_FIELDS.into_iter())),
     };
     let types = types.as_str();
-    let fetch = |code: String, mut info: Info| async move {
-        if class_ratio(&code) != 1.0 {
-            info.per = None; // 네이버는 버크셔 B 주가를 A 기준 EPS로 나눠 PER이 틀리다
-        }
+    let fetch = |code: String, info: Info| async move {
         let history = if is_kr(&code) {
             fetch_history(http, &code, title).await
         } else {

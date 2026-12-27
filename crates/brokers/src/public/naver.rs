@@ -8,7 +8,7 @@
 use anyhow::{anyhow, Result};
 use futures_util::{stream, StreamExt};
 use serde_json::Value;
-use tossinvest_core::finance::{History, Info, Point, ShareCount, Snapshot};
+use tossinvest_core::finance::{per, History, Info, Point, ShareCount, Snapshot};
 use tossinvest_core::http::{get_public, Provider, Retry};
 use tossinvest_core::symbol::is_kr;
 
@@ -35,8 +35,32 @@ pub fn find_info(list: &Value, code: &str) -> Option<f64> {
 
 /// 응답에서 EPS (국내는 totalInfos, 해외는 stockItemTotalInfos)
 pub fn parse_eps(v: &Value) -> Option<f64> {
-    find_info(&v["totalInfos"], "eps").or_else(|| find_info(&v["stockItemTotalInfos"], "eps"))
+    find_info(&v["totalInfos"], "eps").or_else(|| us_eps(v))
 }
+
+/// 해외 종목의 EPS를 주가와 같은 통화·1주 기준으로 맞춘 값.
+///
+/// 네이버는 ADR 등의 EPS를 재무제표 통화(TSM은 대만 달러)로, BRK.B의 EPS를 클래스 A 기준으로 준다.
+/// PER은 통화를 맞춘 값이라, 주가 ÷ EPS와 어긋나면 주가 ÷ PER로 되돌린다.
+/// 적자면 PER이 없어 통화를 확인할 수 없으니 받은 값 그대로 둔다.
+fn us_eps(v: &Value) -> Option<f64> {
+    let list = &v["stockItemTotalInfos"];
+    let eps = find_info(list, "eps")?;
+    if v["reutersCode"] == "BRKb" {
+        return Some(eps / BRK_A_TO_B); // PER도 A 기준 EPS로 나눠 0.01배로 온다
+    }
+    let price = v["closePrice"].as_str().and_then(parse_value);
+    let (Some(price), Some(per)) = (price, find_info(list, "per").filter(|p| *p > 0.0)) else { return Some(eps) };
+    if eps <= 0.0 {
+        return Some(eps);
+    }
+    // EPS와 PER은 소수 둘째 자리까지라 작은 값일수록 반올림 오차가 크다
+    let rounding = 0.01 + 0.005 / eps + 0.005 / per;
+    Some(if (price / eps / per - 1.0).abs() > rounding { price / per } else { eps })
+}
+
+/// 버크셔 클래스 A 1주 = 클래스 B 1,500주
+pub const BRK_A_TO_B: f64 = 1500.0;
 
 /// 토스 해외 티커 → 네이버에서 시도할 로이터코드 후보
 pub fn us_candidates(code: &str) -> Vec<String> {
@@ -76,7 +100,7 @@ pub fn parse_snapshot(info: &Value, basic: &Value) -> Snapshot {
     Snapshot {
         name: info["stockName"].as_str().or(basic["stockName"].as_str()).unwrap_or_default().to_string(),
         price: basic["closePrice"].as_str().and_then(parse_value),
-        eps: find_info(list, "eps"),
+        eps: parse_eps(info),
         cns_eps: find_info(list, "cnsEps"),
     }
 }
@@ -176,7 +200,7 @@ pub fn parse_info(info: &Value, basic: &Value) -> Info {
         name: info["stockName"].as_str().or(basic["stockName"].as_str()).unwrap_or_default().to_string(),
         cap: cap.zip(currency.map(String::from)),
         financial,
-        per: find_info(list, "per"),
+        per: per(basic["closePrice"].as_str().and_then(parse_value), parse_eps(info)),
         kosdaq: basic["stockExchangeType"]["code"].as_str() == Some("KQ"),
     }
 }
@@ -307,6 +331,26 @@ mod tests {
         assert_eq!(kr_issued(&q("1075130636011200")), Some(5846278608.0));
         assert_eq!(kr_issued(&q("1075130636011201")), None);
         assert_eq!(kr_issued(&json!({"datas": []})), None);
+    }
+
+    #[test]
+    fn us_eps_in_price_currency() {
+        let basic = |code: &str, price: &str, eps: &str, per: &str| {
+            json!({"reutersCode": code, "closePrice": price, "stockItemTotalInfos": [
+                {"code": "eps", "value": eps}, {"code": "per", "value": per}]})
+        };
+        let eps = |v: Value| parse_eps(&v).unwrap();
+        // 대만 달러 EPS → 달러
+        assert!((eps(basic("TSM", "348.11", "491.09", "23.38배")) - 14.889).abs() < 0.001);
+        assert!((eps(basic("ASML.O", "1,344.54", "35.02", "35.89배")) - 37.463).abs() < 0.001);
+        // 클래스 A → B
+        assert!((eps(basic("BRKb", "587.84", "56,209.28", "0.01배")) - 37.473).abs() < 0.001);
+        // 맞는 값과 반올림 오차, 적자는 그대로
+        assert_eq!(eps(basic("NVDA.O", "141.83", "9.38", "15.12배")), 9.38);
+        assert_eq!(eps(basic("X", "10.00", "0.05", "217.39배")), 0.05);
+        assert_eq!(eps(basic("RIVN.O", "13.15", "-2.25", "N/A")), -2.25);
+        let v = basic("TSM", "348.11", "491.09", "23.38배");
+        assert!((parse_info(&v, &v).per.unwrap() - 23.38).abs() < 0.001);
     }
 
     #[test]

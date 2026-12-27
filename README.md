@@ -3,7 +3,7 @@
 
 토스증권·키움증권 API로 시장을 모니터링하고 주문하는 Rust 터미널 프로그램 모음입니다.
 
-[빠른 시작](#빠른-시작) · [명령](#명령) · [문제 해결](#문제-해결) · [문서](#문서) · [개발](#개발)
+[빠른 시작](#빠른-시작) · [처음 써 보기](#처음-써-보기) · [명령 찾기](#명령-찾기) · [문제 해결](#문제-해결) · [문서](#문서) · [개발](#개발)
 
 <img width="100%" alt="tossinvest 실행 화면 1" src="https://github.com/user-attachments/assets/bb607e88-385d-485e-b5c1-b23438569bce" />
 <img width="100%" alt="tossinvest 실행 화면 2" src="https://github.com/user-attachments/assets/871933ba-c8d6-496a-b162-23a7acd6f2ec" />
@@ -59,155 +59,57 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
    alias kt="$TOSSINVEST/kiwoom-ticker" ko="$TOSSINVEST/kiwoom-order"
    ```
 
-4. 실행합니다.
+설치가 끝났으면 아래 순서로 하나씩 써 보세요.
 
-   ```bash
-   tt 005930 AAPL                             # 토스 실시간 호가
-   to buy 005930 1 -p 70000 --dry-run         # 보낼 주문만 확인 (전송 안 함)
-   ```
+## 처음 써 보기
 
-## 명령
+위에서 등록한 단축 명령으로 적었습니다. `tt`는 `toss-ticker`, `to`는 `toss-order`, `kt`는 `kiwoom-ticker`, `ko`는 `kiwoom-order`입니다.
+단축 명령을 등록하지 않았다면 원래 이름으로 실행하세요.
+1~3번은 주문을 보내지 않으니 편하게 눌러 봐도 됩니다.
 
-자주 쓰는 형태만 모았습니다. 전체 옵션은 각 프로그램의 `--help`와 명령 상세 문서에 있습니다.
+| 순서 | 토스증권 | 키움증권 | 나오는 것 |
+|---|---|---|---|
+| **1. 시세 확인** | `tt 005930` | `kt 005930` | 삼성전자 실시간 호가 (Ctrl-C로 종료) |
+| **2. 계좌 확인** | `to status` | `ko status` | 잔고, 보유종목, 미체결 주문 (`to`는 `q`로 종료) |
+| **3. 모의 실행** | `to buy 005930 1 -p 가격 --dry-run` | `ko buy 005930 1 -p 가격 --dry-run` | 주문 확인 화면과 보낼 요청 (전송 안 함) |
+| **4. 실주문** | `to buy 005930 1 -p 가격` | `ko buy 005930 1 -p 가격` | 확인 화면에서 `y`를 입력하면 **실제 돈으로 주문** |
 
-### toss-ticker
+- `005930`은 종목코드입니다. 미국 주식은 `AAPL`처럼 티커를 씁니다. 1은 수량입니다.
+- `가격` 자리에는 1번에서 본 현재가와 가까운 값을 숫자로 넣습니다(예: `-p 70000`). **`-p`를 빼면 시장가 주문**이 됩니다.
+- 3번은 가상 돈으로 사고파는 모의투자가 아니라, 주문을 보내기 직전에 멈추는 연습입니다. 체결은 일어나지 않습니다.
+- 4번 전에 [주문 전에 알아둘 것](#주문-전에-알아둘-것)을 읽어 보세요. 주문 뒤에는 2번으로 상태를 보고, 미체결 주문은 `to cancel <주문ID>`나 `ko cancel <주문번호>`로 취소합니다.
+- 키가 아직 없으면 `tt vol`(시장 변동성)이나 `tt fds 005930`(재무 요약)부터 해 보세요. 키 관련 오류는 [인증과 토큰](docs/auth.md#문제-해결)에 있습니다.
 
-**시세와 관심종목**
+## 명령 찾기
 
-| 명령 | 내용 |
-|---|---|
-| `toss-ticker 005930 AAPL` | 실시간 호가 (종목 생략 시 관심종목) |
-| `toss-ticker watch [kr\|us]` | 관심종목 실시간 표 |
-| `toss-ticker watch add 005930` | 관심종목 추가 (`rm`, `list`, `clear`) |
-| `toss-ticker watch pick` | [증권사 추천 종목](docs/toss-ticker.md#증권사-추천-종목-자동-반영)으로 관심종목 자동 편집 (`--dry-run` 미리 보기) |
-| `toss-ticker chart 005930` | 가격 차트 (`-m` 분봉) |
-| `toss-ticker rank KR --gainers` | 시장 순위 |
+하고 싶은 일을 고르면 명령과 옵션을 설명한 문서로 이어집니다.
 
-**지표와 확률**
+| 하고 싶은 일 | 명령 | 문서 |
+|---|---|---|
+| 호가·차트·순위 보기, 관심종목 관리 | `tt`, `tt watch`, `tt chart`, `tt rank` | [시세와 관심종목](docs/toss-ticker.md#시세와-관심종목) |
+| 증권사 추천 종목 받기 | `tt watch pick` | [추천 종목 자동 반영](docs/toss-ticker.md#증권사-추천-종목-자동-반영) |
+| 기술 지표 보기 | `tt rsi`, `ma`, `bol`, `sd` | [지표와 확률](docs/toss-ticker.md#지표와-확률) |
+| 오를 확률과 가격 범위 가늠하기 | `tt prob`, `histo`, `mon` | [지표와 확률](docs/toss-ticker.md#지표와-확률) · [몬테카를로](docs/toss-ticker.md#mon-몬테카를로-시뮬레이션) |
+| 시장이 얼마나 흔들리는지 보기 | `tt vol` | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) |
+| 기업 실적과 재무 보기 | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`, `per`, `eps` | [기업 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) |
+| 종목 비교, 포트폴리오 비중 정하기 | `tt sml`, `alpha`, `cov`, `corl`, `frontier`, `lasso` | [종목 비교와 포트폴리오](docs/toss-ticker.md#종목-비교와-포트폴리오) |
+| 토스 계좌·주문 내역 보기 | `to status`, `list`, `log` | [계좌와 주문 조회](docs/toss-order.md#계좌와-주문-조회) |
+| 토스로 사고팔기, 취소하기 | `to buy`, `sell`, `cancel` | [주문과 취소](docs/toss-order.md#주문과-취소) |
+| 산 뒤 자동으로 익절하기 | `to take-profit`, `sd`, `sdma`(수량을 빼면 **매수가능 금액 전부** 매수) | [자동 익절](docs/toss-order.md#자동-익절) |
+| 매매 전략 신호 보기, 백테스트, 전략 주문 | `to signal`, `backtest`, `strategy` | [매매 전략](docs/toss-order.md#매매-전략-이동평균-교차) |
+| 키움으로 시세와 지표 보기 | `kt`, `kt sml`, `prob`, `sd`, `ma` | [kiwoom-ticker](docs/kiwoom-ticker.md) |
+| 키움 계좌 보기, 사고팔기 | `ko status`, `balance`, `buy`, `sell`, `cancel`, `log`, `sdma`(수량을 빼면 **살 수 있는 만큼 전부** 매수) | [kiwoom-order](docs/kiwoom-order.md) |
+| 결과를 모르는 주문 풀기 | `to resolve`, `ko resolve` | [주문 확인과 복구](docs/order-recovery.md) |
 
-| 명령 | 내용 |
-|---|---|
-| `toss-ticker rsi 14 005930` | RSI |
-| `toss-ticker ma 30 005930` | 이동평균 |
-| `toss-ticker bol 005930` | 볼린저 밴드 |
-| `toss-ticker sd 005930` | σ 익절 목표가 |
-| `toss-ticker prob 005930` | 목표 수익 확률 |
-| `toss-ticker histo 005930` | 수익률 분포 |
-| `toss-ticker mon 005930` | 몬테카를로 시뮬레이션 (아래 안내) |
-| `toss-ticker vol` | 시장 변동성 한 화면 (아래 안내) |
+터미널에서는 `tt rsi --help`처럼 명령 뒤에 `--help`를 붙이면 옵션이 나옵니다. 주문 프로그램은 `to`나 `ko`만 입력하면 사용법 전체가 나옵니다.
 
-**몬테카를로 시뮬레이션** ([옵션과 결과 읽는 법](docs/toss-ticker.md#mon-몬테카를로-시뮬레이션))
-
-최근 250거래일의 하루 등락을 무작위로 다시 뽑아 앞으로의 가격 경로 10,000개를 만듭니다. 예상 가격 범위 그림과 이익일 확률, 나쁜 5%일 때의 손실, 최대 낙폭을 보여 줍니다.
-
-| 명령 | 내용 |
-|---|---|
-| `toss-ticker mon NVDA` | 앞으로 20거래일 |
-| `toss-ticker mon 005930 -d 60` | 앞으로 60거래일 |
-| `toss-ticker mon NVDA -t 10 -s 5` | +10% 목표와 -5% 손절 중 어디에 먼저 닿을지 |
-| `toss-ticker mon NVDA --drift 10` | 1년에 10% 오르는 추세를 넣어서 (기본은 추세 없음) |
-
-**실시간 틱 시뮬레이션** ([자세히](docs/toss-ticker.md#mon--tick-실시간-체결마다-다시-계산))
-
-`-tick`을 붙이면 체결(틱)이 들어올 때마다 현재가부터 앞으로 몇 분을 다시 계산해 화면을 갱신합니다. 단타처럼 짧은 시간의 범위와 확률을 볼 때 씁니다.
-
-| 명령 | 내용 |
-|---|---|
-| `toss-ticker mon NVDA -tick` | 앞으로 60분 |
-| `toss-ticker mon NVDA -tick -m 30` | 앞으로 30분 (1~390분) |
-| `toss-ticker mon NVDA -tick -m 30 -t 1 -s 1` | 30분 안에 +1% 목표와 -1% 손절 중 어디에 먼저 닿을지 |
-
-- 토스 API가 지난 틱을 당일 최근 50건까지만 주므로, 최근 5거래일의 1분봉으로 시작하고 실행 중에 들어오는 틱으로 현재가와 1분봉을 이어 갑니다.
-- 개장 직후와 점심때는 움직임이 다르므로 같은 시간대의 등락만 씁니다.
-- 거래가 없는 시간에는 다음 정규장 개장 직후를 계산합니다. 종목은 한 번에 하나만 됩니다.
-
-두 방식 모두 최근의 변동성이 이어진다는 가정의 참고치이며 예측이 아닙니다.
-
-**시장 변동성** ([결과 읽는 법](docs/toss-ticker.md#vol-시장-변동성))
-
-지금 시장이 평소보다 얼마나 흔들리는지 한 화면으로 보여 줍니다. 토스 키 없이도 됩니다.
-
-| 명령 | 내용 |
-|---|---|
-| `toss-ticker vol` | VIX의 최근 1년 중 위치와 코스피·나스닥의 20일 변동성 추이 1년 |
-| `toss-ticker vol 60` | 20일 대신 60일 변동성 (`vol -d 60`과 같음, 5거래일~3년) |
-| `toss-ticker vol -m 3` | 3개월 변동성 |
-| `toss-ticker vol -y 1` | 1년 변동성 |
-
-- 초록은 평온, 노랑은 주의, 빨강은 불안입니다. VIX는 20과 30, 코스피·나스닥은 최근 3년의 상위 25%와 상위 10%를 경계로 나눕니다.
-- 계산 기간이 짧으면 최근 변화에 빠르게, 길면 천천히 움직입니다. 기간은 코스피·나스닥에만 적용되고 VIX는 그대로입니다.
-- 변동성은 오르내림의 크기입니다. 시장이 오를지 내릴지는 말해 주지 않습니다.
-
-**기업 재무** ([결과 읽는 법](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal))
-
-토스 키 없이도 됩니다.
-
-| 명령 | 내용 |
-|---|---|
-| `toss-ticker fds 005930` | 재무 요약: 아래 재무제표 명령의 핵심을 한 화면에 |
-| `toss-ticker rev 005930` | 매출과 성장률 |
-| `toss-ticker inc 005930` | 손익계산서 추이 |
-| `toss-ticker np 005930` | 순이익과 순이익률 |
-| `toss-ticker cash 005930` | 현금흐름과 잉여현금흐름(FCF) |
-| `toss-ticker cpx 005930` | 설비투자 |
-| `toss-ticker bal 005930` | 대차대조표 요약 |
-| `toss-ticker per 005930` | PER |
-| `toss-ticker eps 005930` | EPS |
-
-**종목 비교와 포트폴리오**
-
-| 명령 | 내용 |
-|---|---|
-| `toss-ticker sml 005930 AAPL` | 증권시장선 |
-| `toss-ticker alpha kr` | 젠센 알파 |
-| `toss-ticker cov 005930 000660` | 공분산 |
-| `toss-ticker corl --kr --top 20` | 상관계수 (같이 움직이는 종목끼리 묶어 보여 줌) |
-| `toss-ticker frontier --us --top 20` | 효율적 투자선과 비중 |
-| `toss-ticker lasso 005930` | 등락을 설명하는 종목 고르기 ([사용법](docs/toss-ticker.md#lasso-종목의-등락을-설명하는-종목-고르기)) |
-
-### toss-order
-
-| 명령 | 내용 |
-|---|---|
-| `toss-order buy 005930 10 -p 70000` | 지정가 매수 (`-p` 없으면 시장가) |
-| `toss-order buy AAPL --amount 100` | 미국 시장가 금액 주문 |
-| `toss-order sell AAPL --amount all` | 보유수량 전부 시장가 매도 |
-| `toss-order take-profit 005930 3%` | 보유분 익절 조건주문 |
-| `toss-order sd 005930 10` | 지정가 매수 + 체결 후 σ 익절 |
-| `toss-order sdma 005930` | 매수가능 금액 전부 시장가 매수 + σ 익절 |
-| `toss-order list [--closed] [--cond]` | 주문 목록 (`--closed` 종료, `--cond` 조건주문) |
-| `toss-order cancel <주문ID>` | 취소 (조건주문은 `--cond <조건주문ID>`) |
-| `toss-order status` | 주문·잔고 실시간 화면 |
-| `toss-order log` / `resolve <기록번호>` | 보낸 주문 기록 / 불명 주문을 증권사 내역과 견줘 보고 풀기 |
-| `toss-order signal`·`backtest`·`strategy` | [매매 전략](docs/toss-order.md#매매-전략-이동평균-교차) 신호, 백테스트, 주문 |
-
-### kiwoom-ticker
-
-| 명령 | 내용 |
-|---|---|
-| `kiwoom-ticker 005930 NVDA` | 실시간 호가 (`-n 5`는 5호가까지) |
-| `kiwoom-ticker sml kr` | 증권시장선 실시간 |
-| `kiwoom-ticker prob 005930`, `sd 005930`, `ma 30 005930` | 목표 수익 확률, σ 익절 목표가, 이동평균 |
-
-### kiwoom-order
-
-| 명령 | 내용 |
-|---|---|
-| `kiwoom-order status` | 예수금, 보유종목, 당일 실현손익, 미체결 |
-| `kiwoom-order balance` | 예수금과 보유종목만 |
-| `kiwoom-order buy 005930 10 -p 70000` | 지정가 매수 (`-p` 없으면 시장가) |
-| `kiwoom-order sell 005930 all` | 매도가능수량 전부 시장가 매도 |
-| `kiwoom-order sdma 005930` | 살 수 있는 만큼 시장가 매수 + σ 익절 (매도는 당일만 유효) |
-| `kiwoom-order cancel <주문번호>` | 미체결 잔량 취소 |
-| `kiwoom-order log` / `resolve <기록번호>` | 보낸 주문 기록 / 불명 주문을 증권사 내역과 견줘 보고 풀기 |
-
-### 주문 전에 알아둘 것
+## 주문 전에 알아둘 것
 
 - 주문·취소는 확인 화면을 본 뒤 터미널에서 직접 `y`를 입력해야 전송됩니다. 파이프나 스크립트에서는 거부합니다.
 - 결과를 확인하지 못한 주문은 다시 보내지 않고, `resolve`로 풀 때까지 같은 종목·방향의 새 주문도 막습니다. [확인 절차](docs/order-recovery.md)를 먼저 따르세요.
 - 두 주문 프로그램은 같은 [실계좌 주문 안전 규칙](docs/order-safety.md)을 따릅니다.
 
-### toss-mcp
+## toss-mcp
 
 Claude Desktop 등 MCP 클라이언트 설정에 stdio 서버로 등록합니다. 주문 기능은 없습니다.
 

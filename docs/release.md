@@ -3,7 +3,8 @@
 [← README](../README.md)
 
 PR마다 CI가 포맷, clippy, 테스트, 최소 Rust 버전(1.89) 컴파일, Linux 빌드를 확인합니다.
-macOS 빌드는 서버 배정이 오래 걸려 `main`에 머지된 뒤에만 돌리니, 태그를 올리기 전에 `main`의 CI가 통과했는지 확인하세요.
+macOS 빌드는 서버 배정이 오래 걸려 `main`에 머지된 뒤에만 별도 `macOS` 워크플로로 돌리니, 태그를 올리기 전에 `main`의 CI와 macOS가 모두 통과했는지 확인하세요.
+macOS만 `The job was not acquired by Runner`로 실패했다면 코드 문제가 아니라 GitHub 서버를 배정받지 못한 것이니 다시 실행하면 됩니다.
 배포는 `v버전` 태그를 올리면 자동으로 됩니다.
 
 1. `Cargo.toml`의 `version`을 올리고 `cargo check`로 `Cargo.lock`도 맞춥니다.

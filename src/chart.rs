@@ -16,6 +16,7 @@ use tossinvest_brokers::auth::TokenCache;
 use tossinvest_brokers::live::{Background, Event, Live};
 use tossinvest_brokers::toss::api_get;
 use tossinvest_brokers::ws::trade_declaration;
+use tossinvest_core::date::{unix, ymd};
 use tossinvest_core::symbol::{is_kr, normalize_code};
 use tossinvest_core::value::num;
 
@@ -221,21 +222,15 @@ pub(crate) fn term_size() -> (usize, usize) {
 /// 체결 1건을 봉에 반영. 분봉은 분이 바뀌면 새 봉을 붙이고(가장 오래된 봉은 버림), 일봉은 마지막 봉만 고친다.
 /// (해외 일봉은 날짜 경계가 KST와 달라 새 일봉은 REST 재동기화 때 붙인다.) 반영했으면 true.
 pub fn apply_trade(cs: &mut Vec<Candle>, price: f64, vol: f64, ts: &str, minute: bool, keep: usize) -> bool {
-    let key = |t: &str| t.get(0..16).map(String::from);
     if minute {
-        let (Some(k), last) = (key(ts), cs.last().and_then(|c| key(&c.ts))) else { return false };
-        match last {
-            Some(l) if k < l => return false, // 늦게 온 이전 분 체결
-            Some(l) if k == l => {}
+        // 토스 1분봉의 시각은 봉이 끝난 시각이다: 09:01:00 이상 09:02:00 미만의 체결은 09:02 봉
+        let Some(end) = unix(ts).map(|t| (t.div_euclid(60) + 1) * 60) else { return false };
+        match cs.last().map(|c| unix(&c.ts)) {
+            Some(None) => return false,
+            Some(Some(last)) if end < last => return false, // 늦게 온 이전 분 체결
+            Some(Some(last)) if end == last => {}
             _ => {
-                cs.push(Candle {
-                    ts: format!("{k}{}", ts.get(16..19).map_or("", |_| ":00")),
-                    o: price,
-                    h: price,
-                    l: price,
-                    c: price,
-                    v: 0.0,
-                });
+                cs.push(Candle { ts: kst_iso(end), o: price, h: price, l: price, c: price, v: 0.0 });
                 if cs.len() > keep.max(1) {
                     cs.remove(0);
                 }
@@ -248,6 +243,13 @@ pub fn apply_trade(cs: &mut Vec<Candle>, price: f64, vol: f64, ts: &str, minute:
     c.l = c.l.min(price);
     c.v += vol;
     true
+}
+
+/// 유닉스 초 → "2026-12-11T09:02:00+09:00" (토스 응답과 같은 형식)
+fn kst_iso(secs: i64) -> String {
+    let t = secs + 9 * 3600;
+    let s = t.rem_euclid(86_400);
+    format!("{}T{:02}:{:02}:{:02}+09:00", ymd(t), s / 3600, s / 60 % 60, s % 60)
 }
 
 struct Layout {
@@ -428,21 +430,26 @@ mod tests {
 
     #[test]
     fn trades_update_last_minute_and_roll_over() {
+        // 토스 1분봉의 시각은 봉이 끝난 시각: 09:01~09:02 체결은 09:02 봉
         let mut cs = vec![
-            c("2026-12-11T09:00:00+09:00", 100.0, 101.0, 99.0, 100.0, 10.0),
-            c("2026-12-11T09:01:00+09:00", 100.0, 102.0, 100.0, 101.0, 5.0),
+            c("2026-12-11T09:01:00+09:00", 100.0, 101.0, 99.0, 100.0, 10.0),
+            c("2026-12-11T09:02:00+09:00", 100.0, 102.0, 100.0, 101.0, 5.0),
         ];
         // 같은 분: 종가·고가·거래량만 갱신
         assert!(apply_trade(&mut cs, 103.0, 2.0, "2026-12-11T09:01:30.120+09:00", true, 2));
         assert_eq!((cs[1].c, cs[1].h, cs[1].l, cs[1].v), (103.0, 103.0, 100.0, 7.0));
-        // 다음 분: 새 봉, 개수 유지 위해 가장 오래된 봉 버림
-        assert!(apply_trade(&mut cs, 98.0, 1.0, "2026-12-11T09:02:05.000+09:00", true, 2));
+        // 09:02 정각 체결은 다음 봉(09:03). 개수 유지 위해 가장 오래된 봉 버림
+        assert!(apply_trade(&mut cs, 98.0, 1.0, "2026-12-11T09:02:00.000+09:00", true, 2));
         assert_eq!(cs.len(), 2);
-        assert_eq!(cs[0].ts, "2026-12-11T09:01:00+09:00");
-        assert_eq!(cs[1], c("2026-12-11T09:02:00", 98.0, 98.0, 98.0, 98.0, 1.0));
+        assert_eq!(cs[0].ts, "2026-12-11T09:02:00+09:00");
+        assert_eq!(cs[1], c("2026-12-11T09:03:00+09:00", 98.0, 98.0, 98.0, 98.0, 1.0));
         // 늦게 온 이전 분 체결은 무시
         assert!(!apply_trade(&mut cs, 50.0, 1.0, "2026-12-11T09:01:59.000+09:00", true, 2));
         assert_eq!(cs[1].l, 98.0);
+        // 시와 날짜가 넘어가는 봉
+        let mut cs = Vec::new();
+        assert!(apply_trade(&mut cs, 1.0, 1.0, "2026-12-31T23:59:10+09:00", true, 9));
+        assert_eq!(cs[0].ts, "2027-01-01T00:00:00+09:00");
     }
 
     #[test]

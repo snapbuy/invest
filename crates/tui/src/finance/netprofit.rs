@@ -41,12 +41,12 @@ pub fn is_cmd(a: &str) -> bool {
 
 /// 앞 기간 대비 변화. 적자가 끼면 비율에 뜻이 없어 말로 쓴다
 #[derive(Debug, Clone, PartialEq)]
-struct Change {
-    text: String,
-    better: bool,
+pub(crate) struct Change {
+    pub(crate) text: String,
+    pub(crate) better: bool,
 }
 
-fn change(prev: f64, cur: f64) -> Change {
+pub(crate) fn change(prev: f64, cur: f64) -> Change {
     let better = cur >= prev;
     let text = match (prev > 0.0, cur > 0.0) {
         (true, true) => format!("{:+.1}%", (cur / prev - 1.0) * 100.0),
@@ -83,7 +83,7 @@ fn margin(v: Option<f64>, revenue: Option<f64>) -> Option<f64> {
     (r > 0.0).then_some(v / r * 100.0)
 }
 
-fn paint(s: &str, up: bool, color: bool) -> String {
+pub(crate) fn paint(s: &str, up: bool, color: bool) -> String {
     if color {
         format!("{}{s}{RST}", if up { RED } else { BLUE })
     } else {

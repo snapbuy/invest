@@ -116,6 +116,8 @@ toss-ticker watch pick --on-new /절대경로/scripts/mail-self.sh
 | `toss-ticker bal 005930` | 대차대조표: 자산·부채·자본, 부채비율, 유동비율, 순현금 |
 | `toss-ticker per 005930 NVDA` | 현재가·EPS·PER·추정PER (PER = 현재가 ÷ EPS, EPS는 네이버 증권 기준) |
 | `toss-ticker eps 005930 NVDA` | 현재가·EPS·추정EPS (추정치는 국내 종목만) |
+| `toss-ticker eps chart 005930` | 분기·연간 EPS 변화 막대그래프와 상승·하락률 |
+| `toss-ticker per chart 005930` | 분기·연간 PER 변화 막대그래프와 상승·하락률, 지금 PER |
 
 결과 읽는 법:
 
@@ -123,6 +125,8 @@ toss-ticker watch pick --on-new /절대경로/scripts/mail-self.sh
 - FCF는 영업으로 번 현금에서 설비투자를 뺀 돈입니다. 마이너스면 번 돈보다 투자에 더 썼다는 뜻입니다.
 - 부채비율은 부채 ÷ 자본, 유동비율은 1년 안에 현금이 될 자산 ÷ 1년 안에 갚을 돈입니다.
 - 은행·보험·증권사는 예금과 보험금이 섞여 있어 일부 항목이 빠집니다. ETF는 재무제표가 없습니다.
+- `eps chart`·`per chart`의 상승·하락률은 직전 분기, 1년 전 같은 분기, 전년과 비교합니다. 국내는 네이버 증권의 값과 다음 추정치(E)입니다. 해외는 야후 파이낸스 기준이고, EPS는 순이익 ÷ 기말 주식수로 계산해 회사 발표치와 조금 다를 수 있습니다.
+- `per chart`의 PER은 기간 끝 주가를 그때까지 4분기 EPS로 나눈 값입니다. 적자면 PER에 뜻이 없어 막대가 없습니다. 맨 위 한 줄에 지금 PER이 나옵니다.
 - 명령은 소문자, 종목은 대문자로 구분합니다. `toss-ticker fds NVDA`는 엔비디아 재무 요약이고, `toss-ticker FDS`는 종목 FDS(팩트셋)의 시세입니다. `cash`·`np`·`eps`처럼 티커와 이름이 같은 다른 명령도 같습니다.
 - 국내(`005930`)와 해외(`NVDA`) 종목을 모두 받고, 여러 개를 이어 쓸 수 있습니다. 자료는 야후 파이낸스와 네이버 증권에서 받으며 토스 키가 없어도 됩니다.
 

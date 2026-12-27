@@ -8,7 +8,7 @@
 use anyhow::{anyhow, Result};
 use futures_util::{stream, StreamExt};
 use serde_json::Value;
-use tossinvest_core::finance::{Info, Snapshot};
+use tossinvest_core::finance::{History, Info, Point, Snapshot};
 use tossinvest_core::http::{get_public, Provider, Retry};
 use tossinvest_core::symbol::is_kr;
 
@@ -102,6 +102,41 @@ pub async fn fetch_snapshot(http: &reqwest::Client, code: &str) -> Result<Snapsh
     Err(last_err)
 }
 
+/// 국내 재무 응답(finance/quarter·annual) → 기간별 `title`(EPS·PER) 값. 값이 "-"인 기간은 뺀다
+pub fn parse_points(v: &Value, title: &str) -> Vec<Point> {
+    let info = &v["financeInfo"];
+    let Some(row) = info["rowList"].as_array().and_then(|l| l.iter().find(|r| r["title"] == title)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Point> = info["trTitleList"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let key = t["key"].as_str()?; // "202609"
+            Some(Point {
+                month: format!("{}-{}", key.get(..4)?, key.get(4..6)?),
+                value: parse_value(row["columns"][key]["value"].as_str()?)?,
+                estimate: t["isConsensus"] == "Y",
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.month.cmp(&b.month));
+    out
+}
+
+/// 국내 종목의 분기·연간 `title`(EPS·PER)과 다음 추정치
+pub async fn fetch_history(http: &reqwest::Client, code: &str, title: &str) -> Result<History> {
+    let base = format!("https://m.stock.naver.com/api/stock/{code}/finance");
+    let (q_url, a_url) = (format!("{base}/quarter"), format!("{base}/annual"));
+    let (q, a) = tokio::try_join!(get_json(http, &q_url), get_json(http, &a_url))?;
+    let (quarterly, annual) = (parse_points(&q, title), parse_points(&a, title));
+    if quarterly.is_empty() && annual.is_empty() {
+        return Err(anyhow!("네이버에 {title} 자료가 없음 (ETF이거나 없는 종목코드)"));
+    }
+    Ok(History { currency: "KRW".into(), quarterly, annual })
+}
+
 /// "1,075조 1,306억", "3조 4,039억 USD" → 숫자
 pub fn parse_korean_amount(s: &str) -> Option<f64> {
     let (mut total, mut digits) = (0.0, String::new());
@@ -141,6 +176,7 @@ pub fn parse_info(info: &Value, basic: &Value) -> Info {
         name: info["stockName"].as_str().or(basic["stockName"].as_str()).unwrap_or_default().to_string(),
         cap: cap.zip(currency.map(String::from)),
         financial,
+        per: find_info(list, "per"),
         kosdaq: basic["stockExchangeType"]["code"].as_str() == Some("KQ"),
     }
 }
@@ -214,6 +250,22 @@ mod tests {
         let s = parse_snapshot(&us, &us);
         assert_eq!((s.price, s.eps, s.cns_eps), (Some(137.91), Some(9.38), None));
         assert_eq!(parse_snapshot(&info, &Value::Null).price, None);
+    }
+
+    #[test]
+    fn eps_points_by_period() {
+        let title = |k: &str, c: &str| json!({"key": k, "isConsensus": c});
+        let v = json!({"financeInfo": {
+            "trTitleList": [title("202606", "N"), title("202609", "N"), title("202612", "Y"), title("202703", "Y")],
+            "rowList": [{"title": "매출액", "columns": {}}, {"title": "EPS", "columns": {
+                "202612": {"value": "15,146"}, "202609": {"value": "11,312"},
+                "202606": {"value": "-37"}, "202703": {"value": "-"}}}]
+        }});
+        let got: Vec<_> = parse_points(&v, "EPS").into_iter().map(|p| (p.month, p.value, p.estimate)).collect();
+        let want = [("2026-06", -37.0, false), ("2026-09", 11312.0, false), ("2026-12", 15146.0, true)];
+        assert_eq!(got, want.map(|(m, e, c)| (m.to_string(), e, c)));
+        // ETF
+        assert!(parse_points(&json!({"financeInfo": null}), "PER").is_empty());
     }
 
     #[test]

@@ -52,6 +52,8 @@ pub struct Info {
     /// 은행·보험·증권
     pub financial: bool,
     pub kosdaq: bool,
+    /// 지금 PER (현재가 ÷ 최근 4분기 EPS). 적자면 없거나 0 이하
+    pub per: Option<f64>,
 }
 
 /// `per`·`eps` 명령에 쓰는 한 종목의 네이버 지표
@@ -63,6 +65,25 @@ pub struct Snapshot {
     pub eps: Option<f64>,
     /// 추정 EPS (국내 컨센서스, 해외는 없음)
     pub cns_eps: Option<f64>,
+}
+
+/// 한 연도·분기의 EPS 또는 PER
+#[derive(Debug, Clone, PartialEq)]
+pub struct Point {
+    /// "YYYY-MM"
+    pub month: String,
+    /// PER은 적자면 0 이하
+    pub value: f64,
+    /// 아직 발표 전인 컨센서스 추정치
+    pub estimate: bool,
+}
+
+/// EPS·PER 추이 (오래된 순)
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct History {
+    pub currency: String,
+    pub quarterly: Vec<Point>,
+    pub annual: Vec<Point>,
 }
 
 /// 한 기간의 항목들 (야후 항목 이름 → 원 통화 금액)

@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use anyhow::{anyhow, Result};
 use serde_json::Value;
-use tossinvest_core::date::month;
-use tossinvest_core::finance::{Flow, Items, Period, Statement};
+use tossinvest_core::date::{month, months_apart};
+use tossinvest_core::finance::{Flow, History, Items, Period, Point, Statement};
 use tossinvest_core::http::{get_public, Provider, Retry};
 use tossinvest_core::symbol::is_kr;
 
@@ -109,6 +109,65 @@ pub fn parse_items(v: &Value, key: &str) -> Option<Items> {
     Some(Items { currency, annual, quarterly, trailing })
 }
 
+/// 보통주 몫 순이익과 기말 발행주식수(액면분할 반영). 야후는 EPS 항목 자체는 주지 않는다
+pub const EPS_FIELDS: [&str; 2] = ["DilutedNIAvailtoComStockholders", "OrdinarySharesNumber"];
+
+pub const PER_FIELDS: [&str; 1] = ["PeRatio"];
+
+/// 야후 응답 → 순이익 ÷ 주식수로 셈한 EPS 추이. `class_ratio`는 주식수 기준 주식 1주가 이 종목 몇 주인지
+///
+/// 막 발표한 분기는 최근 4분기 합만 먼저 올라오기도 해서, 합에서 앞 세 분기를 빼 채운다
+/// (주식수는 바로 앞 분기 것).
+pub fn parse_eps_history(v: &Value, class_ratio: f64) -> Option<History> {
+    let [income, shares] = EPS_FIELDS;
+    let mut items = parse_items(v, income)?;
+    let newest = items.trailing.as_ref().and_then(|t| {
+        let last = items.quarterly.last_chunk::<3>()?;
+        let adjacent = |a: &str, b: &str| months_apart(a, b) == Some(3);
+        let joined = last.windows(2).all(|w| adjacent(&w[0].date, &w[1].date)) && adjacent(&last[2].date, &t.date);
+        let known: f64 = last.iter().filter_map(|p| p.get(income)).sum();
+        let mut q = Period { date: t.date.clone(), label: month(&t.date).to_string(), ..Default::default() };
+        q.values.insert(income.into(), t.get(income)? - known);
+        q.values.insert(shares.into(), last[2].get(shares)?);
+        joined.then_some(q)
+    });
+    items.quarterly.extend(newest);
+    let points = |list: &[Period]| -> Vec<Point> {
+        list.iter()
+            .filter_map(|p| {
+                let count = p.get(shares).filter(|s| *s > 0.0)? * class_ratio;
+                Some(Point { month: p.label.clone(), value: p.get(income)? / count, estimate: false })
+            })
+            .collect()
+    };
+    history(items.currency, points(&items.quarterly), points(&items.annual))
+}
+
+/// 야후 응답 → 기간 끝 주가로 셈한 PER 추이. 적자였던 기간은 야후가 주지 않는다
+pub fn parse_per_history(v: &Value) -> Option<History> {
+    let [per] = PER_FIELDS;
+    let items = parse_items(v, per)?;
+    let points = |list: &[Period]| -> Vec<Point> {
+        list.iter()
+            .filter_map(|p| Some(Point { month: p.label.clone(), value: p.get(per)?, estimate: false }))
+            .collect()
+    };
+    history(items.currency, points(&items.quarterly), points(&items.annual))
+}
+
+fn history(currency: String, quarterly: Vec<Point>, annual: Vec<Point>) -> Option<History> {
+    (!quarterly.is_empty() || !annual.is_empty()).then_some(History { currency, quarterly, annual })
+}
+
+/// 야후의 버크셔 주식수는 클래스 A로 환산한 값이다. A 1주 = B 1,500주
+pub fn class_ratio(code: &str) -> f64 {
+    if matches!(code, "BRK.B" | "BRK-B") {
+        1500.0
+    } else {
+        1.0
+    }
+}
+
 /// 야후에서 차례로 시도할 심볼
 pub fn yahoo_symbols(code: &str, kosdaq: bool) -> Vec<String> {
     if !is_kr(code) {
@@ -191,6 +250,47 @@ mod tests {
         assert_eq!(yahoo_symbols("196170", true), ["196170.KQ", "196170.KS"]);
         assert_eq!(yahoo_symbols("005930", false)[0], "005930.KS");
         assert_eq!(yahoo_symbols("BRK.B", false), ["BRK-B"]);
+    }
+
+    #[test]
+    fn eps_from_income_and_shares() {
+        let v = json!({"timeseries": {"result": [
+            series("quarterlyDilutedNIAvailtoComStockholders", "USD", &[("2026-04-30", 58.0e9), ("2026-07-31", 60.0e9)]),
+            series("quarterlyOrdinarySharesNumber", "USD", &[("2026-07-31", 24.0e9)]),
+        ]}});
+        let h = parse_eps_history(&v, 1.0).unwrap();
+        // 주식수가 없는 분기는 뺀다
+        assert_eq!(h.quarterly, [Point { month: "2026-07".into(), value: 2.5, estimate: false }]);
+        assert_eq!((h.currency.as_str(), h.annual.len()), ("USD", 0));
+        assert_eq!(parse_eps_history(&v, 10.0).unwrap().quarterly[0].value, 0.25);
+        assert_eq!(parse_eps_history(&json!({"timeseries": {"result": []}}), 1.0), None);
+    }
+
+    #[test]
+    fn newest_quarter_from_trailing_sum() {
+        let quarters = |first: &str| {
+            json!({"timeseries": {"result": [
+                series("quarterlyDilutedNIAvailtoComStockholders", "USD",
+                    &[(first, 10.0), ("2026-04-30", 20.0), ("2026-07-31", 30.0)]),
+                series("quarterlyOrdinarySharesNumber", "USD", &[("2026-04-30", 10.0), ("2026-07-31", 20.0)]),
+                series("trailingDilutedNIAvailtoComStockholders", "USD", &[("2026-10-31", 100.0)]),
+            ]}})
+        };
+        let h = parse_eps_history(&quarters("2026-01-31"), 1.0).unwrap();
+        assert_eq!(h.quarterly.last().unwrap(), &Point { month: "2026-10".into(), value: 2.0, estimate: false });
+        // 앞 세 분기가 이어져 있지 않으면 채우지 않는다
+        let h = parse_eps_history(&quarters("2025-10-31"), 1.0).unwrap();
+        assert_eq!(h.quarterly.last().unwrap().month, "2026-07");
+    }
+
+    #[test]
+    fn per_history() {
+        let v = json!({"timeseries": {"result": [
+            series("quarterlyPeRatio", "USD", &[("2026-07-31", 30.7), ("2026-10-31", 25.9)]),
+            series("annualPeRatio", "USD", &[("2026-01-31", 47.3)]),
+        ]}});
+        let h = parse_per_history(&v).unwrap();
+        assert_eq!((h.quarterly.len(), h.quarterly[1].value, h.annual[0].value), (2, 25.9, 47.3));
     }
 
     #[test]

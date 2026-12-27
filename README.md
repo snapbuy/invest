@@ -1,3 +1,4 @@
+
 # tossinvest
 
 토스증권·키움증권 API로 시장을 모니터링하고 주문하는 Rust 터미널 프로그램 모음입니다.
@@ -6,6 +7,7 @@
 
 <img width="100%" alt="tossinvest 실행 화면 1" src="https://github.com/user-attachments/assets/bb607e88-385d-485e-b5c1-b23438569bce" />
 <img width="100%" alt="tossinvest 실행 화면 2" src="https://github.com/user-attachments/assets/871933ba-c8d6-496a-b162-23a7acd6f2ec" />
+<img width="2032" height="1192" alt="Screenshot 2026-12-27 at 16 28 36" src="https://github.com/user-attachments/assets/7a18120d-50a8-4f0f-bf1a-d40463d892a5" />
 
 ## 프로그램
 

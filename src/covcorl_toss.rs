@@ -1,4 +1,4 @@
-//! `toss-ticker cov`·`corl`·`frontier` 실행: 일봉을 받아 표를 출력. 옵션과 표는 `tossinvest-tui`의 `covcorl`
+//! `toss-ticker cov`·`corl`(`corl map`)·`frontier` 실행: 일봉을 받아 표를 출력. 옵션과 표는 `tossinvest-tui`의 `covcorl`
 
 use std::io::IsTerminal;
 

@@ -46,6 +46,7 @@
 //!   (sml과 같은 계산의 젠센 알파를 알파 큰 순으로 표 한 번 출력. 자세한 옵션은 toss-ticker alpha --help)
 //!
 //! 공분산·상관계수: toss-ticker cov|corl [기간] <종목1> <종목2> [종목...] | [--kr|--us] --top N
+//! 상관관계 히트맵: toss-ticker corl map (종목·기간·--top은 corl과 같음)
 //!   (최근 250거래일 일간 수익률의 종목 간 공분산·상관계수 표. 자세한 옵션은 toss-ticker cov --help)
 //! 효율적 투자선: toss-ticker frontier [기간] <종목1> <종목2> [종목...] | [--kr|--us] --top N
 //!   (변동성·수익률 그래프와 최대샤프·최소위험 비중 표. 자세한 옵션은 toss-ticker frontier --help)

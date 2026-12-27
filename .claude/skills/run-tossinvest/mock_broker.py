@@ -1,0 +1,528 @@
+#!/usr/bin/env python3
+"""실제 CLI를 오프라인으로 조작하기 위한 가짜 토스(18480)·키움(18481) 서버. driver.py가 켠다.
+
+증권사마다 REST와 웹소켓이 한 포트를 쓴다. 가격은 무작위, 일봉은 종목 이름으로 만든 값, 주문은 메모리에만 있다.
+응답 모양은 src/·crates/가 읽는 필드와 http_tests.rs의 예시를 따랐을 뿐 실제 응답을 녹화한 것이 아니다.
+여기서 된다고 실제 서버에서도 된다는 뜻은 아니다. 표준 라이브러리만 쓴다.
+"""
+import base64, hashlib, json, math, random, struct, sys, threading, time
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+TOSS, KIWOOM = 18480, 18481
+KST = timezone(timedelta(hours=9))
+NAMES = {"005930": "삼성전자", "000660": "SK하이닉스", "069500": "KODEX 200",
+         "AAPL": "애플", "NVDA": "엔비디아", "TSLA": "테슬라", "SPY": "SPDR S&P 500"}
+START = {"005930": 70000, "000660": 200000, "069500": 40000, "AAPL": 190, "NVDA": 130, "TSLA": 250, "SPY": 600}
+ACCOUNT = 7
+
+lock = threading.RLock()
+prices, candles, orders, conds, log, faults, sockets = {}, {}, {}, {}, [], [], []
+held = {"005930": [10.0, 68000.0], "AAPL": [5.0, 180.0]}
+cash = {"KRW": 5_000_000.0, "USD": 3000.0}
+seq = [0]
+
+
+def kr(s): return len(s) == 6 and s[0].isdigit()
+def ccy(s): return "KRW" if kr(s) else "USD"
+def tick(s): return 100 if kr(s) else 0.01
+def fmt(s, p): return str(int(round(p))) if kr(s) else f"{p:.2f}"
+def qstr(q): return f"{q:g}"
+def now(): return datetime.now(KST).isoformat(timespec="milliseconds")
+def snap(s, p): return max(tick(s), round(round(p / tick(s)) * tick(s), 2))
+
+
+def price(s):
+    with lock:
+        if s not in prices:
+            h = int(hashlib.md5(s.encode()).hexdigest(), 16)
+            prices[s] = float(START.get(s) or (10000 + h % 900 * 100 if kr(s) else 20 + h % 400))
+        return prices[s]
+
+
+def series(s):
+    """평일 일봉 800개 (오래된 것 먼저). 시장 공통 요인을 넣어 베타·상관계수가 말이 되게 한다."""
+    with lock:
+        if s not in candles:
+            own, days, d = random.Random(s), [], datetime.now(KST).date()
+            while len(days) < 800:
+                if d.weekday() < 5:
+                    days.append(d)
+                d -= timedelta(days=1)
+            days.reverse()
+            market = 0.0 if s in ("069500", "SPY") else 0.012
+            logp, out = 0.0, []
+            for d in days:
+                logp += random.Random(f"m{d}").gauss(0.0004, 0.01) + own.gauss(0.0002, market)
+                out.append((d, logp))
+            last = out[-1][1]
+            rows = []
+            for i, (d, lp) in enumerate(out):
+                c = price(s) * math.exp(lp - last)
+                o = price(s) * math.exp((out[i - 1][1] if i else lp) - last)
+                hi, lo = max(o, c) * (1 + own.random() * .01), min(o, c) * (1 - own.random() * .01)
+                rows.append((d, *(snap(s, x) for x in (o, hi, lo, c)), own.randint(10**5, 10**7)))
+            candles[s] = rows
+        return candles[s]
+
+
+def book(s):
+    p, t, r = price(s), tick(s), random.Random(f"{s}{price(s)}")
+    return ([(p + t * (i + 1), r.randint(10, 9000)) for i in range(10)],
+            [(max(t, p - t * i), r.randint(10, 9000)) for i in range(10)])
+
+
+# ---------------------------------------------------------------- orders
+
+def order_json(o):
+    return {"orderId": o["id"], "clientOrderId": o["cid"], "symbol": o["sym"], "side": o["side"],
+            "orderType": "MARKET" if o["price"] is None else "LIMIT", "timeInForce": "DAY", "status": o["status"],
+            "price": o["price"], "quantity": o["qty"], "orderAmount": o["amount"], "currency": ccy(o["sym"]),
+            "orderedAt": o["at"], "execution": {"filledQuantity": o["filled"], "averageFilledPrice": o["avg"]}}
+
+
+def new_order(broker, sym, side, qty, px, amount=None, cid=""):
+    with lock:
+        seq[0] += 1
+        o = {"id": f"mock-{seq[0]}" if broker == "toss" else f"{seq[0]:07d}", "broker": broker, "sym": sym,
+             "side": side, "qty": qty, "price": px or None, "amount": amount, "cid": cid, "status": "PENDING",
+             "filled": "0", "avg": None, "at": now()}
+        orders[o["id"]] = o
+    push_order(o, "PENDING")
+    return o
+
+
+def fill(o):
+    with lock:
+        if o["status"] != "PENDING":
+            return
+        p = float(o["price"] or price(o["sym"]))
+        q = float(o["qty"] or float(o["amount"]) / p)
+        o.update(status="FILLED", filled=qstr(q), qty=o["qty"] or qstr(q), avg=fmt(o["sym"], p))
+        n, avg = held.get(o["sym"], [0.0, 0.0])
+        sign = 1 if o["side"] == "BUY" else -1
+        if sign > 0:
+            avg = (n * avg + q * p) / (n + q)
+        cash[ccy(o["sym"])] -= sign * q * p
+        held[o["sym"]] = [n + sign * q, avg]
+        if held[o["sym"]][0] <= 0:
+            del held[o["sym"]]
+    push_order(o, "FILL")
+
+
+def cancel(o):
+    with lock:
+        o["status"] = "CANCELED"
+    push_order(o, "CANCELED")
+
+
+def marketable(o):
+    if o["price"] is None:
+        return True
+    p, limit = price(o["sym"]), float(o["price"])
+    return limit >= p if o["side"] == "BUY" else limit <= p
+
+
+def push_order(o, event):
+    if o["broker"] == "toss":
+        push("toss", f"personal:order:{ACCOUNT}", {"event": event, "accountSeq": str(ACCOUNT), "order": order_json(o)})
+
+
+def find_open(broker):
+    return [o for o in orders.values() if o["broker"] == broker and o["status"] == "PENDING"]
+
+
+# ---------------------------------------------------------------- toss REST
+
+def toss_holdings(only=None):
+    items, buy, val = [], {"KRW": 0.0, "USD": 0.0}, {"KRW": 0.0, "USD": 0.0}
+    for s, (n, avg) in sorted(held.items()):
+        if only and s != only:
+            continue
+        p, c = price(s), ccy(s)
+        buy[c] += n * avg
+        val[c] += n * p
+        items.append({"symbol": s, "name": NAMES.get(s, s), "currency": c, "quantity": qstr(n),
+                      "averagePurchasePrice": fmt(s, avg), "lastPrice": fmt(s, p),
+                      "marketValue": {"amount": fmt(s, n * p)},
+                      "profitLoss": {"amount": fmt(s, n * (p - avg)), "rate": f"{p / avg - 1:.4f}"}})
+    both = lambda f: {"krw": str(round(f("KRW"))), "usd": f"{f('USD'):.2f}"}
+    return {"items": items, "totalPurchaseAmount": both(lambda c: buy[c]),
+            "marketValue": {"amount": both(lambda c: val[c])},
+            "profitLoss": {"amount": both(lambda c: val[c] - buy[c])}}
+
+
+def toss(method, path, q, body):
+    get = lambda k, d="": q.get(k, [d])[0]
+    ok = lambda v: (200, {"result": v})
+    miss = (404, {"error": {"code": "not-found", "message": "mock: not found"}})
+    p = path.removeprefix("/api/v1")
+    if path == "/oauth2/token":
+        return 200, {"access_token": "mock-toss-token", "expires_in": 86400}
+    syms = [s for s in get("symbols").split(",") if s]
+    if p == "/stocks":
+        return ok([{"symbol": s, "name": NAMES.get(s, f"모의 {s}"), "currency": ccy(s)} for s in syms])
+    if p == "/prices":
+        return ok([{"symbol": s, "lastPrice": fmt(s, price(s)), "currency": ccy(s), "timestamp": now()} for s in syms])
+    if p == "/orderbook":
+        return ok(toss_book(get("symbol")))
+    if p == "/candles":
+        s, n, before = get("symbol"), int(get("count", "200")), get("before")
+        if get("interval") != "1d":
+            t0 = datetime.now(KST).replace(second=0, microsecond=0)
+            r = random.Random(s)
+            ps = [snap(s, price(s) * (1 + r.gauss(0, .004))) for _ in range(n + 1)]
+            rows = [((t0 - timedelta(minutes=i)).isoformat(), ps[i + 1], max(ps[i:i + 2]), min(ps[i:i + 2]), ps[i],
+                     r.randint(10, 9999)) for i in range(n)]
+            more = None
+        else:
+            all_ = [(f"{d}T00:00:00.000+09:00", *r) for d, *r in reversed(series(s))]
+            all_ = [r for r in all_ if not before or r[0] < before]
+            rows, more = all_[:n], all_[n - 1][0] if len(all_) > n else None
+        keys = ("timestamp", "openPrice", "highPrice", "lowPrice", "closePrice")
+        return ok({"candles": [dict(zip(keys, (r[0], *(fmt(s, x) for x in r[1:5]))), volume=str(r[5]), currency=ccy(s))
+                               for r in rows], "nextBefore": more})
+    if p == "/rankings":
+        pick = [s for s in NAMES if (ccy(s) == "KRW") == (get("marketCountry", get("market", "KR")) == "KR")]
+        return ok({"rankedAt": now(), "rankings": [
+            {"rank": i + 1, "symbol": s, "price": {"lastPrice": fmt(s, price(s)), "changeRate": f"{.03 - i * .02:.4f}"},
+             "tradingVolume": str(10**6 * (9 - i)), "tradingAmount": str(10**11 * (9 - i))} for i, s in enumerate(pick)]})
+    if p == "/exchange-rate":
+        return ok({"rate": "1400.00", "baseCurrency": "USD", "quoteCurrency": "KRW", "timestamp": now()})
+    if p == "/accounts":
+        return ok([{"accountSeq": ACCOUNT, "accountNo": "10000000001", "accountType": "BROKERAGE"}])
+    if p == "/buying-power":
+        c = get("currency", "KRW")
+        return ok({"currency": c, "cashBuyingPower": str(round(cash[c], 2 if c == "USD" else None))})
+    if p == "/holdings":
+        return ok(toss_holdings(get("symbol")))
+    if p == "/orders" and method == "POST":
+        return ok({"orderId": new_order("toss", body["symbol"], body["side"], body.get("quantity"), body.get("price"),
+                                        body.get("orderAmount"), body.get("clientOrderId", ""))["id"],
+                   "clientOrderId": body.get("clientOrderId")})
+    if p == "/orders":
+        rows = [o for o in orders.values() if o["broker"] == "toss"
+                and (o["status"] == "PENDING") == (get("status") == "OPEN") and get("symbol", o["sym"]) == o["sym"]]
+        return ok({"orders": [order_json(o) for o in reversed(rows)], "hasNext": False})
+    if p.startswith("/orders/"):
+        o = orders.get(p.split("/")[2])
+        if not o:
+            return miss
+        if method == "POST":
+            cancel(o)
+            return ok({"orderId": o["id"]})
+        return ok(order_json(o))
+    if p == "/conditional-orders" and method == "POST":
+        with lock:
+            seq[0] += 1
+            cid = f"cond-{seq[0]}"
+            conds[cid] = dict(body, conditionalOrderId=cid, status="PENDING", createdAt=now())
+        return ok({"conditionalOrderId": cid})
+    if p == "/conditional-orders":
+        rows = [c for c in conds.values() if (c["status"] == "PENDING") == (get("status") == "OPEN")]
+        return ok({"conditionalOrders": rows, "hasNext": False})
+    if p.startswith("/conditional-orders/"):
+        c = conds.get(p.split("/")[2])
+        if not c:
+            return miss
+        if method == "DELETE":
+            c["status"] = "CANCELED"
+        return ok(c)
+    return 501, {"error": {"code": "mock-unhandled", "message": f"mock_broker.py has no {method} {path}"}}
+
+
+def toss_book(s):
+    asks, bids = book(s)
+    lv = lambda rows: [{"price": fmt(s, p), "volume": str(v)} for p, v in rows]
+    return {"symbol": s, "asks": lv(asks), "bids": lv(bids), "timestamp": now(), "currency": ccy(s)}
+
+
+# ---------------------------------------------------------------- kiwoom REST (TR은 api-id 헤더로 고른다)
+
+def kiwoom(tr, path, body):
+    s = body.get("stk_cd", "").removeprefix("A")
+    hms = datetime.now(KST).strftime("%H%M%S")
+    if path == "/oauth2/token":
+        return {"token": "mock-kiwoom-token", "token_type": "bearer", "expires_dt": "20991231235959"}
+    if path == "/oauth2/revoke":
+        return {}
+    if tr in ("ka10001", "usa20101", "ka10004"):
+        asks, bids = book(s)
+        base, p = series(s)[-2][4], price(s)
+        v = {"stk_nm": NAMES.get(s, f"모의 {s}"), "cur_prc": f"{'+' if p >= base else '-'}{fmt(s, p)}",
+             "base_pric": fmt(s, base), "pred_pre": fmt(s, p - base), "flu_rt": f"{(p / base - 1) * 100:+.2f}",
+             "trde_qty": "1234567", "open_pric": fmt(s, base), "high_pric": fmt(s, max(p, base)),
+             "low_pric": fmt(s, min(p, base)), "upl_pric": fmt(s, base * 1.3), "bid_tm": hms, "bid_req_base_tm": hms}
+        for i in range(10):
+            for side, rows in (("sel", asks), ("buy", bids)):
+                a, n = fmt(s, rows[i][0]), str(rows[i][1])
+                v[f"{side}_{i + 1}bid"], v[f"{side}_{i + 1}bid_req"] = a, n
+                pre = f"{side}_fpr" if i == 0 else f"{side}_{i + 1}th_pre"
+                v[f"{pre}_bid"], v[f"{pre}_req"] = a, n
+        return v
+    if tr in ("ka10081", "usa06012"):
+        rows = [{"dt": d.strftime("%Y%m%d"), "open_pric": fmt(s, o), "high_pric": fmt(s, h), "low_pric": fmt(s, l),
+                 "cur_prc": fmt(s, c)} for d, o, h, l, c, _ in reversed(series(s))]
+        return {"stk_dt_pole_chart_qry" if tr == "ka10081" else "result_list": rows}
+    if tr == "ka00001":
+        return {"acctNo": "1000000001"}
+    if tr == "kt00001":
+        c = str(round(cash["KRW"]))
+        return {"entr": c, "d2_entra": c, "ord_alow_amt": c, "pymn_alow_amt": c}
+    if tr == "ust21110":
+        c = f"{cash['USD']:.2f}"
+        return {"result_list": [{"crnc_code": "USD", "fc_entra": c, "fc_ord_alowa": c, "fc_pymn_alowa": c}]}
+    if tr in ("kt00011", "ust31490"):
+        c = cash[ccy(s)]
+        return {"min_ord_alow_amt": f"{c:.0f}", "min_ord_alowa": f"{c:.2f}", "min_ord_alowq": str(int(c / float(body["uv"])))}
+    if tr in ("kt00018", "ust21070"):
+        us = tr == "ust21070"
+        mine = [(x, n, a, price(x)) for x, (n, a) in sorted(held.items()) if kr(x) != us]
+        buy, val = sum(n * a for _, n, a, _ in mine), sum(n * p for _, n, _, p in mine)
+        rt = f"{(val / buy - 1) * 100:.2f}" if buy else "0"
+        m = lambda v: f"{v:.2f}" if us else str(round(v))
+        if us:
+            return {"tot_prch_amt": m(buy), "tot_evlt_amt": m(val), "tot_pl_amt": m(val - buy), "tot_pl_rt": rt,
+                    "result_list": [{"stk_cd": x, "frgn_stk_nm": NAMES.get(x, x), "poss_qty": qstr(n),
+                                     "sell_alowq": qstr(n), "frgn_stk_book_uv": m(a), "now_pric": m(p),
+                                     "evlt_amt": m(n * p), "pl_amt": m(n * (p - a)), "pl_rt": f"{(p / a - 1) * 100:.2f}"}
+                                    for x, n, a, p in mine]}
+        return {"tot_pur_amt": m(buy), "tot_evlt_amt": m(val), "tot_evlt_pl": m(val - buy), "tot_prft_rt": rt,
+                "acnt_evlt_remn_indv_tot": [
+                    {"stk_cd": "A" + x, "stk_nm": NAMES.get(x, x), "rmnd_qty": qstr(n), "trde_able_qty": qstr(n),
+                     "pur_pric": m(a), "cur_prc": m(p), "evlt_amt": m(n * p), "evltv_prft": m(n * (p - a)),
+                     "prft_rt": f"{(p / a - 1) * 100:.2f}", "crd_tp": "00"} for x, n, a, p in mine]}
+    if tr in ("ka10075", "kt00007", "ust21050", "ust21510"):
+        us = tr.startswith("ust")
+        rows = [o for o in orders.values() if o["broker"] == "kiwoom" and kr(o["sym"]) != us
+                and (o["status"] == "PENDING" or tr in ("kt00007", "ust21510"))]
+        key = {"ka10075": "oso", "kt00007": "acnt_ord_cntr_prps_dtl"}.get(tr, "result_list")
+        return {key: [kiwoom_order(o) for o in rows]}
+    if tr == "ka10074":
+        return {"rlzt_pl": "0", "tot_sell_amt": "0", "trde_cmsn": "0", "trde_tax": "0", "dt_rlzt_pl": []}
+    if tr == "ka10072":
+        return {"dt_stk_div_rlzt_pl": []}
+    if tr == "ust21630":
+        return {"tot_tdy_pl_amt": "0", "result_list": []}
+    if tr in ("kt10000", "kt10001", "ust20000", "ust20001"):
+        o = new_order("kiwoom", s, "BUY" if tr.endswith("0") else "SELL", body["ord_qty"], body["ord_uv"])
+        return {"ord_no": o["id"]}
+    if tr in ("kt10003", "ust20003"):
+        o = orders.get(body["orig_ord_no"])
+        if not o:
+            return {"return_code": 20, "return_msg": "mock: 원주문 없음"}
+        cancel(o)
+        seq[0] += 1
+        return {"ord_no": f"{seq[0]:07d}"}
+    return {"return_code": 2, "return_msg": f"mock_broker.py has no TR {tr} {path}"}
+
+
+def kiwoom_order(o):
+    buy, left = o["side"] == "BUY", float(o["qty"]) - float(o["filled"])
+    side, t = ("매수" if buy else "매도"), o["at"][11:19].replace(":", "")
+    state = {"PENDING": "접수", "FILLED": "체결", "CANCELED": "취소"}[o["status"]]
+    kind = "보통" if o["price"] else "시장가"
+    return {"ord_no": o["id"], "stk_cd": o["sym"], "stk_nm": NAMES.get(o["sym"], o["sym"]),
+            "frgn_stk_nm": NAMES.get(o["sym"], o["sym"]), "ord_qty": o["qty"], "oso_qty": qstr(left),
+            "ord_remnq": qstr(left), "cntr_qty": o["filled"], "ord_pric": o["price"] or "0", "ord_uv": o["price"] or "0",
+            "tm": t, "ord_tm": t, "ord_time": t, "io_tp_nm": ("+" if buy else "-") + side, "slby_tp_nm": side,
+            "trde_tp": kind, "frgn_trde_nm": kind, "ord_stt": state, "ord_stat": state, "acpt_tp": state,
+            "stex_tp": "ND" if not kr(o["sym"]) else "1", "sor_yn": "N", "ori_ord": ""}
+
+
+# ---------------------------------------------------------------- websocket
+
+class Socket:
+    def __init__(self, conn, broker):
+        self.conn, self.broker, self.topics, self.lock = conn, broker, set(), threading.Lock()
+
+    def send(self, obj, op=1):
+        data = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode()
+        n = len(data)
+        head = bytes([0x80 | op]) + (bytes([n]) if n < 126 else struct.pack("!BH", 126, n) if n < 65536
+                                     else struct.pack("!BQ", 127, n))
+        with self.lock:
+            self.conn.sendall(head + data)
+
+    def frames(self, rfile):
+        while True:
+            h = rfile.read(2)
+            if len(h) < 2:
+                return
+            n = h[1] & 127
+            if n >= 126:
+                n = struct.unpack("!H" if n == 126 else "!Q", rfile.read(2 if n == 126 else 8))[0]
+            mask, data = rfile.read(4), rfile.read(n)
+            data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+            op = h[0] & 15
+            if op == 8:
+                return
+            if op == 9:
+                self.send(data, 10)
+            elif op == 1:
+                yield data.decode()
+
+    def serve(self, rfile):
+        for text in self.frames(rfile):
+            log.append({"at": now(), "broker": self.broker, "ws": text.replace("mock-kiwoom-token", "***")})
+            if text == "PING":
+                self.send({"type": "pong"})
+                continue
+            m = json.loads(text)
+            if self.broker == "toss":  # 마지막 선언이 곧 구독 전체
+                self.topics = {f"{x['type']}:{c}" for x in m for c in x.get("codes", [])}
+                self.send({"type": "subscriptions", "rejected": []})
+            elif m["trnm"] == "LOGIN":
+                self.send({"trnm": "LOGIN", "return_code": 0, "return_msg": ""})
+            elif m["trnm"] in ("REG", "REMOVE"):
+                t = {f"{k}:{i['jmcode'] if isinstance(i, dict) else i}"
+                     for d in m["data"] for k in d["type"] for i in d["item"]}
+                self.topics = self.topics | t if m["trnm"] == "REG" else self.topics - t
+                self.send({"trnm": m["trnm"], "return_code": 0, "return_msg": ""})
+
+
+def push(broker, topic, data):
+    for s in list(sockets):
+        if s.broker == broker and topic in s.topics:
+            try:
+                s.send({"type": "message", "topic": topic, "data": data} if broker == "toss" else data)
+            except OSError:
+                pass
+
+
+def push_quote(s):
+    p, n, m = price(s), random.randint(1, 500), "kr" if kr(s) else "us"
+    push("toss", f"trade:{m}:{s}", {"price": fmt(s, p), "volume": str(n), "timestamp": now(), "currency": ccy(s)})
+    push("toss", f"orderbook:{m}:{s}", toss_book(s))
+    base, (asks, bids) = series(s)[-2][4], book(s)
+    hms = datetime.now(KST).strftime("%H%M%S")
+    trade = {"10": fmt(s, p), "11": fmt(s, p - base), "12": f"{(p / base - 1) * 100:.2f}", "13": "1234567",
+             "15": f"{random.choice('+-')}{n}", "20": hms, "228": "101.50"}
+    lv = {"21": hms, "121": str(sum(v for _, v in asks)), "125": str(sum(v for _, v in bids))}
+    for i in range(10):
+        lv |= {str(41 + i): fmt(s, asks[i][0]), str(61 + i): str(asks[i][1]),
+               str(51 + i): fmt(s, bids[i][0]), str(71 + i): str(bids[i][1])}
+    for kinds, values in ((("0B", "FE"), trade), (("0D", "FT"), lv)):
+        k = kinds[0 if kr(s) else 1]
+        push("kiwoom", f"{k}:{s}", {"trnm": "REAL", "data": [{"type": k, "name": "", "item": s, "values": values}]})
+
+
+def ticker():
+    """구독 중인 종목의 가격을 움직이고, 체결될 수 있는 주문을 접수 1초 뒤에 체결시킨다."""
+    while True:
+        time.sleep(0.5)
+        for s in {t.rsplit(":", 1)[1] for w in list(sockets) for t in w.topics if "order:" not in t}:
+            with lock:
+                if s not in pinned:
+                    prices[s] = snap(s, price(s) + random.choice((-1, 0, 1)) * tick(s))
+            push_quote(s)
+        for o in find_open("toss") + find_open("kiwoom"):
+            age = datetime.now(KST) - datetime.fromisoformat(o["at"])
+            if age.total_seconds() > 1 and marketable(o):
+                fill(o)
+
+
+pinned = set()
+
+
+# ---------------------------------------------------------------- http
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a): pass
+
+    def reply(self, status, body):
+        data = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json;charset=UTF-8")
+        self.send_header("Content-Length", str(len(data)))
+        if status == 429:
+            self.send_header("Retry-After", "1")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def handle_any(self):
+        broker = "toss" if self.server.server_port == TOSS else "kiwoom"
+        u, tr = urlsplit(self.path), self.headers.get("api-id", "")
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if u.path.startswith("/_mock/"):
+            return self.reply(200, control(u.path[7:], json.loads(raw or b"{}")))
+        if self.headers.get("Upgrade", "").lower() == "websocket":
+            return self.websocket(broker)
+        key = tr or f"{self.command} {u.path}"
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            body = {}  # 토스 토큰 요청은 폼 형식
+        entry = {"at": now(), "broker": broker, "request": key, "query": u.query}
+        log.append(entry | ({} if u.path.startswith("/oauth2") else {"body": body}))
+        with lock:
+            f = next((f for f in faults if f["on"] == key), None)
+            if f:
+                f["times"] -= 1
+                if f["times"] <= 0:
+                    faults.remove(f)
+        kind = f["kind"] if f else None
+        if kind and kind.isdigit():
+            return self.reply(int(kind), {"error": {"code": "mock-fault", "message": "mock fault"},
+                                          "return_code": 1, "return_msg": "mock fault"})
+        if broker == "toss":
+            status, out = toss(self.command, u.path, parse_qs(u.query), body)
+        else:
+            status, out = 200, {"return_code": 0, "return_msg": ""} | kiwoom(tr, u.path, body)
+        if "mock_broker.py has no" in str(out):
+            print(f"unhandled: {key} {u.path}", flush=True)
+        if kind == "drop":  # 증권사는 처리했지만 응답이 오지 않는 상황
+            self.close_connection = True
+            return self.connection.shutdown(2)
+        self.reply(status, out)
+
+    do_GET = do_POST = do_DELETE = handle_any
+
+    def websocket(self, broker):
+        accept = hashlib.sha1((self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode())
+        self.send_response(101)
+        for k, v in (("Upgrade", "websocket"), ("Connection", "Upgrade"),
+                     ("Sec-WebSocket-Accept", base64.b64encode(accept.digest()).decode())):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.flush()
+        self.close_connection = True
+        s = Socket(self.connection, broker)
+        sockets.append(s)
+        try:
+            s.serve(self.rfile)
+        except OSError:
+            pass
+        finally:
+            sockets.remove(s)
+
+
+def control(cmd, a):
+    if cmd == "log":
+        return log
+    if cmd == "price":
+        prices[a["symbol"]] = float(a["price"])
+        pinned.add(a["symbol"])
+        push_quote(a["symbol"])
+    elif cmd == "fault":
+        faults.append({"on": a["on"], "kind": a["kind"], "times": int(a.get("times", 1))})
+    return {"ok": True, "faults": faults, "pinned": sorted(pinned)}
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (ConnectionError, BrokenPipeError)):
+            super().handle_error(request, client_address)
+
+
+if __name__ == "__main__":
+    servers = [Server(("127.0.0.1", p), Handler) for p in (TOSS, KIWOOM)]
+    threading.Thread(target=ticker, daemon=True).start()
+    threading.Thread(target=servers[1].serve_forever, daemon=True).start()
+    print("ready", flush=True)
+    servers[0].serve_forever()

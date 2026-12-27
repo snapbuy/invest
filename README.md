@@ -86,10 +86,10 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | 하고 싶은 일 | 명령 |
 |---|---|
 | [시세·차트·순위, 관심종목](docs/toss-ticker.md#시세와-관심종목) | `tt`, `tt watch`, `tt chart`, `tt rank` |
-| [증권사 추천 종목](docs/toss-ticker.md#증권사-추천-종목-자동-반영) | `tt watch pick` |
+| [증권사 추천 종목](docs/toss-ticker.md#증권사-추천-종목-자동-반영) | `tt watch pick`, `tt map` |
 | [기술 지표](docs/toss-ticker.md#지표와-확률) | `tt rsi`, `ma`, `bol`, `sd` |
 | [수익 확률과 가격 범위](docs/toss-ticker.md#지표와-확률) | `tt prob`, `histo`, `mon` |
-| [시장 지도](docs/toss-ticker.md#map-시장-지도) | `tt map kr`, `tt map us` |
+| [시장 지도와 추천 종목](docs/toss-ticker.md#map-시장-지도) | `tt map kr`, `tt map us` |
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
 | [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal` |
 | [EPS·PER와 변화 그래프](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt per`, `eps`, `per chart`, `eps chart` |
@@ -103,6 +103,8 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [키움 시세와 지표](docs/kiwoom-ticker.md) | `kt`, `kt sml`, `prob`, `sd`, `ma` |
 | [키움 계좌와 주문](docs/kiwoom-order.md) | `ko status`, `balance`, `buy`, `sell`, `cancel`, `log`, `sdma` |
 | [결과를 모르는 주문 풀기](docs/order-recovery.md) | `to resolve`, `ko resolve` |
+
+`tt map kr`과 `tt map us`는 시가총액 상위 30종목을 크기와 색(상승 빨강, 하락 파랑)으로 실시간 표시하고, 그 아래에 증권사 추천 10종목을 등락률·목표가 여력과 함께 보여 줍니다. 지도 안의 추천 종목에는 ★가 붙습니다. 관심종목까지 추천대로 바꾸려면 `tt watch pick`을 쓰세요.
 
 재무 명령(`fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`)은 모두 `tt rev chart 005930`처럼 뒤에 `chart`를 붙이면 변화를 막대그래프와 증감률로 보여 줍니다.
 

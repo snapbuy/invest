@@ -188,9 +188,9 @@ toss-ticker watch pick --on-new /절대경로/scripts/mail-self.sh
 
 | 명령 | 내용 |
 |---|---|
-| `toss-ticker map kr` | 국내 시가총액 상위 50종목 (`kr`은 생략 가능) |
-| `toss-ticker map us` | 미국 시가총액 상위 50종목 |
-| `toss-ticker map us --top 30` | 상위 30종목만 (5~100) |
+| `toss-ticker map kr` | 국내 시가총액 상위 30종목 (`kr`은 생략 가능) |
+| `toss-ticker map us` | 미국 시가총액 상위 30종목 |
+| `toss-ticker map us --top 50` | 상위 50종목 (5~100) |
 | `toss-ticker map kr --once` | 한 번만 그리고 끝냄 |
 
 - **색**은 전일 대비 등락률의 크기에 따라 1%p마다 밝아지고 3%부터는 같은 색입니다. 0.00%는 회색입니다. 맨 아랫줄이 색 기준입니다.

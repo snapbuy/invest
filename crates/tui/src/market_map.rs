@@ -9,7 +9,7 @@ use tossinvest_core::watchlist::{Market, MAX_TOP};
 
 use crate::text::{clip, pad, rpad, short, vis_w};
 
-const DEFAULT_TOP: usize = 50;
+const DEFAULT_TOP: usize = 30;
 const MIN_TOP: usize = 5;
 /// 글자 칸의 세로÷가로 비
 const CELL: f64 = 2.0;
@@ -22,7 +22,7 @@ pub const USAGE: &str = "\
 
   kr         국내 (기본, 코스피·코스닥 합산. 우선주·ETF 제외)
   us         미국 (해외 기업 제외)
-  --top N    시가총액 상위 N종목 (5~100, 기본 50)
+  --top N    시가총액 상위 N종목 (5~100, 기본 30)
   --once     한 번만 그리고 끝냄
 
   현재가는 토스에서 1초마다 다시 받습니다. 웹소켓 구독 한도(100건)는 쓰지 않으므로 watch와 함께 켜 두어도 됩니다.
@@ -32,7 +32,7 @@ pub const USAGE: &str = "\
   NO_COLOR 환경변수나 파이프 출력이면 지도 대신 표를 한 번 출력합니다.
 
   예: toss-ticker map kr
-      toss-ticker map us --top 30";
+      toss-ticker map us --top 50";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {
@@ -304,8 +304,8 @@ mod tests {
     #[test]
     fn parses_market_and_options() {
         let get = |s: &str| parse_args(&a(s)).unwrap().unwrap();
-        assert_eq!(get("map"), Opts { market: Market::Kr, top: 50, once: false });
-        assert_eq!(get("map us --top 30 --once"), Opts { market: Market::Us, top: 30, once: true });
+        assert_eq!(get("map"), Opts { market: Market::Kr, top: 30, once: false });
+        assert_eq!(get("map us --top 50 --once"), Opts { market: Market::Us, top: 50, once: true });
         assert_eq!(get("map --us").market, Market::Us);
         assert_eq!(parse_args(&a("map --help")).unwrap(), None);
         for bad in ["map us kr", "map --top", "map --top 4", "map --top 101", "map 005930"] {

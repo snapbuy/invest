@@ -12,6 +12,7 @@ pub mod covcorl;
 pub mod finance;
 pub mod frontier;
 pub mod histo;
+pub mod keys;
 pub mod lasso;
 pub mod ma;
 pub mod market_map;

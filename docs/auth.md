@@ -59,7 +59,7 @@ rm ~/.config/tossinvest/access_token ~/.config/tossinvest/token_meta.json
 하나만 있으면 오류로 끝납니다.
 
 키움 토큰은 파일에 저장하지 않고 프로그램마다 발급합니다. `kiwoom-ticker`는 종료(Ctrl-C)할 때 토큰을 폐기합니다. `kiwoom-order`도 끝날 때
-폐기하지만, `kiwoom-ticker`나 `sml` 지수가 키움에 붙어 있으면 같은 토큰을 쓰고 있을 수 있어 남겨 둡니다.
+폐기하지만, `kiwoom-ticker`, `sml` 지수, 다른 창의 실시간 `kiwoom-order status`가 키움에 붙어 있으면 같은 토큰을 쓰고 있을 수 있어 남겨 둡니다.
 
 ## 문제 해결
 

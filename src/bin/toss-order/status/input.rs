@@ -2,11 +2,7 @@
 //!
 //! 여기서는 주문을 보내지 않는다. 취소는 확인 화면에서 `y`를 누른 [`Key::Cancel`]만 `status.rs`가 보낸다.
 
-use std::io::{IsTerminal, Read};
-
 use serde_json::Value;
-use tokio::sync::mpsc;
-use tossinvest_tui::tty::RawMode;
 
 use super::board::Board;
 
@@ -54,38 +50,6 @@ pub fn press(b: &mut Board, k: u8) -> Key {
         _ => {}
     }
     Key::Redraw
-}
-
-/// 키를 한 글자씩 받는 채널. 돌려준 [`RawMode`]를 버리면 터미널 설정이 돌아온다
-pub fn read_keys() -> Option<(RawMode, mpsc::UnboundedReceiver<u8>)> {
-    if !std::io::stdin().is_terminal() {
-        return None;
-    }
-    let raw = RawMode::enable()?;
-    let (tx, rx) = mpsc::unbounded_channel();
-    // 표준입력 읽기는 막히므로 별도 스레드 (프로그램이 끝나면 같이 끝남)
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 64];
-        let mut stdin = std::io::stdin();
-        while let Ok(n) = stdin.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            for &c in &buf[..n] {
-                if tx.send(c).is_err() {
-                    return;
-                }
-            }
-        }
-    });
-    Some((raw, rx))
-}
-
-pub async fn recv_key(rx: &mut Option<mpsc::UnboundedReceiver<u8>>) -> Option<u8> {
-    match rx {
-        Some(r) => r.recv().await,
-        None => std::future::pending().await,
-    }
 }
 
 #[cfg(test)]

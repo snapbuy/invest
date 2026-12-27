@@ -161,6 +161,8 @@ impl Config {
 // 그래서 kiwoom-ticker가 실행 중이면 다른 프로그램(toss-ticker sml kr의 지수 상자)은 접속하지 않는다:
 //   - `ws.lock`: kiwoom-ticker가 실행 내내 잡는다 ([`hold_ticker_lock`]).
 //     다른 프로그램은 [`ticker_running`]으로 잠깐 확인만 하고 잡지 않는다.
+//   - `status.lock`: 실시간 `kiwoom-order status` 창 하나만 잡는다. 앱키가 kiwoom-ticker와 같으면 `ws.lock`도 잡아
+//     kiwoom-ticker와 같은 우선순위를 갖는다 ([`take_status_seat`]).
 //   - `index.lock`: 지수 상자를 키움으로 받는 프로그램 하나만 잡는다 (sml kr 창 두 개가 서로 밀어내지 않게).
 // 위치: `$KIWOOM_LOCK_DIR`, 없으면 `~/.config/kiwoom`.
 
@@ -207,6 +209,33 @@ pub fn try_index_lock() -> Option<std::fs::File> {
     let f = open_lock("index.lock")?;
     f.try_lock().ok()?;
     Some(f)
+}
+
+/// `kiwoom-order status` 실시간 연결 자리. 버리면 놓는다
+pub struct StatusSeat {
+    _locks: Vec<std::fs::File>,
+}
+
+/// 실시간 계좌 창의 자리를 얻는다. 누가 이미 연결을 쓰고 있으면 그 이름을 돌려준다.
+/// `shares_ticker_key`: kiwoom-ticker와 같은 앱키를 쓰는지 (다른 키면 서로 끊지 않으므로 따지지 않는다).
+/// 잠금 파일을 만들 수 없는 곳에서는 잠금 없이 자리를 준다
+pub fn take_status_seat(shares_ticker_key: bool) -> std::result::Result<StatusSeat, &'static str> {
+    let mut locks = Vec::new();
+    let wanted =
+        [("status.lock", "다른 kiwoom-order status 창", true), ("ws.lock", "kiwoom-ticker", shares_ticker_key)];
+    for (name, who, needed) in wanted {
+        let Some(f) = needed.then(|| open_lock(name)).flatten() else { continue };
+        if f.try_lock().is_err() {
+            return Err(who);
+        }
+        locks.push(f);
+    }
+    Ok(StatusSeat { _locks: locks })
+}
+
+/// 실시간 `kiwoom-order status` 창이 떠 있는지. 같은 키의 토큰을 쓰고 있을 수 있어 폐기 전에 확인한다
+pub fn status_running() -> bool {
+    open_lock("status.lock").is_some_and(|f| f.try_lock().is_err())
 }
 
 // ───────────────────────── 종목·값 ─────────────────────────
@@ -701,6 +730,11 @@ impl Realtime {
         let _ = self.cmd.send(Cmd::Register { grp: grp.to_string(), items: owned(items), types: owned(types) });
     }
 
+    /// 이 계좌의 주문·잔고 알림 등록 (국내 `00`·`04`, 미국 `F4`·`F5`). 종목과 관계없어 빈 문자열 하나로 등록한다
+    pub fn register_account(&self, grp: &str, types: &[&str]) {
+        let _ = self.cmd.send(Cmd::Register { grp: grp.to_string(), items: vec![String::new()], types: owned(types) });
+    }
+
     pub fn remove<S: AsRef<str>, T: AsRef<str>>(&self, grp: &str, items: &[S], types: &[T]) {
         let _ = self.cmd.send(Cmd::Remove { grp: grp.to_string(), items: owned(items), types: owned(types) });
     }
@@ -987,6 +1021,18 @@ mod tests {
         assert_eq!(kind(8005, "Token이 유효하지 않습니다"), ErrorKind::Unauthorized);
         assert_eq!(kind(3, "주문번호 1700"), ErrorKind::Other);
         assert_eq!(kind(3, "주문가능금액을 초과"), ErrorKind::Other);
+    }
+
+    #[test]
+    fn account_events_register_one_empty_item_and_survive_reconnect() {
+        let (cmd, mut rx) = mpsc::unbounded_channel();
+        Realtime { cmd }.register_account("1", &["00", "04"]);
+        let Some(Cmd::Register { grp, items, types }) = rx.try_recv().ok() else { panic!("등록 명령이 없음") };
+        let sent: Value = serde_json::from_str(&requests("REG", &grp, &items, &types)[0]).unwrap();
+        assert_eq!(sent["data"], json!([{"item": [""], "type": ["00", "04"]}]));
+        let mut subs = Subs::new();
+        subs_add(&mut subs, &grp, &items, &types);
+        assert_eq!(reregister_requests(&subs).len(), 2, "재접속 때도 항목마다 다시 등록");
     }
 
     #[test]

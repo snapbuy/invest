@@ -1,4 +1,5 @@
-//! `kiwoom-order status`: 예수금·보유종목·평가손익·당일 실현손익·미체결 (국내 + 미국)
+//! `kiwoom-order status`: 터미널이면 실시간 화면([`live`]), `--once`거나 터미널이 아니면 한 번 출력.
+//! 예수금·보유종목·평가손익·당일 실현손익·미체결 (국내 + 미국)
 //! `kiwoom-order balance`: 그중 예수금·보유종목·평가손익만
 //!
 //! 쓰는 TR:
@@ -8,14 +9,19 @@
 //!
 //! 한 조회가 실패해도 나머지는 보여 준다. 실패한 칸은 0이나 '없음'이 아니라 실패 이유를 적는다.
 //!
-//! 나눈 방식: status/realized.rs 실현손익 합치기, status/screen.rs 화면 문자열. 여기에는 조회와 실행 흐름만 둔다.
+//! 나눈 방식: status/live.rs 실시간 화면의 흐름(live/: input 키, view 화면 문자열), order_event.rs 실시간 주문 알림 해석,
+//! revalue.rs 새 현재가로 평가금액·손익 다시 계산, realized.rs 실현손익 합치기, screen.rs 계좌 화면 문자열.
+//! 여기에는 조회와 한 번 출력하는 흐름만 둔다.
 
+mod live;
+mod order_event;
 mod realized;
+mod revalue;
 mod screen;
 
 use std::io::IsTerminal;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use tossinvest_brokers::kiwoom::TokenManager;
 use tossinvest_tui::book_box::now_hms;
@@ -67,17 +73,46 @@ async fn fetch_today(t: &TokenManager) -> Today {
     }
 }
 
-pub async fn status(tokens: &TokenManager) -> Result<()> {
-    show(fetch(tokens, true).await)
+#[derive(Debug, PartialEq)]
+pub struct Opts {
+    pub once: bool,
+    /// 실시간 화면에서 REST로 전체를 다시 맞추는 간격(초)
+    pub interval: u64,
+}
+
+pub fn parse(args: &[String]) -> Result<Opts> {
+    let mut o = Opts { once: false, interval: 30 };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--once" => o.once = true,
+            "--interval" => {
+                let v = it.next().context("--interval 뒤에 초를 적으세요 (예: --interval 60)")?;
+                o.interval = v.parse().ok().filter(|n| (10..=3600).contains(n)).context("--interval은 10~3600초")?;
+            }
+            _ => bail!("status가 모르는 인자: {a} (쓸 수 있는 것: --once, --interval 초)"),
+        }
+    }
+    Ok(o)
+}
+
+pub async fn status(tokens: &TokenManager, o: &Opts) -> Result<()> {
+    if o.once || !std::io::stdout().is_terminal() {
+        return show(fetch(tokens, true).await);
+    }
+    live::run(tokens, std::time::Duration::from_secs(o.interval)).await
 }
 
 pub async fn balance(tokens: &TokenManager) -> Result<()> {
     show(fetch(tokens, false).await)
 }
 
+fn use_color() -> bool {
+    std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none()
+}
+
 fn show(a: Account) -> Result<()> {
-    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-    print!("{}", render(&a, &now_hms(), color));
+    print!("{}", render(&a, &now_hms(), use_color()));
     let today_failed =
         a.today.as_ref().is_some_and(|d| [&d.kr_open, &d.kr_realized, &d.kr_realized_rows].iter().any(|r| r.is_err()));
     if a.kr_cash.is_err() || a.kr_holdings.is_err() || today_failed {

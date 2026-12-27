@@ -26,7 +26,7 @@ d up           # 가짜 증권사 시작 (계좌: 005930 10주, AAPL 5주, 500�
 ```bash
 d run toss-ticker rsi 14 005930 NVDA
 d run toss-order status --once
-d run kiwoom-order status
+d run kiwoom-order status                   # 터미널이 아니라 한 번만 출력. 실시간 화면은 d open kiwoom-order status
 ```
 
 실시간 화면과 `y/N`을 묻는 명령은 `open` → `wait` → `keys` (160×50 tmux 터미널 하나. 새로 `open`하면 앞의 것은 닫힌다):

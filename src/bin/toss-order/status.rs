@@ -27,11 +27,14 @@ use serde_json::{json, Value};
 use tokio::time::{interval, sleep_until, Instant};
 use tossinvest_brokers::live::{Event, Live};
 use tossinvest_core::symbol::normalize_code;
-use tossinvest_tui::book_box::{draw, now_hms, term_size};
+use tossinvest_tui::{
+    book_box::{draw, now_hms, term_size},
+    keys::{read_keys, recv_key},
+};
 
 use self::{
     board::{Applied, Board},
-    input::{press, read_keys, recv_key, Key},
+    input::{press, Key},
     render::render,
     sync::{sync_all, sync_balance, sync_orders},
 };

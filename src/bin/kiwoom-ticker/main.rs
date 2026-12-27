@@ -47,7 +47,7 @@ use tossinvest_brokers::kiwoom::{
 use tossinvest_brokers::kiwoom_rest::{completed_daily, daily, daily_named, quote, read, short_err};
 use tossinvest_tui::book_box::{self, draw, now_hms, term_size, BoxView, BOLD, DIM, RST};
 use tossinvest_tui::cli::until_ctrl_c;
-use tossinvest_tui::keys::{read_keys, recv_key};
+use tossinvest_tui::keys::{read_keys, recv_key, Shortcuts};
 use tossinvest_tui::{ma, prob, sd};
 
 /// 실시간이 아닌 쪽 종목을 REST로 다시 받는 간격
@@ -555,6 +555,7 @@ async fn run(opts: Opts) -> Result<()> {
     let mut dirty = true;
     // 같은 키로 다른 프로그램이 접속해 멈춘 연결 (Enter로 다시 접속)
     let (mut kr_paused, mut us_paused) = (false, false);
+    let mut shortcuts = Shortcuts::default();
     let (_raw, mut key_rx) = match read_keys() {
         Some((g, rx)) => (Some(g), Some(rx)),
         None => (None, None),
@@ -629,7 +630,7 @@ async fn run(opts: Opts) -> Result<()> {
             k = recv_key(&mut key_rx) => {
                 match k {
                     None => key_rx = None,
-                    Some(b'm' | b'M') if both => { picked = true; switch = true; }
+                    Some(b) if both && shortcuts.push(b).iter().any(|k| matches!(k, b'm' | b'M')) => { picked = true; switch = true; }
                     _ => {}
                 }
                 if matches!(k, Some(b'\r' | b'\n')) {

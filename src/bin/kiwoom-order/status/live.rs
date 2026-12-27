@@ -33,7 +33,7 @@ use tossinvest_brokers::{
 };
 use tossinvest_tui::{
     book_box::{draw, now_hms, term_size},
-    keys::{read_keys, recv_key},
+    keys::{read_keys, recv_key, Shortcuts},
 };
 
 use self::{
@@ -224,6 +224,8 @@ struct Live {
     /// 다음 REST 조회 시각
     due: Option<Instant>,
     updated: String,
+    /// REST 조회 중
+    loading: bool,
 }
 
 impl Live {
@@ -347,7 +349,9 @@ impl Live {
                 format!("{} {}{hint} · {} {secs}초마다 조회", on.name, on.conn, off.name)
             }
         };
-        if !self.updated.is_empty() {
+        if self.loading {
+            s += " (조회 중…)";
+        } else if !self.updated.is_empty() {
             s += &format!(" (마지막 {})", self.updated);
         }
         s
@@ -421,6 +425,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
         notice: String::new(),
         due: Some(Instant::now()),
         updated: String::new(),
+        loading: false,
     };
     l.try_seat(tokens, shares_key);
 
@@ -431,6 +436,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
     print!("\x1b[?1049h\x1b[?25l\x1b[2J");
     let _screen = ScreenGuard;
 
+    let mut shortcuts = Shortcuts::default();
     let mut decoder = Decoder::default();
     let mut syncing: Option<JoinHandle<(Account, Instant)>> = None;
     let mut finding: Option<JoinHandle<Vec<(String, String)>>> = None;
@@ -469,6 +475,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
             _ = seat_tick.tick() => l.try_seat(tokens, shares_key),
             _ = sleep_until(l.due.unwrap_or_else(Instant::now)), if l.due.is_some() && syncing.is_none() => {
                 l.due = None;
+                (l.loading, dirty) = (true, true);
                 let t = tokens.clone();
                 syncing = Some(tokio::spawn(async move {
                     let started = Instant::now();
@@ -476,6 +483,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
                 }));
             }
             r = finished(&mut syncing) => {
+                l.loading = false;
                 if let Some((a, started)) = r {
                     l.on_account(a, started);
                     let unknown: Vec<String> =
@@ -501,23 +509,28 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
             }
             k = recv_key(&mut key_rx) => {
                 let Some(b) = k else { key_rx = None; continue };
-                let Some(key) = decoder.push(b) else { continue };
                 dirty = true;
-                match key {
-                    Key::Scroll(n) => scroll = scroll.saturating_add_signed(n),
-                    Key::Page(n) => scroll = scroll.saturating_add_signed(n * page as isize),
-                    Key::Refresh => l.sync_within(Duration::ZERO),
-                    Key::Reconnect => {
-                        if l.seat.is_none() {
-                            l.seat = take_status_seat(shares_key).ok();
+                let mut quit = false;
+                for key in shortcuts.push(b).into_iter().filter_map(|b| decoder.push(b)) {
+                    match key {
+                        Key::Scroll(n) => scroll = scroll.saturating_add_signed(n),
+                        Key::Page(n) => scroll = scroll.saturating_add_signed(n * page as isize),
+                        Key::Refresh => l.sync_within(Duration::ZERO),
+                        Key::Reconnect => {
+                            if l.seat.is_none() {
+                                l.seat = take_status_seat(shares_key).ok();
+                            }
+                            l.connect(tokens);
                         }
-                        l.connect(tokens);
+                        Key::Market => {
+                            l.picked = true;
+                            l.switch(!l.use_us, tokens);
+                        }
+                        Key::Quit => quit = true,
                     }
-                    Key::Market => {
-                        l.picked = true;
-                        l.switch(!l.use_us, tokens);
-                    }
-                    Key::Quit => break,
+                }
+                if quit {
+                    break;
                 }
             }
             _ = tokio::signal::ctrl_c() => break,
@@ -556,6 +569,7 @@ mod tests {
             notice: String::new(),
             due: None,
             updated: String::new(),
+            loading: false,
         }
     }
 

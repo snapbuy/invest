@@ -13,8 +13,8 @@ use tokio::sync::mpsc;
 use tokio::time::interval;
 use tossinvest_brokers::candles::Candle;
 use tossinvest_brokers::kiwoom::{
-    hold_ticker_lock, is_kr_code, split_us, ticker_running, try_index_lock, us_item, Config, Event, RealData, Realtime,
-    TokenManager,
+    hold_ticker_lock, is_kr_code, split_us, ticker_running, try_index_lock, us_first, us_item, Config, Event, RealData,
+    Realtime, TokenManager,
 };
 use tossinvest_brokers::kiwoom_rest::{daily, quote, short_err, Quote};
 use tossinvest_brokers::public::quotes;
@@ -271,8 +271,16 @@ async fn show(o: &Opts, symbols: &[String], tokens: &TokenManager, tty: bool, co
         .collect();
     let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<(usize, Event)>();
     let mut conns: Vec<Conn> = Vec::new();
+    // 키움은 앱키당 웹소켓이 하나라 국내·미국 연결이 서로 끊는다. 둘 다 있으면 시각에 맞는 쪽(`active`)만 접속하고
+    // 다른 쪽은 일봉 재동기화 때 갱신한다. 둘 다 있을 때 번호는 0 국내, 1 미국
+    let both = !kr.is_empty() && !us.is_empty();
+    let clock_side = || us_first(unix_now() as u64) as usize;
+    let mut active = if both { clock_side() } else { 0 };
+    const RESTING: &str = "일봉 재동기화 때 갱신";
     let mut connect = |label: &'static str, url: &str| -> Realtime {
-        let (rt, mut rx) = Realtime::spawn(tokens.clone(), url);
+        let on = conns.len() == active;
+        let start = if on { Realtime::spawn } else { Realtime::spawn_paused };
+        let (rt, mut rx) = start(tokens.clone(), url);
         let (i, tx) = (conns.len(), ev_tx.clone());
         tokio::spawn(async move {
             while let Some(e) = rx.recv().await {
@@ -281,7 +289,9 @@ async fn show(o: &Opts, symbols: &[String], tokens: &TokenManager, tty: bool, co
                 }
             }
         });
-        conns.push(Conn { label, rt: rt.clone(), status: "접속 중".into(), paused: false });
+        conns.push(Conn {
+            label, rt: rt.clone(), status: if on { "접속 중" } else { RESTING }.into(), paused: false
+        });
         rt
     };
     if !kr.is_empty() {
@@ -329,6 +339,18 @@ async fn show(o: &Opts, symbols: &[String], tokens: &TokenManager, tty: bool, co
                         dirty = true;
                     }
                     size_checked = Instant::now();
+                    // 밀려나 멈춘 동안에는 상대를 끊지 않도록 바꾸지 않는다
+                    if both && !conns[active].paused && clock_side() != active {
+                        conns[active].rt.pause();
+                        conns[active].status = RESTING.into();
+                        active = clock_side();
+                        conns[active].rt.reconnect();
+                        conns[active].status = "접속 중".into();
+                        if let Some((_, b)) = board.as_mut().filter(|_| active == 1) {
+                            b.kiwoom_off();
+                        }
+                        dirty = true;
+                    }
                 }
                 if !dirty {
                     continue;
@@ -366,6 +388,9 @@ async fn show(o: &Opts, symbols: &[String], tokens: &TokenManager, tty: bool, co
                 dirty = true;
             }
             Some((i, ev)) = ev_rx.recv() => {
+                if both && i != active {
+                    continue; // 쉬는 쪽에서 늦게 온 이벤트
+                }
                 let mut index_off = false;
                 match ev {
                     Event::Connected => conns[i].status = "실시간".into(),

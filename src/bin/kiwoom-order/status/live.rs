@@ -26,12 +26,14 @@ use tokio::{
     time::{interval, sleep_until, Instant},
 };
 use tossinvest_brokers::{
-    kiwoom::{num, take_status_seat, us_item, Config, Event, RealData, Realtime, StatusSeat, TokenManager},
+    kiwoom::{
+        num, take_status_seat, unix_now, us_first, us_item, Config, Event, RealData, Realtime, StatusSeat, TokenManager,
+    },
     kiwoom_rest::quote,
 };
 use tossinvest_tui::{
     book_box::{draw, now_hms, term_size},
-    keys::{read_keys, recv_key},
+    keys::{read_keys, recv_key, Shortcuts},
 };
 
 use self::{
@@ -202,13 +204,6 @@ async fn find_exchanges(t: TokenManager, symbols: Vec<String>) -> Vec<(String, S
     out
 }
 
-/// 실시간을 미국에 쓸 시각인지. 평일 08:00~20:00(한국 시간, 넥스트레이드 포함 거래 시간)은 국내, 나머지는 미국
-fn us_first(now: i64) -> bool {
-    let kst = now + 9 * 3600;
-    let weekday = (kst.div_euclid(86_400) + 4).rem_euclid(7); // 0 = 일요일
-    !((1..=5).contains(&weekday) && (8 * 3600..20 * 3600).contains(&kst.rem_euclid(86_400)))
-}
-
 struct Live {
     kr: Feed,
     us: Feed,
@@ -229,6 +224,8 @@ struct Live {
     /// 다음 REST 조회 시각
     due: Option<Instant>,
     updated: String,
+    /// REST 조회 중
+    loading: bool,
 }
 
 impl Live {
@@ -273,7 +270,7 @@ impl Live {
             return;
         }
         let old = if self.use_us { &mut self.us } else { &mut self.kr };
-        let was_on = old.rt.take().inspect(|(rt, _)| rt.shutdown()).is_some();
+        let was_on = old.rt.take().inspect(|(rt, _)| rt.pause()).is_some();
         old.paused = false;
         self.use_us = us;
         if was_on {
@@ -282,7 +279,7 @@ impl Live {
     }
 
     /// 직접 고르지 않았으면 시각에 맞춘다. 밀려나 멈춘 동안에는 상대를 끊지 않도록 그대로 둔다
-    fn follow_clock(&mut self, now: i64, tokens: &TokenManager) {
+    fn follow_clock(&mut self, now: u64, tokens: &TokenManager) {
         if !self.picked && !self.active().paused {
             self.switch(us_first(now), tokens);
         }
@@ -352,7 +349,9 @@ impl Live {
                 format!("{} {}{hint} · {} {secs}초마다 조회", on.name, on.conn, off.name)
             }
         };
-        if !self.updated.is_empty() {
+        if self.loading {
+            s += " (조회 중…)";
+        } else if !self.updated.is_empty() {
             s += &format!(" (마지막 {})", self.updated);
         }
         s
@@ -384,10 +383,6 @@ impl Live {
             }
         }
     }
-}
-
-fn unix_now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// 돌고 있는 작업의 결과. 작업이 없으면 끝나지 않는다
@@ -430,6 +425,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
         notice: String::new(),
         due: Some(Instant::now()),
         updated: String::new(),
+        loading: false,
     };
     l.try_seat(tokens, shares_key);
 
@@ -440,6 +436,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
     print!("\x1b[?1049h\x1b[?25l\x1b[2J");
     let _screen = ScreenGuard;
 
+    let mut shortcuts = Shortcuts::default();
     let mut decoder = Decoder::default();
     let mut syncing: Option<JoinHandle<(Account, Instant)>> = None;
     let mut finding: Option<JoinHandle<Vec<(String, String)>>> = None;
@@ -478,6 +475,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
             _ = seat_tick.tick() => l.try_seat(tokens, shares_key),
             _ = sleep_until(l.due.unwrap_or_else(Instant::now)), if l.due.is_some() && syncing.is_none() => {
                 l.due = None;
+                (l.loading, dirty) = (true, true);
                 let t = tokens.clone();
                 syncing = Some(tokio::spawn(async move {
                     let started = Instant::now();
@@ -485,6 +483,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
                 }));
             }
             r = finished(&mut syncing) => {
+                l.loading = false;
                 if let Some((a, started)) = r {
                     l.on_account(a, started);
                     let unknown: Vec<String> =
@@ -510,23 +509,28 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
             }
             k = recv_key(&mut key_rx) => {
                 let Some(b) = k else { key_rx = None; continue };
-                let Some(key) = decoder.push(b) else { continue };
                 dirty = true;
-                match key {
-                    Key::Scroll(n) => scroll = scroll.saturating_add_signed(n),
-                    Key::Page(n) => scroll = scroll.saturating_add_signed(n * page as isize),
-                    Key::Refresh => l.sync_within(Duration::ZERO),
-                    Key::Reconnect => {
-                        if l.seat.is_none() {
-                            l.seat = take_status_seat(shares_key).ok();
+                let mut quit = false;
+                for key in shortcuts.push(b).into_iter().filter_map(|b| decoder.push(b)) {
+                    match key {
+                        Key::Scroll(n) => scroll = scroll.saturating_add_signed(n),
+                        Key::Page(n) => scroll = scroll.saturating_add_signed(n * page as isize),
+                        Key::Refresh => l.sync_within(Duration::ZERO),
+                        Key::Reconnect => {
+                            if l.seat.is_none() {
+                                l.seat = take_status_seat(shares_key).ok();
+                            }
+                            l.connect(tokens);
                         }
-                        l.connect(tokens);
+                        Key::Market => {
+                            l.picked = true;
+                            l.switch(!l.use_us, tokens);
+                        }
+                        Key::Quit => quit = true,
                     }
-                    Key::Market => {
-                        l.picked = true;
-                        l.switch(!l.use_us, tokens);
-                    }
-                    Key::Quit => break,
+                }
+                if quit {
+                    break;
                 }
             }
             _ = tokio::signal::ctrl_c() => break,
@@ -565,6 +569,7 @@ mod tests {
             notice: String::new(),
             due: None,
             updated: String::new(),
+            loading: false,
         }
     }
 
@@ -631,15 +636,6 @@ mod tests {
         assert!(l.conn_line(Duration::from_secs(30)).contains("kiwoom-ticker 사용 중"));
     }
 
-    #[test]
-    fn domestic_hours_use_the_domestic_feed() {
-        let at = |s: &str| us_first(tossinvest_core::date::unix(s).unwrap());
-        // 2026-12-28은 월요일
-        assert!(at("2026-12-28T07:59:59+09:00") && !at("2026-12-28T08:00:00+09:00"));
-        assert!(!at("2026-12-28T19:59:59+09:00") && at("2026-12-28T20:00:00+09:00"));
-        assert!(at("2026-12-27T10:00:00+09:00"), "일요일");
-    }
-
     #[tokio::test]
     async fn only_one_market_is_connected_at_a_time() {
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -655,7 +651,7 @@ mod tests {
         l.switch(false, &t);
         assert_eq!(open(&l), (true, false));
         // 밀려나 멈춘 동안에는 시각이 바뀌어도 다시 접속하지 않는다
-        let sunday = tossinvest_core::date::unix("2026-12-27T10:00:00+09:00").unwrap();
+        let sunday = tossinvest_core::date::unix("2026-12-27T10:00:00+09:00").unwrap() as u64;
         l.on_event(false, Event::Replaced("R10001".into()));
         l.follow_clock(sunday, &t);
         assert_eq!(open(&l), (true, false));

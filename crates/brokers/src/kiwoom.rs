@@ -35,11 +35,11 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tokio::sync::{mpsc, Mutex};
+use tokio::sync::{mpsc, watch, Mutex};
 use tokio::time::{timeout, Instant};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
-use crate::auth::unix_now;
+pub use crate::auth::unix_now;
 use tossinvest_core::date::days_from_civil;
 use tossinvest_core::http::{read_body, redact, ApiError, ErrorKind, Pacer, Provider};
 
@@ -158,6 +158,7 @@ impl Config {
 // ───────────────────────── 웹소켓 자리 ─────────────────────────
 //
 // 키움은 앱키당 웹소켓을 하나만 둔다. 같은 키로 두 번째 접속이 오면 서버가 먼저 붙은 쪽을 닫는다.
+// 주소가 다른 국내와 미국도 서로 끊으므로, 둘 다 볼 때는 한쪽만 접속한다 ([`us_first`], [`Realtime::pause`]).
 // 그래서 kiwoom-ticker가 실행 중이면 다른 프로그램(toss-ticker sml kr의 지수 상자)은 접속하지 않는다:
 //   - `ws.lock`: kiwoom-ticker가 실행 내내 잡는다 ([`hold_ticker_lock`]).
 //     다른 프로그램은 [`ticker_running`]으로 잠깐 확인만 하고 잡지 않는다.
@@ -165,6 +166,14 @@ impl Config {
 //     kiwoom-ticker와 같은 우선순위를 갖는다 ([`take_status_seat`]).
 //   - `index.lock`: 지수 상자를 키움으로 받는 프로그램 하나만 잡는다 (sml kr 창 두 개가 서로 밀어내지 않게).
 // 위치: `$KIWOOM_LOCK_DIR`, 없으면 `~/.config/kiwoom`.
+
+/// 국내·미국을 함께 볼 때 실시간을 미국에 쓸 시각인지. 평일 08:00~20:00(한국 시간, 넥스트레이드 포함 거래 시간)은
+/// 국내, 나머지는 미국. `now`는 유닉스 초
+pub fn us_first(now: u64) -> bool {
+    let kst = now as i64 + 9 * 3600;
+    let weekday = (kst.div_euclid(86_400) + 4).rem_euclid(7); // 0 = 일요일
+    !((1..=5).contains(&weekday) && (8 * 3600..20 * 3600).contains(&kst.rem_euclid(86_400)))
+}
 
 fn lock_path(name: &str) -> Option<std::path::PathBuf> {
     let dir = match std::env::var_os("KIWOOM_LOCK_DIR") {
@@ -709,23 +718,42 @@ fn parse_real(v: &Value) -> Vec<RealData> {
 #[derive(Clone)]
 pub struct Realtime {
     cmd: mpsc::UnboundedSender<Cmd>,
+    /// true면 접속하지 않고 쉰다
+    halt: watch::Sender<bool>,
 }
 
 impl Realtime {
     /// 백그라운드 작업을 띄우고 이벤트 수신기를 돌려준다
     pub fn spawn(tokens: TokenManager, url: &str) -> (Self, mpsc::UnboundedReceiver<Event>) {
-        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-        let (ev_tx, ev_rx) = mpsc::unbounded_channel();
-        tokio::spawn(run(tokens, url.to_string(), cmd_rx, ev_tx));
-        (Self { cmd: cmd_tx }, ev_rx)
+        Self::start(tokens, url, false)
     }
 
-    /// 실시간 등록. `grp`는 그룹 번호(4자 이내), `types`는 `0J`·`0B` 같은 실시간 항목
-    /// [`Event::Replaced`]로 멈춘 뒤 다시 접속 (연결 중이면 끊고 다시)
+    /// 접속하지 않고 쉬는 상태로 시작한다. [`reconnect`](Self::reconnect)하면 접속한다
+    pub fn spawn_paused(tokens: TokenManager, url: &str) -> (Self, mpsc::UnboundedReceiver<Event>) {
+        Self::start(tokens, url, true)
+    }
+
+    fn start(tokens: TokenManager, url: &str, halted: bool) -> (Self, mpsc::UnboundedReceiver<Event>) {
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (ev_tx, ev_rx) = mpsc::unbounded_channel();
+        let (halt, halt_rx) = watch::channel(halted);
+        tokio::spawn(run(tokens, url.to_string(), cmd_rx, halt_rx, ev_tx));
+        (Self { cmd: cmd_tx, halt }, ev_rx)
+    }
+
+    /// 연결을 닫고 [`reconnect`](Self::reconnect)할 때까지 쉰다 (이벤트는 보내지 않음). 등록은 그대로 기억한다.
+    /// 접속하던 중이어도 바로 멈춰, 이 뒤에 여는 다른 연결을 늦은 로그인이 끊지 않는다
+    pub fn pause(&self) {
+        self.halt.send_replace(true);
+    }
+
+    /// [`Event::Replaced`]나 [`pause`](Self::pause)로 멈춘 뒤 다시 접속 (연결 중이면 끊고 다시)
     pub fn reconnect(&self) {
+        self.halt.send_replace(false);
         let _ = self.cmd.send(Cmd::Reconnect);
     }
 
+    /// 실시간 등록. `grp`는 그룹 번호(4자 이내), `types`는 `0J`·`0B` 같은 실시간 항목
     pub fn register<S: AsRef<str>, T: AsRef<str>>(&self, grp: &str, items: &[S], types: &[T]) {
         let _ = self.cmd.send(Cmd::Register { grp: grp.to_string(), items: owned(items), types: owned(types) });
     }
@@ -771,13 +799,25 @@ async fn run(
     tokens: TokenManager,
     url: String,
     mut cmd_rx: mpsc::UnboundedReceiver<Cmd>,
+    mut halt: watch::Receiver<bool>,
     ev: mpsc::UnboundedSender<Event>,
 ) {
     let mut subs = Subs::new();
     let mut backoff = BACKOFF_MIN;
     loop {
+        if *halt.borrow_and_update() {
+            if !wait_reconnect(&mut subs, &mut cmd_rx).await {
+                return;
+            }
+            backoff = BACKOFF_MIN;
+            continue;
+        }
         let started = Instant::now();
-        let reason = match session(&tokens, &url, &mut subs, &mut cmd_rx, &ev).await {
+        let end = tokio::select! {
+            r = session(&tokens, &url, &mut subs, &mut cmd_rx, &ev) => r,
+            _ = halted(&mut halt) => continue, // 연결을 버린다
+        };
+        let reason = match end {
             Ok(End::Shutdown) => return,
             Ok(End::Dropped(r)) => r,
             Ok(End::Replaced(r)) => {
@@ -785,13 +825,8 @@ async fn run(
                 if ev.send(Event::Replaced(r)).is_err() {
                     return;
                 }
-                loop {
-                    match cmd_rx.recv().await {
-                        None | Some(Cmd::Shutdown) => return,
-                        Some(Cmd::Reconnect) => break,
-                        Some(Cmd::Register { grp, items, types }) => subs_add(&mut subs, &grp, &items, &types),
-                        Some(Cmd::Remove { grp, items, types }) => subs_remove(&mut subs, &grp, &items, &types),
-                    }
+                if !wait_reconnect(&mut subs, &mut cmd_rx).await {
+                    return;
                 }
                 backoff = BACKOFF_MIN;
                 continue;
@@ -809,6 +844,7 @@ async fn run(
         loop {
             tokio::select! {
                 _ = tokio::time::sleep_until(wake) => break,
+                _ = halted(&mut halt) => break,
                 c = cmd_rx.recv() => match c {
                     None | Some(Cmd::Shutdown) => return,
                     Some(Cmd::Reconnect) => break,
@@ -818,6 +854,25 @@ async fn run(
             }
         }
         backoff = (backoff * 2).min(BACKOFF_MAX);
+    }
+}
+
+/// 쉬라는 요청을 기다린다. 핸들이 모두 버려졌으면 끝나지 않는다 (종료는 `cmd` 채널이 알린다)
+async fn halted(halt: &mut watch::Receiver<bool>) {
+    if halt.wait_for(|h| *h).await.is_err() {
+        std::future::pending().await
+    }
+}
+
+/// 다시 접속하라는 요청까지 쉰다. 그동안 등록·해제는 상태에만 반영한다. 끝내야 하면 false
+async fn wait_reconnect(subs: &mut Subs, cmd_rx: &mut mpsc::UnboundedReceiver<Cmd>) -> bool {
+    loop {
+        match cmd_rx.recv().await {
+            None | Some(Cmd::Shutdown) => return false,
+            Some(Cmd::Reconnect) => return true,
+            Some(Cmd::Register { grp, items, types }) => subs_add(subs, &grp, &items, &types),
+            Some(Cmd::Remove { grp, items, types }) => subs_remove(subs, &grp, &items, &types),
+        }
     }
 }
 
@@ -1026,13 +1081,53 @@ mod tests {
     #[test]
     fn account_events_register_one_empty_item_and_survive_reconnect() {
         let (cmd, mut rx) = mpsc::unbounded_channel();
-        Realtime { cmd }.register_account("1", &["00", "04"]);
+        Realtime { cmd, halt: watch::channel(false).0 }.register_account("1", &["00", "04"]);
         let Some(Cmd::Register { grp, items, types }) = rx.try_recv().ok() else { panic!("등록 명령이 없음") };
         let sent: Value = serde_json::from_str(&requests("REG", &grp, &items, &types)[0]).unwrap();
         assert_eq!(sent["data"], json!([{"item": [""], "type": ["00", "04"]}]));
         let mut subs = Subs::new();
         subs_add(&mut subs, &grp, &items, &types);
         assert_eq!(reregister_requests(&subs).len(), 2, "재접속 때도 항목마다 다시 등록");
+    }
+
+    #[test]
+    fn domestic_hours_use_the_domestic_feed() {
+        let at = |s: &str| us_first(tossinvest_core::date::unix(s).unwrap() as u64);
+        // 2026-12-28은 월요일
+        assert!(at("2026-12-28T07:59:59+09:00") && !at("2026-12-28T08:00:00+09:00"));
+        assert!(!at("2026-12-28T19:59:59+09:00") && at("2026-12-28T20:00:00+09:00"));
+        assert!(at("2026-12-27T10:00:00+09:00"), "일요일");
+    }
+
+    /// 로그인 응답을 주지 않는 서버: 접속하던 중에 쉬어도 연결이 바로 닫히고, 다시 접속하면 등록을 복구한다
+    #[tokio::test]
+    async fn paused_client_stays_off_until_reconnect() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let server = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let url = format!("ws://{}/", server.local_addr().unwrap());
+        let cfg = Config { app_key: "k".into(), secret_key: "s".into(), mock: false, detect_server: false };
+        let tokens = TokenManager::new(cfg);
+        *tokens.cur.lock().await = Some(Token { token: "t".into(), expires_at: u64::MAX / 2 });
+        let (rt, mut ev) = Realtime::spawn_paused(tokens, &url);
+        rt.register("1", &["005930"], &["0B"]);
+        let quiet = Duration::from_millis(200);
+        assert!(timeout(quiet, server.accept()).await.is_err(), "쉬는 동안에는 접속하지 않음");
+
+        rt.reconnect();
+        let mut ws = tokio_tungstenite::accept_async(server.accept().await.unwrap().0).await.unwrap();
+        assert!(ws.next().await.unwrap().unwrap().to_text().unwrap().contains("LOGIN"));
+        rt.pause();
+        assert!(!matches!(timeout(LOGIN_TIMEOUT / 2, ws.next()).await.unwrap(), Some(Ok(Message::Text(_)))));
+        assert!(timeout(quiet, server.accept()).await.is_err());
+
+        rt.reconnect();
+        let mut ws = tokio_tungstenite::accept_async(server.accept().await.unwrap().0).await.unwrap();
+        ws.next().await.unwrap().unwrap();
+        ws.send(Message::Text(r#"{"trnm":"LOGIN","return_code":0}"#.into())).await.unwrap();
+        assert!(ws.next().await.unwrap().unwrap().to_text().unwrap().contains("005930"));
+        assert!(matches!(ev.recv().await, Some(Event::Connected)), "쉬는 것은 끊김으로 알리지 않음");
+        drop(rt);
+        assert!(timeout(LOGIN_TIMEOUT / 2, ev.recv()).await.unwrap().is_none(), "핸들을 버리면 작업이 끝남");
     }
 
     #[test]

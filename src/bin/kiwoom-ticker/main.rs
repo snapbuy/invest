@@ -25,6 +25,9 @@
 //! `kiwoom-ticker sml kr`: 키움 일봉·실시간 체결로 증권시장선(β 대비 수익률)을 그린다 ([`sml`],
 //! 계산·그래프는 `tossinvest_tui::sml`, toss-ticker sml과 같음).
 //!
+//! 국내와 미국 종목을 함께 보면 한쪽만 실시간이고 다른 쪽은 [`POLL_EVERY`]마다 REST로 갱신한다. 키움이 앱키당
+//! 웹소켓을 하나만 둬서 국내·미국 연결이 서로 끊기 때문이다. 시각으로 고르고 `m` 키로 바꾼다.
+//!
 //! 미국주식은 `/api/us/websocket`에 `FE`(체결)·`FT`(10호가)를 등록한다. 시작할 때 `usa20101`(10호가)을
 //! 나스닥 → 뉴욕 → 아멕스 순서로 물어 거래소를 찾고, 그 응답으로 종목명·현재가·호가를 먼저 채운다.
 
@@ -38,14 +41,17 @@ use anyhow::{bail, Result};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tossinvest_brokers::kiwoom::{
-    is_kr_code, is_no_symbol, num, split_us, ticker_running, try_index_lock, us_item, us_snapshot_found, Config, Event,
-    Realtime, TokenManager, US_EXCHANGES,
+    is_kr_code, is_no_symbol, num, split_us, ticker_running, try_index_lock, unix_now, us_first, us_item,
+    us_snapshot_found, Config, Event, Realtime, TokenManager, US_EXCHANGES,
 };
 use tossinvest_brokers::kiwoom_rest::{completed_daily, daily, daily_named, quote, read, short_err};
 use tossinvest_tui::book_box::{self, draw, now_hms, term_size, BoxView, BOLD, DIM, RST};
 use tossinvest_tui::cli::until_ctrl_c;
+use tossinvest_tui::keys::{read_keys, recv_key, Shortcuts};
 use tossinvest_tui::{ma, prob, sd};
 
+/// 실시간이 아닌 쪽 종목을 REST로 다시 받는 간격
+const POLL_EVERY: Duration = Duration::from_secs(3);
 const FRAME_MS: u64 = 250; // 호가가 몰려도 화면은 초당 4번까지만
 const MAX_DEPTH: usize = 10;
 const GRP: &str = "1";
@@ -120,6 +126,20 @@ impl Book {
 
     fn is_us(&self) -> bool {
         self.us_exch.is_some()
+    }
+
+    /// 실시간에서 REST 갱신으로 바뀔 때: 조회 값이 화면에 들어오게 하고, 조회로는 오지 않는 체결 정보를 지운다
+    fn stop_live(&mut self) {
+        (self.got_trade, self.got_book, self.tick) = (false, false, 0);
+        (self.last_qty, self.strength, self.trade_time) = (None, None, String::new());
+    }
+
+    /// REST로 조회할 종목 이름: 미국은 찾은 거래소를 붙여 다시 찾지 않게 한다
+    fn query(&self) -> String {
+        match (self.us_exch.as_deref(), us_sym(self)) {
+            (Some(x), Some(sym)) if !x.is_empty() && !self.name.is_empty() => format!("{x}:{sym}"),
+            _ => self.code.clone(),
+        }
     }
 
     /// `0D` 주식호가잔량 (또는 같은 FID로 바꾼 REST 스냅샷)
@@ -357,6 +377,9 @@ const HELP: &str = "\
              생략하면 005930
   -n N       위아래로 보일 호가 수 (1~10, 기본 10)
 
+국내와 미국을 함께 보면 한쪽만 실시간이고 다른 쪽은 몇 초마다 조회합니다 (키움은 앱키당 실시간 연결이 하나).
+평일 08:00~20:00은 국내, 그 밖에는 미국이 실시간이고 m 키로 바꿉니다.
+
 환경변수: KIWOOM_APP_KEY, KIWOOM_SECRET_KEY, KIWOOM_MOCK=1(모의투자)/0(실전), 없으면 자동
 종료: Ctrl-C";
 
@@ -400,10 +423,10 @@ enum Rest {
     Error(String),
 }
 
-/// 종목명·기준가와 현재 호가를 차례로 받아 보낸다 (실패해도 실시간은 계속).
+/// 종목명·기준가와 현재 호가를 차례로 받아 보낸다 (실패해도 실시간은 계속). `codes`는 (화면 종목, 조회할 이름).
 /// 미국주식은 거래소를 모르면 나스닥·뉴욕·아멕스 순서로 물어 찾는다
-async fn fetch_initial(tokens: TokenManager, codes: Vec<String>, tx: mpsc::UnboundedSender<Rest>) {
-    for arg in codes {
+async fn fetch_quotes(tokens: TokenManager, codes: Vec<(String, String)>, tx: mpsc::UnboundedSender<Rest>) {
+    for (arg, query) in codes {
         if is_kr_code(&arg) {
             let body = json!({ "stk_cd": arg });
             match read(&tokens, "ka10001", "/api/dostk/stkinfo", &body).await {
@@ -416,7 +439,7 @@ async fn fetch_initial(tokens: TokenManager, codes: Vec<String>, tx: mpsc::Unbou
             }
             continue;
         }
-        let Some((fixed, sym)) = split_us(&arg) else { continue };
+        let Some((fixed, sym)) = split_us(&query) else { continue };
         let tries: Vec<&str> = fixed.map_or(US_EXCHANGES.to_vec(), |x| vec![x]);
         // 거래소마다 결과: Some(Ok) 찾음, Some(Err(msg)) 오류, None 없음(1903 등)
         let mut tried = Vec::new();
@@ -490,33 +513,53 @@ async fn run(opts: Opts) -> Result<()> {
     let has_us = books.iter().any(Book::is_us);
 
     // 국내(0B·0D)와 미국(FE·FT)은 웹소켓 주소가 달라 연결을 따로 둔다. 미국은 거래소를 찾은 뒤 등록
-    // 쓰지 않는 쪽은 연결하지 않는다 (빈 수신기는 송신기를 쥐고 있어 닫히지 않음)
-    let spawn = |on: bool, url: &str| {
+    // 둘 다 볼 때는 서로 끊으므로 한쪽(`use_us`)만 접속하고 다른 쪽은 쉬게 둔 채 REST로 갱신한다
+    let both = has_us && !kr.is_empty();
+    let mut use_us = if both { us_first(unix_now()) } else { has_us };
+    let mut picked = false; // m으로 직접 고름: 시각에 따라 바꾸지 않는다
+                            // 쓰지 않는 쪽은 연결하지 않는다 (빈 수신기는 송신기를 쥐고 있어 닫히지 않음)
+    let spawn = |on: bool, live: bool, url: &str| {
         if on {
-            let (rt, rx) = Realtime::spawn(tokens.clone(), url);
+            let start = if live { Realtime::spawn } else { Realtime::spawn_paused };
+            let (rt, rx) = start(tokens.clone(), url);
             (Some(rt), rx, None)
         } else {
             let (tx, rx) = mpsc::unbounded_channel::<Event>();
             (None, rx, Some(tx))
         }
     };
-    let (kr_rt, mut kr_rx, _kr_idle) = spawn(!kr.is_empty(), cfg.ws_url());
-    let (us_rt, mut us_rx, _us_idle) = spawn(has_us, cfg.us_ws_url());
+    let (kr_rt, mut kr_rx, _kr_idle) = spawn(!kr.is_empty(), !use_us, cfg.ws_url());
+    let (us_rt, mut us_rx, _us_idle) = spawn(has_us, use_us, cfg.us_ws_url());
     if let Some(rt) = &kr_rt {
         rt.register(GRP, &kr, &["0B", "0D"]);
     }
 
     let (rest_tx, mut rest_rx) = mpsc::unbounded_channel();
-    tokio::spawn(fetch_initial(tokens.clone(), opts.codes.clone(), rest_tx));
+    let initial = opts.codes.iter().map(|c| (c.clone(), c.clone())).collect();
+    let mut fetching = tokio::spawn(fetch_quotes(tokens.clone(), initial, rest_tx.clone()));
+    let mut poll_at = tokio::time::Instant::now();
 
     print!("\x1b[?1049h\x1b[?25l\x1b[2J");
-    let mut kr_conn = if kr.is_empty() { String::new() } else { "접속 중".to_string() };
-    let mut us_conn = if has_us { "미국 거래소 찾는 중".to_string() } else { String::new() };
+    let polled = || format!("{}초마다 조회", POLL_EVERY.as_secs());
+    let mut kr_conn = match (kr.is_empty(), use_us) {
+        (true, _) => String::new(),
+        (_, true) => polled(),
+        _ => "접속 중".to_string(),
+    };
+    let mut us_conn = match (has_us, use_us) {
+        (false, _) => String::new(),
+        (_, false) => polled(),
+        _ => "거래소 찾는 중".to_string(),
+    };
     let mut notice = String::new();
     let mut dirty = true;
     // 같은 키로 다른 프로그램이 접속해 멈춘 연결 (Enter로 다시 접속)
     let (mut kr_paused, mut us_paused) = (false, false);
-    let mut stdin = tokio::io::AsyncBufReadExt::lines(tokio::io::BufReader::new(tokio::io::stdin()));
+    let mut shortcuts = Shortcuts::default();
+    let (_raw, mut key_rx) = match read_keys() {
+        Some((g, rx)) => (Some(g), Some(rx)),
+        None => (None, None),
+    };
     let mut size = term_size();
     let mut frame = tokio::time::interval(Duration::from_millis(FRAME_MS));
     let mut size_check = tokio::time::interval(Duration::from_secs(1));
@@ -539,8 +582,11 @@ async fn run(opts: Opts) -> Result<()> {
     };
 
     let result = loop {
+        let mut switch = false;
         tokio::select! {
+            // 쉬는 쪽에서 늦게 온 이벤트는 버린다
             ev = kr_rx.recv() => match ev {
+                Some(_) if both && use_us => {}
                 Some(Event::Connected) => { kr_conn = "연결됨".into(); dirty = true; }
                 Some(Event::Disconnected(r)) => { kr_conn = format!("끊김, 다시 접속 중 ({r})"); dirty = true; }
                 Some(Event::Notice(n)) => { notice = n; dirty = true; }
@@ -549,6 +595,7 @@ async fn run(opts: Opts) -> Result<()> {
                 None => break Ok(()),
             },
             ev = us_rx.recv() => match ev {
+                Some(_) if both && !use_us => {}
                 Some(Event::Connected) => { us_conn = "연결됨".into(); dirty = true; }
                 Some(Event::Disconnected(r)) => { us_conn = format!("끊김, 다시 접속 중 ({r})"); dirty = true; }
                 Some(Event::Notice(n)) => { notice = format!("미국: {n}"); dirty = true; }
@@ -564,45 +611,76 @@ async fn run(opts: Opts) -> Result<()> {
                     },
                     Rest::Us(code, exch, v) => if let Some(i) = books.iter().position(|b| b.code == code) {
                         let b = &mut books[i];
+                        let new_exch = b.us_exch.as_ref() != Some(&exch);
                         b.us_exch = Some(exch.clone());
                         b.apply_info(&v);
                         if !b.got_book { b.apply_book(&us_snapshot_fids(&v)) }
-                        if let (Some(rt), Some(sym)) = (&us_rt, us_sym(b)) {
+                        if let (Some(rt), Some(sym), true) = (&us_rt, us_sym(b), new_exch) {
                             rt.register(GRP, &[us_item(&exch, sym)], &["FE", "FT"]);
                         }
-                        if us_conn.starts_with("미국 거래소") { us_conn = "접속 중".into(); }
+                        if us_conn.starts_with("거래소") { us_conn = "접속 중".into(); }
                     },
-                    Rest::Error(e) => notice = if notice.is_empty() { e } else { format!("{notice} | {e}") },
+                    Rest::Error(e) => {
+                        // 되풀이 조회의 같은 오류를 쌓지 않는다
+                        if notice.is_empty() || notice.len() > 300 { notice = e } else if !notice.contains(&e) { notice = format!("{notice} | {e}") }
+                    }
                 }
                 dirty = true;
             }
-            line = stdin.next_line(), if kr_paused || us_paused => {
-                if matches!(line, Ok(None) | Err(_)) { kr_paused = false; us_paused = false; continue; }
-                for (paused, rt, conn) in [(&mut kr_paused, &kr_rt, &mut kr_conn), (&mut us_paused, &us_rt, &mut us_conn)] {
-                    if std::mem::take(paused) {
-                        if let Some(rt) = rt { rt.reconnect(); }
-                        *conn = "다시 접속 중".into();
+            k = recv_key(&mut key_rx) => {
+                match k {
+                    None => key_rx = None,
+                    Some(b) if both && shortcuts.push(b).iter().any(|k| matches!(k, b'm' | b'M')) => { picked = true; switch = true; }
+                    _ => {}
+                }
+                if matches!(k, Some(b'\r' | b'\n')) {
+                    for (paused, rt, conn) in [(&mut kr_paused, &kr_rt, &mut kr_conn), (&mut us_paused, &us_rt, &mut us_conn)] {
+                        if std::mem::take(paused) {
+                            if let Some(rt) = rt { rt.reconnect(); }
+                            *conn = "다시 접속 중".into();
+                        }
                     }
                 }
-                print!("\x1b[2J");
                 dirty = true;
+            }
+            // 실시간이 아닌 쪽 종목 갱신. 앞 조회가 아직 안 끝났으면 다음 차례에
+            _ = tokio::time::sleep_until(poll_at), if both => {
+                if fetching.is_finished() {
+                    let codes = books.iter().filter(|b| b.is_us() != use_us).map(|b| (b.code.clone(), b.query())).collect();
+                    fetching = tokio::spawn(fetch_quotes(tokens.clone(), codes, rest_tx.clone()));
+                }
+                poll_at = tokio::time::Instant::now() + POLL_EVERY;
             }
             _ = size_check.tick() => {
                 let s = term_size();
                 if s != size { size = s; print!("\x1b[2J"); dirty = true; }
+                // 밀려나 멈춘 동안에는 상대를 끊지 않도록 바꾸지 않는다
+                switch = both && !picked && !kr_paused && !us_paused && us_first(unix_now()) != use_us;
             }
             _ = frame.tick() => if dirty {
                 dirty = false;
                 let conn = match (kr_conn.is_empty(), us_conn.is_empty()) {
                     (false, true) => kr_conn.clone(),
                     (true, false) => format!("미국 {us_conn}"),
-                    _ => format!("국내 {kr_conn} · 미국 {us_conn}"),
+                    _ => format!("국내 {kr_conn} · 미국 {us_conn} · m {} 실시간으로", if use_us { "국내" } else { "미국" }),
                 };
                 let mut status = format!("{BOLD}키움 실시간 호가{RST} {DIM}({server}) · {conn} · {} · Ctrl-C 종료{RST}", now_hms());
                 if !notice.is_empty() { status.push_str(&format!("  {DIM}{notice}{RST}")); }
                 draw(&screen(&books, opts.depth, &status, size.0), size);
             },
             _ = tokio::signal::ctrl_c() => break Ok(()),
+        }
+        if switch {
+            use_us = !use_us;
+            (kr_paused, us_paused) = (false, false);
+            let (on, off) = if use_us { (&us_rt, &kr_rt) } else { (&kr_rt, &us_rt) };
+            if let (Some(on), Some(off)) = (on, off) {
+                off.pause();
+                on.reconnect();
+            }
+            books.iter_mut().filter(|b| b.is_us() != use_us).for_each(Book::stop_live);
+            (kr_conn, us_conn) = if use_us { (polled(), "접속 중".into()) } else { ("접속 중".into(), polled()) };
+            dirty = true;
         }
     };
 
@@ -847,6 +925,22 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn polled_quotes_reach_a_book_that_was_live() {
+        let mut b = Book::new("NVDA");
+        assert_eq!(b.query(), "NVDA", "거래소를 찾기 전");
+        b.us_exch = Some("ND".into());
+        b.apply_info(&json!({"stk_nm": "엔비디아", "cur_prc": "+130.00"}));
+        assert_eq!(b.query(), "ND:NVDA");
+        b.apply_trade(&fids(&[("10", "+131.00"), ("15", "+3"), ("20", "093102")]));
+        b.got_trade = true;
+        b.apply_info(&json!({"cur_prc": "+129.00"}));
+        assert_eq!(b.cur, Some(131.0), "실시간일 때는 조회 값으로 덮지 않음");
+        b.stop_live();
+        b.apply_info(&json!({"cur_prc": "+129.00"}));
+        assert_eq!((b.cur, b.last_qty, b.trade_time.as_str()), (Some(129.0), None, ""));
     }
 
     #[test]

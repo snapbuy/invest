@@ -127,6 +127,17 @@ def marketable(o):
 def push_order(o, event):
     if o["broker"] == "toss":
         push("toss", f"personal:order:{ACCOUNT}", {"event": event, "accountSeq": str(ACCOUNT), "order": order_json(o)})
+        return
+    # 키움 계좌 알림: 종목 없이 등록하므로 토픽의 종목 자리가 비어 있다
+    us, buy, done = not kr(o["sym"]), o["side"] == "BUY", event == "FILL"
+    left = 0 if event != "PENDING" else float(o["qty"])
+    v = {"9203": o["id"], "9001": o["sym"], "302": NAMES.get(o["sym"], o["sym"]), "900": o["qty"], "901": o["price"] or "0",
+         "902": qstr(left), "908": datetime.now(KST).strftime("%H%M%S"), "910": o["avg"] or "", "911": o["filled"] if done else "",
+         "913": {"PENDING": "접수", "FILL": "체결완료" if us else "체결", "CANCELED": "취소"}[event],
+         "905": "10" if us else ("+매수" if buy else "-매도"), "906": "보통" if o["price"] else "시장가",
+         "50072": "매수" if buy else "매도", "50073": "지정가" if o["price"] else "시장가"}
+    for k in ("F4", "F5") if us else ("00", "04") if done else ("00",):
+        push("kiwoom", f"{k}:", {"trnm": "REAL", "data": [{"type": k, "name": "", "item": o["sym"], "values": v}]})
 
 
 def find_open(broker):
@@ -339,8 +350,8 @@ def kiwoom_order(o):
 # ---------------------------------------------------------------- websocket
 
 class Socket:
-    def __init__(self, conn, broker):
-        self.conn, self.broker, self.topics, self.lock = conn, broker, set(), threading.Lock()
+    def __init__(self, conn, broker, path):
+        self.conn, self.broker, self.path, self.topics, self.lock = conn, broker, path, set(), threading.Lock()
 
     def send(self, obj, op=1):
         data = obj if isinstance(obj, bytes) else json.dumps(obj, ensure_ascii=False).encode()
@@ -379,6 +390,8 @@ class Socket:
                 self.topics = {f"{x['type']}:{c}" for x in m for c in x.get("codes", [])}
                 self.send({"type": "subscriptions", "rejected": []})
             elif m["trnm"] == "LOGIN":
+                for old in [x for x in sockets if x is not self and (x.broker, x.path) == (self.broker, self.path)]:
+                    old.send(struct.pack("!H", 1000) + b"Bye", 8)  # 앱키당 연결 하나: 먼저 붙은 쪽을 끊는다
                 self.send({"trnm": "LOGIN", "return_code": 0, "return_msg": ""})
             elif m["trnm"] in ("REG", "REMOVE"):
                 t = {f"{k}:{i['jmcode'] if isinstance(i, dict) else i}"
@@ -417,7 +430,7 @@ def ticker():
     """구독 중인 종목의 가격을 움직이고, 체결될 수 있는 주문을 접수 1초 뒤에 체결시킨다."""
     while True:
         time.sleep(0.5)
-        for s in {t.rsplit(":", 1)[1] for w in list(sockets) for t in w.topics if "order:" not in t}:
+        for s in {t.rsplit(":", 1)[1] for w in list(sockets) for t in w.topics if "order:" not in t and not t.endswith(":")}:
             with lock:
                 if s not in pinned:
                     prices[s] = snap(s, price(s) + random.choice((-1, 0, 1)) * tick(s))
@@ -495,7 +508,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.flush()
         self.close_connection = True
-        s = Socket(self.connection, broker)
+        s = Socket(self.connection, broker, urlsplit(self.path).path)
         sockets.append(s)
         try:
             s.serve(self.rfile)

@@ -1,6 +1,6 @@
 //! 키움증권 실계좌 조회·주문 CLI (터미널 전용)
 //!
-//!   kiwoom-order status                                 예수금, 보유종목·평가손익, 당일 실현손익, 미체결 (국내 + 미국)
+//!   kiwoom-order status [--once]                        예수금, 보유종목·평가손익, 당일 실현손익, 미체결 실시간 화면 (국내 + 미국)
 //!   kiwoom-order balance                                예수금, 보유종목·평가손익만 짧게
 //!   kiwoom-order buy  <종목> <수량> [-p 가격]            매수 (가격 있으면 지정가, 없으면 시장가)
 //!   kiwoom-order sell <종목> <수량|all> [-p 가격]        매도 (all은 매도가능수량 전부)
@@ -20,7 +20,7 @@
 //!
 //! 코드 구성:
 //!   api.rs     조회 TR·값 해석
-//!   status.rs  status / balance 명령: 조회 (status/: realized 실현손익 합치기, screen 화면 문자열)
+//!   status.rs  status / balance 명령: 조회 (status/: live 실시간 화면, order_event 주문 알림, revalue 재평가, realized 실현손익, screen 화면 문자열)
 //!   order.rs   buy / sell / cancel 명령 (order/: args 인자, send 요청 본문·전송, screen 확인 화면)
 //!   sdma.rs    시장가 매수 후 σ 익절 매도 (sdma/: args 인자, account 조회·체결 확인, screen 확인 화면)
 //!   lookup.rs  resolve 전에 보여 줄 키움 주문 내역
@@ -45,7 +45,9 @@ mod rule_tests;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Result};
-use tossinvest_brokers::kiwoom::{is_wrong_server, ticker_running, try_index_lock, Config, TokenManager};
+use tossinvest_brokers::kiwoom::{
+    is_wrong_server, status_running, ticker_running, try_index_lock, Config, TokenManager,
+};
 use tossinvest_core::order_safety::{confirm, require_terminal, Journal, Record};
 
 const HELP: &str = "\
@@ -53,6 +55,7 @@ const HELP: &str = "\
 
 사용법:
   kiwoom-order status                              예수금, 보유종목·평가손익, 당일 실현손익, 미체결 주문 (국내 + 미국)
+                                                   실시간 화면. --once면 한 번 출력하고 끝, --interval 초는 전체 재조회 간격(기본 30)
   kiwoom-order balance                             예수금, 보유종목·평가손익만 짧게
   kiwoom-order buy  <종목> <수량> [-p 가격]         매수 (-p 없으면 시장가)
   kiwoom-order sell <종목> <수량|all> [-p 가격]     매도 (all은 매도가능수량 전부)
@@ -82,7 +85,7 @@ sdma의 매도 지정가는 당일만 유효합니다 (키움 API에 조건주�
 
 enum Cmd {
     Help,
-    Status,
+    Status(status::Opts),
     Balance,
     Order(order::Req),
     Sdma(sdma::SdmaReq),
@@ -95,8 +98,7 @@ fn parse(args: &[String]) -> Result<Cmd> {
     }
     let rest = &args[1..];
     match args[0].as_str() {
-        "status" if rest.is_empty() => Ok(Cmd::Status),
-        "status" => bail!("status는 인자가 없습니다: {}", rest.join(" ")),
+        "status" => Ok(Cmd::Status(status::parse(rest)?)),
         "balance" if rest.is_empty() => Ok(Cmd::Balance),
         "balance" => bail!("balance는 인자가 없습니다: {}", rest.join(" ")),
         "buy" => Ok(Cmd::Order(order::parse(order::Side::Buy, rest)?)),
@@ -149,7 +151,7 @@ async fn main() -> Result<()> {
     let tokens = login().await?;
     let result = match &cmd {
         Cmd::Help => Ok(()),
-        Cmd::Status => status::status(&tokens).await,
+        Cmd::Status(o) => status::status(&tokens, o).await,
         Cmd::Balance => status::balance(&tokens).await,
         Cmd::Order(r) => order::order(&tokens, &journal, r).await,
         Cmd::Sdma(r) => sdma::sdma(&tokens, &journal, r).await,
@@ -159,9 +161,9 @@ async fn main() -> Result<()> {
     result
 }
 
-/// 다 쓴 토큰을 폐기한다. 같은 키를 쓰는 kiwoom-ticker·sml 지수 창이 떠 있으면 토큰을 같이 쓰고 있을 수 있어 그대로 둔다
+/// 다 쓴 토큰을 폐기한다. 같은 키를 쓰는 kiwoom-ticker·sml 지수·실시간 status 창이 떠 있으면 토큰을 같이 쓰고 있을 수 있어 그대로 둔다
 async fn logout(tokens: &TokenManager) {
-    if !ticker_running() && try_index_lock().is_some() {
+    if !ticker_running() && !status_running() && try_index_lock().is_some() {
         let _ = tokens.revoke().await;
     }
 }

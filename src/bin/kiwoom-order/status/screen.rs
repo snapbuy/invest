@@ -22,30 +22,34 @@ fn mask(acct: &str) -> String {
 }
 
 /// 국내(원)와 미국(달러) 응답의 필드 이름 차이
-struct Market {
-    usd: bool,
-    rows: &'static str,
+pub struct Market {
+    pub usd: bool,
+    pub rows: &'static str,
     /// 합계: 매입, 평가, 손익, 수익률
-    totals: [&'static str; 4],
+    pub totals: [&'static str; 4],
     name: &'static str,
     /// 종목: 수량, 매입가, 현재가, 평가금액, 손익, 수익률
-    cols: [&'static str; 6],
+    pub cols: [&'static str; 6],
+    /// 종목별 매입금액
+    pub buy: &'static str,
 }
 
-const KR: Market = Market {
+pub const KR: Market = Market {
     usd: false,
     rows: "acnt_evlt_remn_indv_tot",
     totals: ["tot_pur_amt", "tot_evlt_amt", "tot_evlt_pl", "tot_prft_rt"],
     name: "stk_nm",
     cols: ["rmnd_qty", "pur_pric", "cur_prc", "evlt_amt", "evltv_prft", "prft_rt"],
+    buy: "pur_amt",
 };
 
-const US: Market = Market {
+pub const US: Market = Market {
     usd: true,
     rows: "result_list",
     totals: ["tot_prch_amt", "tot_evlt_amt", "tot_pl_amt", "tot_pl_rt"],
     name: "frgn_stk_nm",
     cols: ["poss_qty", "frgn_stk_book_uv", "now_pric", "evlt_amt", "pl_amt", "pl_rt"],
+    buy: "frgn_stk_book_amt",
 };
 
 struct Screen {
@@ -250,7 +254,7 @@ impl Screen {
 }
 
 /// "154113" → "15:41:13"
-fn hms(s: &str) -> String {
+pub fn hms(s: &str) -> String {
     if s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit()) {
         format!("{}:{}:{}", &s[..2], &s[2..4], &s[4..])
     } else {
@@ -311,14 +315,14 @@ pub fn render(a: &Account, now: &str, color: bool) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use anyhow::anyhow;
     use serde_json::json;
 
     use super::*;
 
     /// 키움 REST API 문서의 응답 예시 값
-    fn sample() -> Account {
+    pub fn sample() -> Account {
         Account {
             number: Ok(json!({"acctNo": "1234567890"})),
             kr_cash: Ok(json!({"entr": "000000000017534", "d2_entra": "-00000000012550",

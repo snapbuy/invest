@@ -57,9 +57,15 @@
 sml은 키움에 접속하지 않고 네이버를 쓰고, sml이 붙어 있는 중에 kiwoom-ticker를 띄우면 sml 쪽이 물러나
 네이버로 돌아갔다가 kiwoom-ticker가 끝나면 1분 안에 다시 붙습니다. 키움 지수는 sml 창 하나만 받습니다.
 
+`kiwoom-order status`의 실시간 화면은 창 하나만 접속합니다(`status.lock`). 앱키가 `kiwoom-ticker`와 같으면 `kiwoom-ticker`가
+떠 있는 동안은 접속하지 않고 REST 조회로 갱신하며, 붙어 있는 중에 `kiwoom-ticker`를 띄우면 물러났다가 그쪽이 끝나면 다시 붙습니다.
+`status`가 붙어 있는 동안 `sml kr` 지수는 네이버를 씁니다. `KIWOOM_REAL_*`에 다른 앱키를 쓰면 서로 영향을 주지 않습니다.
+
 잠금 파일 위치는 `KIWOOM_LOCK_DIR`로 바꿀 수 있습니다.
 
 | 증상 | 할 일 |
 |---|---|
 | `멈춤: … · Enter로 다시 접속` | 같은 키를 쓰는 다른 창이나 컴퓨터가 접속했습니다. 한쪽을 끄고 Enter를 누릅니다 |
+| `kiwoom-order status`에 `실시간 쉼: … 사용 중` | 적힌 프로그램이 끝나면 저절로 접속합니다. 바로 접속하려면 Enter를 누릅니다(그쪽이 끊김) |
+| `kiwoom-order status`에 `다른 접속에 밀려 멈춤` | 다른 컴퓨터 등이 같은 키로 접속했습니다. 그동안 조회로 갱신되며, Enter를 누르면 다시 접속합니다 |
 | `sml kr` 지수가 키움 값으로 바뀌지 않음 | `kiwoom-ticker`나 다른 `sml` 창이 키움 연결을 쓰고 있는지 확인합니다. 그동안은 네이버 값이 나옵니다 |

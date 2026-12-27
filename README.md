@@ -92,7 +92,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 
 **기업 재무** ([결과 읽는 법](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal))
 
-`per`·`eps`를 뺀 나머지는 토스 키 없이 됩니다.
+토스 키 없이도 됩니다.
 
 | 명령 | 내용 |
 |---|---|

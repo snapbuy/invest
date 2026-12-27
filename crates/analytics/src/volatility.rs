@@ -6,7 +6,7 @@ use crate::sigma::daily_sigma;
 
 /// 1년 거래일 수. 연 환산과 과거 범위에 쓴다
 pub const YEAR: usize = 252;
-/// 변동성을 구하는 거래일 수 (약 한 달)
+/// 변동성을 구하는 거래일 수의 기본값 (약 한 달)
 pub const WINDOW: usize = 20;
 /// 지수의 단계를 나누는 과거 범위 (3년). 1년만 보면 그 해 내내 흔들린 시장이 평온하다고 나온다
 pub const HISTORY: usize = 3 * YEAR;
@@ -53,10 +53,10 @@ impl Zones {
     }
 }
 
-/// 날짜별 최근 [`WINDOW`]거래일 변동성(연 환산 %). 오래된 날이 먼저이고, 봉이 모자란 앞쪽은 뺀다
-pub fn rolling(cs: &[Candle]) -> Vec<(String, f64)> {
-    cs.windows(WINDOW + 1)
-        .filter_map(|w| daily_sigma(w, WINDOW))
+/// 날짜별 최근 `window`거래일 변동성(연 환산 %). 오래된 날이 먼저이고, 봉이 모자란 앞쪽은 뺀다
+pub fn rolling(cs: &[Candle], window: usize) -> Vec<(String, f64)> {
+    cs.windows(window + 1)
+        .filter_map(|w| daily_sigma(w, window))
         .map(|s| (s.to, s.std * (YEAR as f64).sqrt()))
         .collect()
 }
@@ -81,10 +81,11 @@ mod tests {
         for i in 0..21 {
             closes.push(closes[i] * if i % 2 == 0 { 1.01 } else { 0.99 });
         }
-        let r = rolling(&candles(&closes));
+        let r = rolling(&candles(&closes), WINDOW);
         assert_eq!(r.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["d20", "d21"]);
         assert!((r[0].1 - (20.0f64 / 19.0 * 252.0).sqrt()).abs() < 1e-9, "{r:?}");
-        assert!(rolling(&candles(&closes[..20])).is_empty());
+        assert!(rolling(&candles(&closes[..20]), WINDOW).is_empty());
+        assert_eq!(rolling(&candles(&closes), 10).len(), 12);
     }
 
     #[test]

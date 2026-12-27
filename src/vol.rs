@@ -5,7 +5,7 @@
 use std::io::IsTerminal;
 
 use anyhow::{bail, Result};
-use tossinvest_analytics::volatility::{rolling, YEAR};
+use tossinvest_analytics::volatility::{rolling, HISTORY, YEAR};
 use tossinvest_brokers::public::index::{fetch_daily, fetch_vix, KOSPI, NASDAQ, VIX};
 use tossinvest_core::candle::Candle;
 use tossinvest_core::quotes::Quote;
@@ -13,8 +13,10 @@ use tossinvest_tui::volatility::{footer, render_index, render_vix, Opts, View, V
 
 use crate::chart::term_size;
 
-/// 3년치 변동성에 첫 20거래일과 휴일을 더한 달력 날짜 수
-const CALENDAR_DAYS: i64 = 3 * 366 + 90;
+/// 3년치 변동성에 첫 `window`거래일을 더한 기간의 달력 날짜 수. 휴장이 많은 한국도 1거래일이 달력 1.55일을 넘지 않는다
+fn calendar_days(window: usize) -> i64 {
+    ((HISTORY + window + 1) as f64 * 1.55) as i64
+}
 
 /// 일봉에 현재값을 얹는다. 현재값을 못 받았으면 마지막 종가를 쓴다
 fn vix(cs: &[Candle], live: Option<Quote>) -> Option<Vix> {
@@ -41,11 +43,12 @@ pub async fn run(o: Opts) -> Result<()> {
     // 그림 둘과 나머지 줄(14줄)이 한 화면에 들어오게
     let height = (rows.saturating_sub(16) / 2).clamp(6, 12);
     let view = View { width, height, color };
+    let days = calendar_days(o.window);
     let (vix_days, vix_now, kospi, nasdaq) = tokio::join!(
-        fetch_daily(&http, VIX, CALENDAR_DAYS),
+        fetch_daily(&http, VIX, 2 * YEAR as i64),
         fetch_vix(&http),
-        fetch_daily(&http, KOSPI, CALENDAR_DAYS),
-        fetch_daily(&http, NASDAQ, CALENDAR_DAYS),
+        fetch_daily(&http, KOSPI, days),
+        fetch_daily(&http, NASDAQ, days),
     );
     let (mut blocks, mut failed) = (Vec::new(), Vec::new());
     match vix_days {
@@ -53,7 +56,7 @@ pub async fn run(o: Opts) -> Result<()> {
         Err(e) => failed.push(format!("VIX 조회 실패: {e:#}")),
     }
     for (name, cs) in [("코스피", kospi), ("나스닥", nasdaq)] {
-        match cs.and_then(|cs| render_index(name, &rolling(&cs), o.days, &view)) {
+        match cs.and_then(|cs| render_index(name, &rolling(&cs, o.window), &o, &view)) {
             Ok(text) => blocks.push(text),
             Err(e) => failed.push(format!("{name} 조회 실패: {e:#}")),
         }

@@ -1,6 +1,6 @@
 //! `toss-ticker vol`: 시장 변동성 한 화면의 옵션과 그리기
 //!
-//! 위에는 VIX가 최근 1년 범위의 어디인지 막대로, 아래에는 지수마다 20일 변동성 추이를 선으로 그린다.
+//! 위에는 VIX가 최근 1년 범위의 어디인지 막대로, 아래에는 지수마다 변동성(기본 20일) 추이를 선으로 그린다.
 //! 색은 평온 초록·주의 노랑·불안 빨강이고, 색이 없어도 읽히게 단계를 글자로도 적는다.
 
 use anyhow::{anyhow, bail, Result};
@@ -10,7 +10,9 @@ use crate::braille;
 use crate::text::{pad, rpad, vis_w};
 
 const MONTH: usize = 21;
-const DAYS: std::ops::RangeInclusive<usize> = 20..=HISTORY;
+const WINDOWS: std::ops::RangeInclusive<usize> = 5..=HISTORY;
+/// 지금과 견줄 과거 시점 (거래일)
+const AGO: usize = 20;
 const MAX_WIDTH: usize = 100;
 /// 그림 오른쪽 눈금 글자 폭
 const LABEL_W: usize = 12;
@@ -23,24 +25,28 @@ pub const USAGE: &str = "\
   VIX       미국 공포지수(S&P 500 옵션에 담긴 앞으로 30일의 예상 변동성, 15분 지연)와 최근 1년 중 위치
             20 미만 평온, 20~30 주의, 30 이상 불안
   코스피·나스닥
-            최근 20거래일 하루 등락의 표준편차를 1년치로 환산한 변동성(%)의 추이. 오늘 장중 등락도 들어갑니다
+            하루 등락의 표준편차를 1년치로 환산한 변동성(%)의 최근 1년 추이. 오늘 장중 등락도 들어갑니다
             최근 3년의 상위 25%부터 주의, 상위 10%부터 불안
 
-  기간      코스피·나스닥 추이 그림에 보일 기간 (기본 1년, 20거래일~3년). VIX 막대와 단계 기준은 그대로입니다
-    -d, --days N     N거래일. 숫자만 써도 같음 (vol 60 = vol -d 60)
+  기간      코스피·나스닥 변동성을 며칠 치 등락으로 계산할지 (기본 20거래일, 5거래일~3년)
+            짧으면 최근 변화에 빠르게, 길면 천천히 움직입니다. 1년보다 길면 추이도 그만큼 길게 보입니다
+    -d, --days N     N거래일. 숫자만 써도 같음 (vol 60 = vol -d 60 = 60일 변동성)
     -m, --months N   N개월 (한 달 = 21거래일)
     -y, --years N    N년 (1년 = 252거래일)
 
   색: 평온 초록, 주의 노랑, 불안 빨강 (NO_COLOR 환경변수나 파이프 출력이면 색 없음)
 
   예: toss-ticker vol
-      toss-ticker vol -d 60
+      toss-ticker vol 60
       toss-ticker vol -m 3
-      toss-ticker vol -y 2";
+      toss-ticker vol -y 1";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {
-    pub days: usize,
+    /// 변동성을 계산할 거래일 수
+    pub window: usize,
+    /// 화면에 쓸 기간 이름 ("60일", "3개월")
+    pub label: String,
 }
 
 pub fn is_cmd(cmd: &str) -> bool {
@@ -49,29 +55,28 @@ pub fn is_cmd(cmd: &str) -> bool {
 
 /// args[0]은 "vol". 도움말이면 Ok(None)
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
-    let mut days: Option<usize> = None;
+    let mut picked: Option<Opts> = None;
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
         let mut value = || it.next().ok_or_else(|| anyhow!("{a} 값이 필요합니다\n\n{USAGE}"));
-        let (v, unit) = match a.as_str() {
+        let (v, unit, name) = match a.as_str() {
             "-h" | "--help" => return Ok(None),
-            "-d" | "-n" | "--days" => (value()?, 1), // -n은 다른 명령과 같은 이름
-            "-m" | "--months" => (value()?, MONTH),
-            "-y" | "--years" => (value()?, YEAR),
-            _ if a.bytes().all(|b| b.is_ascii_digit()) => (a, 1),
+            "-d" | "-n" | "--days" => (value()?, 1, "일"), // -n은 다른 명령과 같은 이름
+            "-m" | "--months" => (value()?, MONTH, "개월"),
+            "-y" | "--years" => (value()?, YEAR, "년"),
+            _ if a.bytes().all(|b| b.is_ascii_digit()) => (a, 1, "일"),
             _ => bail!("알 수 없는 옵션: {a}\n\n{USAGE}"),
         };
-        if days.is_some() {
+        if picked.is_some() {
             bail!("기간은 하나만 지정하세요\n\n{USAGE}");
         }
         let n: usize = v.parse().map_err(|_| anyhow!("기간은 숫자로 적어 주세요 (예: -m 3): {v}"))?;
-        days =
-            Some(n.checked_mul(unit).filter(|d| DAYS.contains(d)).ok_or_else(|| {
-                anyhow!("기간은 {}거래일부터 3년({}거래일, 36개월)까지입니다", DAYS.start(), DAYS.end())
-            })?);
+        let window = n.checked_mul(unit).filter(|d| WINDOWS.contains(d)).ok_or_else(|| {
+            anyhow!("기간은 {}거래일부터 3년({}거래일, 36개월)까지입니다", WINDOWS.start(), WINDOWS.end())
+        })?;
+        picked = Some(Opts { window, label: format!("{n}{name}") });
     }
-    let days = days.unwrap_or(YEAR);
-    Ok(Some(Opts { days }))
+    Ok(Some(picked.unwrap_or_else(|| Opts { window: WINDOW, label: format!("{WINDOW}일") })))
 }
 
 /// VIX 자료
@@ -183,8 +188,8 @@ pub fn render_vix(x: &Vix, v: &View) -> String {
     out
 }
 
-/// 지수 하나. `series`는 날짜별 변동성(오래된 날이 먼저), 그림에는 최근 `days`개만 쓴다
-pub fn render_index(name: &str, series: &[(String, f64)], days: usize, v: &View) -> Result<String> {
+/// 지수 하나. `series`는 날짜별 변동성(오래된 날이 먼저), 그림에는 최근 1년(기간이 더 길면 그만큼)만 쓴다
+pub fn render_index(name: &str, series: &[(String, f64)], o: &Opts, v: &View) -> Result<String> {
     let st = Style::new(v.color);
     let Style { dim, bold, rst, .. } = st;
     let all: Vec<f64> = series.iter().map(|x| x.1).collect();
@@ -192,13 +197,11 @@ pub fn render_index(name: &str, series: &[(String, f64)], days: usize, v: &View)
     let zones = Zones::from_history(past).ok_or_else(|| anyhow!("일봉이 모자라 변동성을 비교할 수 없음"))?;
     let now = all[all.len() - 1];
     let mut out = format!(
-        "{bold}{name}{rst} {WINDOW}일 변동성  {bold}연 {now:.1}%{rst}  {}  {dim}하루 ±{:.2}%{}{rst}\n",
+        "{bold}{name}{rst} {} 변동성  {bold}연 {now:.1}%{rst}  {}  {dim}하루 ±{:.2}%{}{rst}\n",
+        o.label,
         st.badge(zones.level(now)),
         now / (YEAR as f64).sqrt(),
-        all.len()
-            .checked_sub(WINDOW + 1)
-            .map(|i| format!(" · {WINDOW}거래일 전 연 {:.1}%", all[i]))
-            .unwrap_or_default(),
+        all.len().checked_sub(AGO + 1).map(|i| format!(" · {AGO}거래일 전 연 {:.1}%", all[i])).unwrap_or_default(),
     );
     let years = if past.len() == HISTORY { "3년".to_string() } else { format!("{}거래일", past.len()) };
     let Zones { caution, alert } = zones;
@@ -209,7 +212,7 @@ pub fn render_index(name: &str, series: &[(String, f64)], days: usize, v: &View)
 
     let w = plot_width(v);
     let h = v.height.max(5);
-    let shown = &series[series.len().saturating_sub(days)..];
+    let shown = &series[series.len().saturating_sub(o.window.max(YEAR))..];
     let values = squeeze(shown.iter().map(|x| x.1).collect(), w * 2);
     // 바닥은 0. 최저값을 바닥에 두면 작은 변화도 커 보인다
     let hi = values.iter().copied().fold(zones.alert, f64::max) * 1.02;
@@ -274,6 +277,10 @@ mod tests {
         parse_args(&s.split_whitespace().map(String::from).collect::<Vec<_>>())
     }
 
+    fn opts(window: usize) -> Opts {
+        Opts { window, label: format!("{window}일") }
+    }
+
     fn view(width: usize, color: bool) -> View {
         View { width, height: 8, color }
     }
@@ -292,22 +299,22 @@ mod tests {
     #[test]
     fn args() {
         assert!(is_cmd("vol") && !is_cmd("VOL"));
-        for (args, days) in [
-            ("vol", 252),
-            ("vol 60", 60),
-            ("vol -d 60", 60),
-            ("vol -n 60", 60),
-            ("vol -m 1", 21),
-            ("vol -m 36", 756),
-            ("vol --years 2", 504),
+        for (args, window, label) in [
+            ("vol", 20, "20일"),
+            ("vol 60", 60, "60일"),
+            ("vol -d 60", 60, "60일"),
+            ("vol -n 60", 60, "60일"),
+            ("vol -m 3", 63, "3개월"),
+            ("vol -m 36", 756, "36개월"),
+            ("vol --years 2", 504, "2년"),
         ] {
-            assert_eq!(parse(args).unwrap(), Some(Opts { days }), "{args}");
+            assert_eq!(parse(args).unwrap(), Some(Opts { window, label: label.into() }), "{args}");
         }
         assert_eq!(parse("vol --help").unwrap(), None);
         for bad in [
             "vol -d",
             "vol -m x",
-            "vol -d 19",
+            "vol -d 4",
             "vol 757",
             "vol -y 4",
             "vol -y 0",
@@ -340,27 +347,28 @@ mod tests {
     #[test]
     fn index_level_follows_history() {
         for (last, name) in [(12.0, "● 평온"), (42.0, "● 주의"), (60.0, "● 불안")] {
-            let s = render_index("코스피", &series(900, last), 250, &view(90, false)).unwrap();
+            let s = render_index("코스피", &series(900, last), &opts(60), &view(90, false)).unwrap();
+            assert!(s.contains("코스피 60일 변동성"), "{s}");
             assert!(s.contains(name) && s.contains(&format!("◀ {last:.1}%")) && s.contains("최근 3년의"), "{s}");
         }
-        assert!(render_index("코스피", &series(100, 12.0), 250, &view(90, false))
+        assert!(render_index("코스피", &series(100, 12.0), &opts(60), &view(90, false))
             .unwrap()
             .contains("최근 100거래일의"));
-        assert!(render_index("코스피", &series(30, 12.0), 250, &view(90, false)).is_err());
+        assert!(render_index("코스피", &series(30, 12.0), &opts(60), &view(90, false)).is_err());
     }
 
     #[test]
     fn colors_and_width() {
         for width in [60, 80, 200] {
-            for days in [20, 250, 750] {
-                let s = render_index("나스닥", &series(900, 60.0), days, &view(width, true)).unwrap();
+            for days in [20, 252, 756] {
+                let s = render_index("나스닥", &series(900, 60.0), &opts(days), &view(width, true)).unwrap();
                 assert!(s.contains("\x1b[31m") && s.contains("\x1b[32m"), "{s}");
                 for l in s.lines().skip(2) {
                     assert!(vis_w(l) <= width.min(MAX_WIDTH), "{width} {days}: {l}");
                 }
             }
         }
-        assert!(!render_index("나스닥", &series(900, 60.0), 250, &view(80, false)).unwrap().contains('\x1b'));
+        assert!(!render_index("나스닥", &series(900, 60.0), &opts(60), &view(80, false)).unwrap().contains('\x1b'));
     }
 
     #[test]

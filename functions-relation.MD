@@ -14,7 +14,7 @@ flowchart TD
         RS --> AM[apply_message]
         AM --> BV[box_view]
         BV --> R[render / screen]
-        D -->|--rank| RR[rank::parse_args → rank::run]
+        D -->|rank| RR[rank::parse_args → rank::run]
         D -->|chart| CR[chart::parse_args → chart::run]
         D -->|histo| HR[histo::parse_args → histo_toss::run]
         D -->|prob| PR[prob_toss::parse_args → prob_toss::run]

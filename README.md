@@ -79,7 +79,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | `toss-ticker watch add 005930` | 관심종목 추가 (`rm`, `list`, `clear`) |
 | `toss-ticker watch pick` | [증권사 추천 종목](docs/toss-ticker.md#증권사-추천-종목-자동-반영)으로 관심종목 자동 편집 (`--dry-run` 미리 보기) |
 | `toss-ticker chart 005930` | 가격 차트 (`-m` 분봉) |
-| `toss-ticker --rank KR gainers` | 시장 순위 |
+| `toss-ticker rank KR --gainers` | 시장 순위 |
 
 **지표와 확률**
 

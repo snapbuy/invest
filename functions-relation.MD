@@ -21,6 +21,7 @@ flowchart TD
         D -->|mon| MN[montecarlo::parse_args → mon_toss::run]
         D -->|vol| VO[volatility::parse_args → vol::run]
         D -->|sml| SR[sml_toss::parse_args → sml_toss::run]
+        D -->|corl map| CM[covcorl::parse_args → covcorl_toss::run → corrmap::render]
         D -->|frontier| FR[covcorl::parse_args → covcorl_toss::run → frontier::render]
         D -->|lasso| LS[lasso::parse_args → lasso_toss::run → lasso::report]
         D -->|bol| BOL[bol_toss::parse_args → bol_toss::run]

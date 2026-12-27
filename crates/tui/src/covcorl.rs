@@ -14,7 +14,7 @@ use tossinvest_core::watchlist::{self, Market};
 
 use crate::sml::{DEFAULT_RF_KR, DEFAULT_RF_US};
 use crate::text::{clip, pad, rpad};
-use crate::{cluster, frontier};
+use crate::{cluster, corrmap, frontier};
 
 pub const DEFAULT_DAYS: usize = 250;
 pub const MIN_DAYS: usize = 10;
@@ -26,13 +26,17 @@ const CODE_W: usize = 8;
 pub const USAGE: &str = "\
 사용법: toss-ticker cov  [기간] <종목1> <종목2> [종목...]    공분산 표
         toss-ticker corl [기간] <종목1> <종목2> [종목...]    상관계수 표
-        toss-ticker cov|corl [--kr|--us] [기간] --top N   시가총액 상위 N종목끼리
+        toss-ticker corl map [기간] <종목1> <종목2> [종목...]    상관계수 히트맵
+        toss-ticker cov|corl|corl map [--kr|--us] [기간] --top N   시가총액 상위 N종목끼리
 
   전일 대비 종가 수익률로 종목들 간의 공분산(cov)·상관계수(corl)를 계산합니다.
     cov   단위는 %² (수익률을 %로 계산. 소수 수익률 기준 값은 ÷10,000). 대각선은 그 종목의 분산(σ²)
     corl  -1~+1. +1에 가까울수록 같이 움직이고, 0이면 무관, -면 반대로 움직입니다
           3종목 이상이면 같이 움직이는 종목끼리 묶어, 표를 묶음 순서로 놓고 아래에 묶음 목록을 적습니다
           (묶음 사이 상관계수 평균이 0.5 이상이면 합치는 계층적 군집화. 지난 기간의 관계일 뿐 업종 분류가 아닙니다)
+    corl map  상관계수를 색으로 칠합니다. 같이 움직이면 빨강, 반대면 파랑, 무관하면 회색이고 강할수록 밝습니다
+          종목 순서와 묶음 목록은 corl과 같습니다. 열 번호는 왼쪽 종목 번호이고, 창이 좁으면 숫자 없이 색만 칠합니다
+          map은 corl 바로 뒤에 적습니다
     기간  최근 N거래일 (10~1000, 기본 250). corl 20 005930 000660 = 최근 20거래일 (20일, -n 20도 같음)
           여러 개 적으면 기간마다 표를 하나씩 보여 줍니다 (corl 10 20 60 …)
     종목  국내 6자리 코드(005930) 또는 해외 티커(NVDA) 2개 이상. 쉼표나 공백으로 구분
@@ -54,6 +58,7 @@ pub const USAGE: &str = "\
       toss-ticker corl 20 005930 000660 NVDA
       toss-ticker corl 10일 20일 60일 005930 000660
       toss-ticker corl --kr --top 20
+      toss-ticker corl map 60 --us --top 30
       toss-ticker cov --us 60 --top 30";
 
 // ───────────────────────── 옵션 ─────────────────────────
@@ -62,6 +67,8 @@ pub const USAGE: &str = "\
 pub enum Kind {
     Cov,
     Corl,
+    /// `corl map`: 상관계수를 색으로
+    CorlMap,
     Frontier(frontier::Params),
 }
 
@@ -99,10 +106,15 @@ pub fn as_days(a: &str) -> Option<usize> {
     (!n.is_empty() && n.len() < 6 && n.bytes().all(|b| b.is_ascii_digit())).then(|| n.parse().ok()).flatten()
 }
 
-/// args[0]은 "cov", "corl" 또는 "frontier". 도움말이면 Ok(None)
+/// args[0]은 "cov", "corl"(뒤에 "map"이 올 수 있음) 또는 "frontier". 도움말이면 Ok(None)
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     let mut kind = args.first().and_then(|a| Kind::of(a)).ok_or_else(|| anyhow!("{USAGE}"))?;
     let usage = kind.usage();
+    // 기간·종목과 섞이지 않게 corl 바로 뒤의 소문자 map만 히트맵으로 본다 (MAP은 티커로 남긴다)
+    let map = kind == Kind::Corl && args.get(1).is_some_and(|a| a == "map");
+    if map {
+        kind = Kind::CorlMap;
+    }
     let mut symbols: Vec<String> = Vec::new();
     let mut days: Vec<usize> = Vec::new();
     let mut add_days = |s: &str| -> Result<()> {
@@ -117,7 +129,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     let has_top = args.iter().any(|a| a == "--top");
     let mut top: Option<usize> = None;
     let mut market: Option<Market> = None;
-    let mut it = args[1..].iter();
+    let mut it = args[1 + usize::from(map)..].iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "-h" | "--help" => return Ok(None),
@@ -209,15 +221,20 @@ pub fn report(
             let m: Vec<Vec<_>> = covariance(&rets.series).iter().map(|r| r.iter().map(text).collect()).collect();
             head("일간 수익률 공분산", " · 단위 %², 대각선은 분산") + &matrix(&codes, names, &m, width, color)
         }
-        Kind::Corl => {
-            let text = |v: &Option<f64>| v.map(|v| (format!("{v:.3}"), v));
+        Kind::Corl | Kind::CorlMap => {
             let corr = correlation(&covariance(&rets.series));
             // 같이 움직이는 종목이 표에서 붙어 있게 묶음 순서로 늘어놓는다. 2종목이면 묶을 것이 없다
             let groups = if codes.len() > 2 { cluster::groups(&corr) } else { vec![vec![0, 1]] };
             let order = groups.concat();
             let sorted: Vec<&str> = order.iter().map(|&i| codes[i]).collect();
-            let m: Vec<Vec<_>> = order.iter().map(|&i| order.iter().map(|&j| text(&corr[i][j])).collect()).collect();
-            let table = head("일간 수익률 상관계수", "") + &matrix(&sorted, names, &m, width, color);
+            let m: Vec<Vec<_>> = order.iter().map(|&i| order.iter().map(|&j| corr[i][j]).collect()).collect();
+            let table = if kind == Kind::CorlMap {
+                head("일간 수익률 상관계수 히트맵", "") + &corrmap::render(&sorted, names, &m, width, color)
+            } else {
+                let text = |v: &Option<f64>| v.map(|v| (format!("{v:.3}"), v));
+                let cells: Vec<Vec<_>> = m.iter().map(|r| r.iter().map(text).collect()).collect();
+                head("일간 수익률 상관계수", "") + &matrix(&sorted, names, &cells, width, color)
+            };
             if codes.len() > 2 {
                 table + &cluster::render(&groups, &corr, &codes, names, width, color)
             } else {
@@ -363,6 +380,14 @@ mod tests {
         {
             assert!(parse_args(&a(bad)).is_err(), "{bad}");
         }
+        // 히트맵은 corl 바로 뒤의 소문자 map만
+        let o = top("corl map 60 --us --top 30");
+        assert_eq!((o.kind, o.top, o.days), (Kind::CorlMap, Some((Market::Us, 30)), vec![60]));
+        assert_eq!(top("corl map NVDA AAPL").symbols, a("NVDA AAPL"));
+        let o = top("corl MAP NVDA");
+        assert_eq!((o.kind, o.symbols), (Kind::Corl, a("MAP NVDA")));
+        assert!(parse_args(&a("corl map --help")).unwrap().is_none());
+        assert!(parse_args(&a("corl map")).is_err() && parse_args(&a("corl map NVDA")).is_err());
         // 대문자는 티커로 남긴다
         assert_eq!(Kind::of("COV"), None);
     }
@@ -393,6 +418,11 @@ mod tests {
         assert!(t.contains("1. (1.00) AAA, BBB") && t.contains("묶이지 않음: ZZZ"), "{t}");
         // 열도 같은 순서라 대각선은 늘 1
         assert!(t.lines().nth(row("BBB")).unwrap().split_whitespace().nth(2) == Some("1.000"), "{t}");
+        // 히트맵도 같은 순서와 묶음 목록
+        let h = report(Kind::CorlMap, 12, &stocks, &HashMap::new(), &[], 200, false).unwrap();
+        let at = |c: &str| h.lines().position(|l| l.contains(&format!(" {c} "))).unwrap();
+        assert!(at("AAA") < at("BBB") && at("BBB") < at("ZZZ"), "{h}");
+        assert!(h.contains("히트맵") && h.contains("1. (1.00) AAA, BBB"), "{h}");
         // 공분산 표는 입력 순서 그대로, 2종목이면 묶음 목록이 없다
         let cov = report(Kind::Cov, 12, &stocks, &HashMap::new(), &[], 200, false).unwrap();
         assert!(

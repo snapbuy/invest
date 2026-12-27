@@ -2,6 +2,7 @@
 //!
 //! - [`candle`]: 봉(OHLCV) 하나
 //! - [`date`]: 날짜 변환, 시장별 현지 시각과 장 시간
+//! - [`dividend`]: 배당 지급 내역과 연도별 합계
 //! - [`file`]: 임시 파일에 쓰고 바꿔 넣는 파일 저장
 //! - [`finance`]: 재무 자료형 (현금흐름표, 종목 정보, EPS)
 //! - [`home`]: 설정·캐시를 두는 홈 폴더
@@ -17,6 +18,7 @@
 
 pub mod candle;
 pub mod date;
+pub mod dividend;
 pub mod file;
 pub mod finance;
 pub mod home;

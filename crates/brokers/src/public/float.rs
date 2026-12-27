@@ -29,7 +29,7 @@ impl Session {
         Self::open_at(http, COOKIE_URL, API).await
     }
 
-    async fn open_at(http: &reqwest::Client, cookie_url: &str, api: &str) -> Result<Self> {
+    pub(super) async fn open_at(http: &reqwest::Client, cookie_url: &str, api: &str) -> Result<Self> {
         let resp = http.get(cookie_url).header(USER_AGENT, UA).send().await.context("야후 쿠키 요청 실패")?;
         let cookies: Vec<&str> = resp
             .headers()
@@ -67,7 +67,7 @@ impl Session {
     /// 한 종목의 유통주식수. 국내는 첫 거래소 심볼에 없으면 다른 쪽도 시도
     pub async fn floating(&self, http: &reqwest::Client, code: &str, kosdaq: bool) -> Result<FloatShares> {
         for sym in yahoo_symbols(code, kosdaq) {
-            match self.key_statistics(http, &sym).await {
+            match self.summary(http, &sym, "defaultKeyStatistics").await {
                 Ok(v) => {
                     if let Some((floating, outstanding, total)) = parse_counts(&v) {
                         return FloatShares::new(floating, outstanding, total)
@@ -81,12 +81,13 @@ impl Session {
         Err(anyhow!("야후에 유통주식수 없음"))
     }
 
-    async fn key_statistics(&self, http: &reqwest::Client, sym: &str) -> Result<Value> {
+    /// quoteSummary 응답. `modules`는 쉼표로 이은 항목 묶음 이름
+    pub(super) async fn summary(&self, http: &reqwest::Client, sym: &str, modules: &str) -> Result<Value> {
         let path = format!("/v10/finance/quoteSummary/{sym}");
         with_retry(Retry::READ, || async {
             let resp = http
                 .get(format!("{}{path}", self.api))
-                .query(&[("modules", "defaultKeyStatistics"), ("crumb", &self.crumb)])
+                .query(&[("modules", modules), ("crumb", &self.crumb)])
                 .header(USER_AGENT, UA)
                 .header(COOKIE, &self.cookie)
                 .send()

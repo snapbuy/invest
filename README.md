@@ -61,17 +61,17 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 
 ## 처음 써 보기
 
-위에서 등록한 단축 명령으로 적었습니다. `tt`는 `toss-ticker`, `to`는 `toss-order`, `kt`는 `kiwoom-ticker`, `ko`는 `kiwoom-order`입니다.
-단축 명령을 등록하지 않았다면 원래 이름으로 실행하세요.
-1~3번은 주문을 보내지 않으니 편하게 눌러 봐도 됩니다.
+토스증권 기준입니다. **키움증권은 `tt`를 `kt`로, `to`를 `ko`로** 바꾸면 되고 나머지는 같습니다.
 
-| 순서 | 토스증권 | 키움증권 | 나오는 것 |
-|---|---|---|---|
-| **1. 시세확인** | `tt 005930` | `kt 005930` | 삼성전자 실시간 호가 (Ctrl-C로 종료) |
-| **2. 계좌확인** | `to status` | `ko status` | 잔고, 보유종목, 미체결 주문 (`to`는 `q`로 종료) |
-| **3. 모의실행** | `to buy 005930 1 -p 가격 --dry-run` | `ko buy 005930 1 -p 가격 --dry-run` | 주문 확인 화면과 보낼 요청 (전송 안 함) |
-| **4. 실주문** | `to buy 005930 1 -p 가격` | `ko buy 005930 1 -p 가격` | 확인 화면에서 `y`를 입력하면 **실제 돈으로 주문** |
+| 순서 | 명령 | 결과 |
+|---|---|---|
+| **1. 시세확인** | `tt 005930` | 삼성전자 실시간 호가 |
+| **2. 계좌확인** | `to status` | 잔고, 보유종목, 미체결 주문 |
+| **3. 모의실행** | `to buy 005930 1 -p 가격 --dry-run` | 보낼 주문만 확인 (전송 안 함) |
+| **4. 실주문** | `to buy 005930 1 -p 가격` | `y`를 입력하면 **실제 돈으로 주문** |
 
+- 단축 명령을 등록하지 않았다면 `tt`는 `toss-ticker`, `to`는 `toss-order`, `kt`는 `kiwoom-ticker`, `ko`는 `kiwoom-order`로 실행하세요.
+- 1~3번은 주문을 보내지 않습니다. 실시간 화면은 Ctrl-C로 끝냅니다.
 - `005930`은 종목코드입니다. 미국 주식은 `AAPL`처럼 티커를 씁니다. 1은 수량입니다.
 - `가격` 자리에는 1번에서 본 현재가와 가까운 값을 숫자로 넣습니다(예: `-p 70000`). **`-p`를 빼면 시장가 주문**이 됩니다.
 - 3번은 가상 돈으로 사고파는 모의투자가 아니라, 주문을 보내기 직전에 멈추는 연습입니다. 체결은 일어나지 않습니다.
@@ -80,24 +80,26 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 
 ## 명령 찾기
 
-하고 싶은 일을 고르면 명령과 옵션을 설명한 문서로 이어집니다.
+하고 싶은 일을 누르면 명령과 옵션을 설명한 문서로 이어집니다.
 
-| 하고 싶은 일 | 명령 | 문서 |
-|---|---|---|
-| 호가·차트·순위 보기, 관심종목 관리 | `tt`, `tt watch`, `tt chart`, `tt rank` | [시세와 관심종목](docs/toss-ticker.md#시세와-관심종목) |
-| 증권사 추천 종목 받기 | `tt watch pick` | [추천 종목 자동 반영](docs/toss-ticker.md#증권사-추천-종목-자동-반영) |
-| 기술 지표 보기 | `tt rsi`, `ma`, `bol`, `sd` | [지표와 확률](docs/toss-ticker.md#지표와-확률) |
-| 오를 확률과 가격 범위 가늠하기 | `tt prob`, `histo`, `mon` | [지표와 확률](docs/toss-ticker.md#지표와-확률) · [몬테카를로](docs/toss-ticker.md#mon-몬테카를로-시뮬레이션) |
-| 시장이 얼마나 흔들리는지 보기 | `tt vol` | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) |
-| 기업 실적과 재무 보기 | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`, `per`, `eps` | [기업 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) |
-| 종목 비교, 포트폴리오 비중 정하기 | `tt sml`, `alpha`, `cov`, `corl`, `frontier`, `lasso` | [종목 비교와 포트폴리오](docs/toss-ticker.md#종목-비교와-포트폴리오) |
-| 토스 계좌·주문 내역 보기 | `to status`, `list`, `log` | [계좌와 주문 조회](docs/toss-order.md#계좌와-주문-조회) |
-| 토스로 사고팔기, 취소하기 | `to buy`, `sell`, `cancel` | [주문과 취소](docs/toss-order.md#주문과-취소) |
-| 산 뒤 자동으로 익절하기 | `to take-profit`, `sd`, `sdma`(수량을 빼면 **매수가능 금액 전부** 매수) | [자동 익절](docs/toss-order.md#자동-익절) |
-| 매매 전략 신호 보기, 백테스트, 전략 주문 | `to signal`, `backtest`, `strategy` | [매매 전략](docs/toss-order.md#매매-전략-이동평균-교차) |
-| 키움으로 시세와 지표 보기 | `kt`, `kt sml`, `prob`, `sd`, `ma` | [kiwoom-ticker](docs/kiwoom-ticker.md) |
-| 키움 계좌 보기, 사고팔기 | `ko status`, `balance`, `buy`, `sell`, `cancel`, `log`, `sdma`(수량을 빼면 **살 수 있는 만큼 전부** 매수) | [kiwoom-order](docs/kiwoom-order.md) |
-| 결과를 모르는 주문 풀기 | `to resolve`, `ko resolve` | [주문 확인과 복구](docs/order-recovery.md) |
+| 하고 싶은 일 | 명령 |
+|---|---|
+| [시세·차트·순위, 관심종목](docs/toss-ticker.md#시세와-관심종목) | `tt`, `tt watch`, `tt chart`, `tt rank` |
+| [증권사 추천 종목](docs/toss-ticker.md#증권사-추천-종목-자동-반영) | `tt watch pick` |
+| [기술 지표](docs/toss-ticker.md#지표와-확률) | `tt rsi`, `ma`, `bol`, `sd` |
+| [수익 확률과 가격 범위](docs/toss-ticker.md#지표와-확률) | `tt prob`, `histo`, `mon` |
+| [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
+| [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`, `per`, `eps` |
+| [종목 비교와 포트폴리오](docs/toss-ticker.md#종목-비교와-포트폴리오) | `tt sml`, `alpha`, `cov`, `corl`, `frontier`, `lasso` |
+| [토스 계좌와 주문 내역](docs/toss-order.md#계좌와-주문-조회) | `to status`, `list`, `log` |
+| [토스 매수·매도·취소](docs/toss-order.md#주문과-취소) | `to buy`, `sell`, `cancel` |
+| [토스 자동 익절](docs/toss-order.md#자동-익절) | `to take-profit`, `sd`, `sdma` |
+| [매매 전략과 백테스트](docs/toss-order.md#매매-전략-이동평균-교차) | `to signal`, `backtest`, `strategy` |
+| [키움 시세와 지표](docs/kiwoom-ticker.md) | `kt`, `kt sml`, `prob`, `sd`, `ma` |
+| [키움 계좌와 주문](docs/kiwoom-order.md) | `ko status`, `balance`, `buy`, `sell`, `cancel`, `log`, `sdma` |
+| [결과를 모르는 주문 풀기](docs/order-recovery.md) | `to resolve`, `ko resolve` |
+
+`sdma`는 수량을 빼면 **살 수 있는 금액 전부**로 매수하니 주의하세요.
 
 터미널에서는 `tt rsi --help`처럼 명령 뒤에 `--help`를 붙이면 옵션이 나옵니다. 주문 프로그램은 `to`나 `ko`만 입력하면 사용법 전체가 나옵니다.
 

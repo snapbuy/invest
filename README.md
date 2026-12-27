@@ -91,7 +91,20 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | `toss-ticker sd 005930` | σ 익절 목표가 |
 | `toss-ticker prob 005930` | 목표 수익 확률 |
 | `toss-ticker histo 005930` | 수익률 분포 |
-| `toss-ticker mon 005930` | 몬테카를로 시뮬레이션: 앞으로의 가격 범위와 손익 확률 ([사용법](docs/toss-ticker.md#mon-몬테카를로-시뮬레이션)) |
+| `toss-ticker mon 005930` | 몬테카를로 시뮬레이션 (아래 안내) |
+
+**몬테카를로 시뮬레이션** ([옵션과 결과 읽는 법](docs/toss-ticker.md#mon-몬테카를로-시뮬레이션))
+
+최근 250거래일의 하루 등락을 무작위로 다시 뽑아 앞으로의 가격 경로 10,000개를 만듭니다. 예상 가격 범위 그림과 이익일 확률, 나쁜 5%일 때의 손실, 최대 낙폭을 보여 줍니다.
+
+| 명령 | 내용 |
+|---|---|
+| `toss-ticker mon NVDA` | 앞으로 20거래일 |
+| `toss-ticker mon 005930 -d 60` | 앞으로 60거래일 |
+| `toss-ticker mon NVDA -t 10 -s 5` | +10% 목표와 -5% 손절 중 어디에 먼저 닿을지 |
+| `toss-ticker mon NVDA --drift 10` | 1년에 10% 오르는 추세를 넣어서 (기본은 추세 없음) |
+
+최근의 변동성이 이어진다는 가정의 참고치이며 예측이 아닙니다.
 
 **기업 재무** ([결과 읽는 법](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal))
 

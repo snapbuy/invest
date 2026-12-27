@@ -14,7 +14,7 @@ toss-ticker watch                      # 관심종목 실시간 표 (EPS·PER �
 toss-ticker watch kr                   # 위와 같음 (기본 국내 시가총액 상위 30, watch kr add/rm으로 수정, reset으로 되돌림)
 toss-ticker watch us                   # 미국 시가총액 상위 30종목 (watch us add/rm으로 수정, reset으로 되돌림)
 toss-ticker watch pick                 # 국내외 증권사 추천 종목으로 관심종목 자동 편집 (--dry-run 미리 보기, 아래 설명)
-toss-ticker chart 005930               # 가격 차트 (-m 분봉)
+toss-ticker chart 005930               # 가격 차트 (-m 1분봉, 국내·미국. 시각은 한국 시간)
 toss-ticker histo 005930               # 최근 250거래일 전일 대비 종가 수익률 분포 (histo 150 NVDA = 150거래일, -w 구간폭)
 toss-ticker prob 005930               # 지금 사면 1거래일 안에 비용 빼고 +N% 수익·-N% 손절에 닿을 과거 확률 (가격 사다리 표 + 막대, -t 1,2 -s 1,2 -d 거래일)
 toss-ticker mon 005930                # 몬테카를로 시뮬레이션: 앞으로 20거래일의 가격 범위와 손익 확률 (-d 60이면 60거래일, -t 10 -s 5면 목표·손절 중 먼저 닿을 확률)

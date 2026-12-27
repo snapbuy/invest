@@ -5,18 +5,14 @@ use tossinvest_core::date::months_apart;
 use tossinvest_core::finance::{History, Info, Point};
 use tossinvest_core::symbol::{fmt_price, is_kr};
 
-use crate::finance::cashflow::{BOLD, DIM, RST};
+use crate::columns::{center, columns, Bar, COL_W, LABEL_W};
+use crate::finance::cashflow::{BLUE, BOLD, DIM, RED, RST};
 use crate::finance::netprofit::{change, paint};
-use crate::text::{pad, vis_w};
+use crate::text::pad;
 use crate::valuation::Kind;
 
 /// 가장 큰 값과 가장 작은 값(0 포함) 사이의 줄 수
 const HEIGHT: usize = 10;
-/// 왼쪽 줄 이름 폭과 기간 하나의 폭
-const LABEL_W: usize = 13;
-const COL_W: usize = 11;
-const BAR_W: usize = 5;
-const EIGHTHS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 
 /// 값의 종류와 통화: 막대 길이와 글자를 정한다
 struct Scale<'a> {
@@ -52,13 +48,8 @@ fn money(v: f64, currency: &str) -> String {
     format!("{sign}{mark}{}", fmt_price(v.abs(), currency == "KRW"))
 }
 
-fn center(s: &str, w: usize) -> String {
-    let left = w.saturating_sub(vis_w(s)) / 2;
-    pad(&format!("{}{s}", " ".repeat(left)), w)
-}
-
 /// "▲12.3%"와 올랐는지. 기호가 방향을 나타내므로 비율의 부호는 뗀다
-fn arrow(prev: f64, cur: f64) -> (String, Option<bool>) {
+pub(crate) fn arrow(prev: f64, cur: f64) -> (String, Option<bool>) {
     let c = change(prev, cur);
     let text = c.text.trim_start_matches(['+', '-']);
     if prev == cur {
@@ -91,66 +82,23 @@ fn change_row(label: &str, list: &[Point], gap: i32, u: &Scale, color: bool) -> 
 }
 
 /// 막대. 흑자는 0선 위로, 적자는 아래로 뻗고 값은 막대 끝에 적는다
-fn columns(list: &[Point], u: &Scale, color: bool) -> String {
-    let hi = list.iter().map(|p| u.height(p.value)).fold(0.0, f64::max);
-    let lo = -list.iter().map(|p| u.height(p.value)).fold(0.0, f64::min);
-    // 한 줄을 8칸으로 나눈 길이. 0이 아닌 값은 한 칸이라도 그린다
-    let len = |v: f64| {
-        let n = (v.abs() / (hi + lo) * (HEIGHT * 8) as f64).round() as usize;
-        n.max(usize::from(v != 0.0))
+fn bars(list: &[Point], u: &Scale, color: bool) -> String {
+    let bar = |p: &Point| Bar {
+        value: u.height(p.value),
+        fill: if p.estimate { '░' } else { '█' },
+        color: match (color, p.value >= 0.0) {
+            (false, _) => "",
+            (true, true) => RED,
+            (true, false) => BLUE,
+        },
+        tip: Some(u.text(p.value)),
     };
-    let (up, down) = (len(hi).div_ceil(8), len(lo).div_ceil(8));
-    let mut out = String::new();
-    let mut line = |cell: &dyn Fn(&Point) -> String| {
-        let row: String = list.iter().map(cell).collect();
-        // 모두 적자면 0선 위에 그릴 것이 없다
-        if !row.trim().is_empty() {
-            out += &format!("{}{}\n", " ".repeat(LABEL_W), row.trim_end());
-        }
-    };
-    let value = |p: &Point| center(&u.text(p.value), COL_W);
-    let bar = |p: &Point, c: char| {
-        let c = if p.estimate { '░' } else { c };
-        paint(&center(&c.to_string().repeat(BAR_W), COL_W), p.value >= 0.0, color)
-    };
-    let blank = || " ".repeat(COL_W);
-    // 위쪽: 값 한 줄 + 막대 up줄
-    for r in (0..=up).rev() {
-        line(&|p| {
-            if u.height(p.value) < 0.0 {
-                return blank();
-            }
-            let n = len(u.height(p.value));
-            match n.div_ceil(8) {
-                top if r == top => value(p),
-                top if r < top => bar(p, EIGHTHS[(n - r * 8).min(8) - 1]),
-                _ => blank(),
-            }
-        });
-    }
-    line(&|_| "─".repeat(COL_W));
-    if down > 0 {
-        for r in 0..=down {
-            line(&|p| {
-                if u.height(p.value) >= 0.0 {
-                    return blank();
-                }
-                let n = len(p.value);
-                match n.div_ceil(8) {
-                    end if r == end => value(p),
-                    // 아래로 자라는 1/8 글자는 없어 반 칸까지만 나눈다
-                    end if r < end => bar(p, if n - r * 8 <= 4 { '▀' } else { '█' }),
-                    _ => blank(),
-                }
-            });
-        }
-    }
-    out
+    columns(&list.iter().map(|p| vec![Some(bar(p))]).collect::<Vec<_>>(), HEIGHT)
 }
 
 fn section(title: &str, list: &[Point], u: &Scale, rows: &[(&str, i32)], color: bool) -> String {
     let (bold, rst) = if color { (BOLD, RST) } else { ("", "") };
-    let mut out = format!("\n{bold}{title}{rst}\n{}", columns(list, u, color));
+    let mut out = format!("\n{bold}{title}{rst}\n{}", bars(list, u, color));
     let months: String =
         list.iter().map(|p| center(&format!("{}{}", p.month, if p.estimate { "(E)" } else { "" }), COL_W)).collect();
     out += &format!("{}{}\n", " ".repeat(LABEL_W), months.trim_end());

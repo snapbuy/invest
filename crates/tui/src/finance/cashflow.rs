@@ -14,6 +14,7 @@ use crate::text::{pad, rpad};
 
 pub const USAGE: &str = "\
 사용법: toss-ticker cash <종목...> [-q]
+        toss-ticker cash chart <종목...>
 
   기업의 현금흐름표를 종목마다 출력합니다.
     표      연간 최근 4년 + 최근 4분기 합, 그리고 최근 5분기
@@ -29,10 +30,13 @@ pub const USAGE: &str = "\
   은행·보험·증권사는 예금·대출·운용자산이 영업현금에 섞여서 일반 기업처럼 읽으면 안 됩니다.
   자료: 야후 파이낸스(현금흐름표), 네이버 증권(종목명·시가총액). 토스 자격증명 없이 됩니다.
 
+  chart: 영업·투자·재무 현금흐름과 FCF를 나란히 세운 막대그래프와 증감률로 보여 줍니다.
+
   종목: 국내 6자리 코드(005930) 또는 해외 티커(AAPL). 쉼표나 공백으로 여러 개. ETF는 없음.
 
   예: toss-ticker cash 005930
-      toss-ticker cash NVDA AAPL -q";
+      toss-ticker cash NVDA AAPL -q
+      toss-ticker cash chart 005930";
 
 /// 막대 한쪽(+ 또는 -)의 최대 칸 수
 const BAR: usize = 24;

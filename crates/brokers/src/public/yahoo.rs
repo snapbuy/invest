@@ -116,24 +116,33 @@ pub const EPS_FIELDS: [&str; 2] = ["DilutedNIAvailtoComStockholders", "OrdinaryS
 
 pub const PER_FIELDS: [&str; 1] = ["PeRatio"];
 
+/// 막 발표해 최근 4분기 합에만 들어간 분기. 합에서 앞 세 분기를 빼 구한다.
+/// 분기 자료가 이미 최신이거나 앞 세 분기가 이어져 있지 않으면 None
+pub fn newest_quarter(items: &Items) -> Option<Period> {
+    let t = items.trailing.as_ref()?;
+    let last = items.quarterly.last_chunk::<3>()?;
+    let adjacent = |a: &str, b: &str| months_apart(a, b) == Some(3);
+    if !(last.windows(2).all(|w| adjacent(&w[0].date, &w[1].date)) && adjacent(&last[2].date, &t.date)) {
+        return None;
+    }
+    let values = t.values.iter().filter_map(|(name, sum)| {
+        let known = last.iter().map(|p| p.get(name)).sum::<Option<f64>>()?;
+        Some((name.clone(), sum - known))
+    });
+    let values = values.collect();
+    Some(Period { date: t.date.clone(), label: month(&t.date).to_string(), values, ..Default::default() })
+}
+
 /// 야후 응답 → 순이익 ÷ 주식수로 셈한 EPS 추이. `class_ratio`는 주식수 기준 주식 1주가 이 종목 몇 주인지
 ///
-/// 막 발표한 분기는 최근 4분기 합만 먼저 올라오기도 해서, 합에서 앞 세 분기를 빼 채운다
-/// (주식수는 바로 앞 분기 것).
+/// 막 발표한 분기는 [`newest_quarter`]로 채운다 (주식수는 바로 앞 분기 것).
 pub fn parse_eps_history(v: &Value, class_ratio: f64) -> Option<History> {
     let [income, shares] = EPS_FIELDS;
     let mut items = parse_items(v, income)?;
-    let newest = items.trailing.as_ref().and_then(|t| {
-        let last = items.quarterly.last_chunk::<3>()?;
-        let adjacent = |a: &str, b: &str| months_apart(a, b) == Some(3);
-        let joined = last.windows(2).all(|w| adjacent(&w[0].date, &w[1].date)) && adjacent(&last[2].date, &t.date);
-        let known: f64 = last.iter().filter_map(|p| p.get(income)).sum();
-        let mut q = Period { date: t.date.clone(), label: month(&t.date).to_string(), ..Default::default() };
-        q.values.insert(income.into(), t.get(income)? - known);
-        q.values.insert(shares.into(), last[2].get(shares)?);
-        joined.then_some(q)
-    });
-    items.quarterly.extend(newest);
+    if let (Some(mut q), Some(before)) = (newest_quarter(&items), items.quarterly.last()) {
+        q.fill_from(before, &[shares]);
+        items.quarterly.push(q);
+    }
     let points = |list: &[Period]| -> Vec<Point> {
         list.iter()
             .filter_map(|p| {
@@ -283,6 +292,9 @@ mod tests {
         // 앞 세 분기가 이어져 있지 않으면 채우지 않는다
         let h = parse_eps_history(&quarters("2025-10-31"), 1.0).unwrap();
         assert_eq!(h.quarterly.last().unwrap().month, "2026-07");
+        // 세 분기 가운데 하나라도 값이 없는 항목(주식수)은 채우지 않는다
+        let q = newest_quarter(&parse_items(&quarters("2026-01-31"), EPS_FIELDS[0]).unwrap()).unwrap();
+        assert_eq!((q.get(EPS_FIELDS[0]), q.get(EPS_FIELDS[1])), (Some(40.0), None));
     }
 
     #[test]

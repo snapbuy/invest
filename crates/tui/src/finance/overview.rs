@@ -16,6 +16,7 @@ use crate::text::pad;
 
 pub const USAGE: &str = "\
 사용법: toss-ticker fds <종목...>
+        toss-ticker fds chart <종목...>
 
   기업의 재무 상태를 한 화면에 요약합니다. 연간 최근 4년 + 최근 4분기 합.
     성장·이익  매출, 영업이익, 순이익과 성장률·이익률
@@ -29,10 +30,14 @@ pub const USAGE: &str = "\
   은행·보험·증권사는 예금·보험금이 현금흐름과 부채에 섞여 있어 현금·투자 줄과 순현금을 빼고 보여 줍니다.
   자료: 야후 파이낸스(재무제표), 네이버 증권(종목명·시가총액). 토스 자격증명 없이 됩니다.
 
+  chart: 이익, 현금흐름, 재무상태의 연간 변화를 막대그래프 세 개와 증감률로 보여 줍니다.
+    국내 종목은 네이버 증권의 다음 추정치(E)가 있으면 함께 나옵니다.
+
   종목: 국내 6자리 코드(005930) 또는 해외 티커(AAPL). 쉼표나 공백으로 여러 개. ETF는 없음.
 
   예: toss-ticker fds 005930
-      toss-ticker fds NVDA AAPL";
+      toss-ticker fds NVDA AAPL
+      toss-ticker fds chart 005930";
 
 pub const FLOWS: [&str; 6] =
     [REVENUE, "OperatingIncome", "NetIncome", "OperatingCashFlow", "CapitalExpenditure", "FreeCashFlow"];
@@ -43,7 +48,7 @@ pub fn is_cmd(a: &str) -> bool {
 }
 
 /// 쓴 돈(양수). 야후에는 음수로 들어온다
-fn capex(p: &Period) -> Option<f64> {
+pub(super) fn capex(p: &Period) -> Option<f64> {
     p.get("CapitalExpenditure").map(|x| if x == 0.0 { 0.0 } else { -x })
 }
 
@@ -176,7 +181,7 @@ fn summary(s: &Items, columns: &[Period], info: &Info, u: &Unit) -> Vec<(&'stati
 
 /// 연간 열 + 최근4분기 열. 최근4분기에는 가장 최근 분기 말의 대차대조표를 합친다.
 /// 두 번째 값은 그 분기 이름
-fn columns(s: &Items) -> (Vec<Period>, Option<String>) {
+pub(super) fn columns(s: &Items) -> (Vec<Period>, Option<String>) {
     let mut out = s.annual.clone();
     let mut state = None;
     if let Some(t) = &s.trailing {

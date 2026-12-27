@@ -6,8 +6,6 @@
 [빠른 시작](#빠른-시작) · [처음 써 보기](#처음-써-보기) · [명령 찾기](#명령-찾기) · [문제 해결](#문제-해결) · [문서](#문서) · [개발](#개발)
 
 <img width="100%" alt="tossinvest 실행 화면 1" src="https://github.com/user-attachments/assets/bb607e88-385d-485e-b5c1-b23438569bce" />
-<img width="100%" alt="tossinvest 실행 화면 2" src="https://github.com/user-attachments/assets/871933ba-c8d6-496a-b162-23a7acd6f2ec" />
-<img width="2032" height="1192" alt="Screenshot 2026-12-27 at 16 28 36" src="https://github.com/user-attachments/assets/7a18120d-50a8-4f0f-bf1a-d40463d892a5" />
 <img width="2032" height="1192" alt="Screenshot 2026-12-27 at 17 43 03" src="https://github.com/user-attachments/assets/027b5f21-c3d3-4cd1-bddd-cf0adc229854" />
 
 

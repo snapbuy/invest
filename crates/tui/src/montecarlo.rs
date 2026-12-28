@@ -9,9 +9,13 @@ use tossinvest_analytics::montecarlo::{Drift, Model};
 use tossinvest_core::symbol::normalize_code;
 use tossinvest_core::watchlist;
 
+pub mod account;
 pub mod render;
 
 pub use render::{render, render_minutes, View};
+
+const RED: &str = "\x1b[31m";
+const BLUE: &str = "\x1b[34m";
 
 const DEFAULT_DAYS: usize = 250;
 const MIN_DAYS: usize = 60;
@@ -28,6 +32,7 @@ const MAX_TICK_PATHS: usize = 20_000;
 pub const USAGE: &str = "\
 사용법: toss-ticker mon <종목...> [옵션]          앞으로 며칠
         toss-ticker mon <종목> -tick [-m 분] [옵션]   앞으로 몇 분, 실시간 체결마다 다시 계산
+        toss-ticker mon account [옵션]            내 토스 계좌 전체 (자세한 옵션은 mon account --help)
 
   종목의 몬테카를로 시뮬레이션. 최근 하루 등락을 무작위로 다시 뽑아 앞으로의 가격 경로를 10,000개 만들고,
   날짜별 가격 범위와 손익 확률을 보여 줍니다.
@@ -103,6 +108,10 @@ fn pct(s: &str, name: &str, lo: f64, hi: f64) -> Result<f64> {
     x.ok_or_else(|| anyhow!("{name}는 {lo}보다 크고 {hi}보다 작은 숫자(%)입니다: {s}"))
 }
 
+fn parse_drift(s: &str) -> Result<Drift> {
+    Ok(if s == "hist" { Drift::History } else { Drift::Annual(pct(s, "--drift(또는 hist)", -100.0, 1000.0)?) })
+}
+
 /// args[0]은 "mon". 도움말이면 Ok(None)
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     let mut o = Opts {
@@ -143,14 +152,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
                 let v = value()?;
                 o.fee = Some(if v.trim_end_matches('%') == "0" { 0.0 } else { pct(v, "--fee", 0.0, 50.0)? });
             }
-            "--drift" => {
-                let v = value()?;
-                o.drift = if v == "hist" {
-                    Drift::History
-                } else {
-                    Drift::Annual(pct(v, "--drift(또는 hist)", -100.0, 1000.0)?)
-                };
-            }
+            "--drift" => o.drift = parse_drift(value()?)?,
             "--normal" => o.model = Model::Normal,
             "--seed" => {
                 let v = value()?;

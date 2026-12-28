@@ -4,6 +4,7 @@
 
 use tossinvest_core::candle::Candle;
 
+pub mod account;
 pub mod intraday;
 
 /// 하루 등락 표본이 이보다 적으면 시뮬레이션하지 않음

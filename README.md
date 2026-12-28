@@ -90,6 +90,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [증권사 추천 종목](docs/toss-ticker.md#증권사-추천-종목-자동-반영) | `tt watch pick`, `tt map kr --picks` |
 | [기술 지표](docs/toss-ticker.md#지표와-확률) | `tt rsi`, `ma`, `bol`, `sd` |
 | [수익 확률과 가격 범위](docs/toss-ticker.md#지표와-확률) | `tt prob`, `histo`, `mon` |
+| [내 계좌가 크게 줄어들 확률](docs/toss-ticker.md#mon-account-내-계좌-전체) | `tt mon account` |
 | [시장 지도와 추천 종목](docs/toss-ticker.md#map-시장-지도) | `tt map kr`, `tt map us` |
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
 | [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal` |
@@ -106,6 +107,10 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [결과를 모르는 주문 풀기](docs/order-recovery.md) | `to resolve`, `ko resolve` |
 
 `tt map kr`과 `tt map us`는 시가총액 상위 30종목을 크기와 색(상승 빨강, 하락 파랑)으로 실시간 표시합니다. `tt map kr --picks`처럼 `--picks`를 붙이면 지도 아래에 증권사 추천 10종목이 등락률·목표가 여력과 함께 나오고, 지도 안의 추천 종목에는 ★가 붙습니다. 개수는 `--picks 20`처럼 정합니다. `tt map us`도 같습니다. 관심종목까지 추천대로 바꾸려면 `tt watch pick`을 쓰세요.
+
+`tt mon NVDA`는 앞으로 20거래일의 가격 범위와 손익 확률을 그래프와 표로 보여 줍니다. 그래프의 `●`가 지금 위치입니다. `tt mon NVDA -tick`은 앞으로 60분을 실시간 체결마다 다시 계산합니다.
+
+`tt mon account`는 토스 계좌의 보유 종목·현금·환율을 함께 움직여, 계좌가 5%·10%·20% 이상 줄어들 확률과 나쁜 경우에 어느 종목에서 많이 잃는지 보여 줍니다. 조회만 하고 주문은 하지 않습니다. 기간과 폭은 `tt mon account -d 60 -s 15`(60거래일, 15%)처럼 바꾸고, `--no-cash`를 붙이면 현금을 뺍니다. 키움 계좌는 들어가지 않습니다.
 
 재무 명령(`fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`)은 모두 `tt rev chart 005930`처럼 뒤에 `chart`를 붙이면 변화를 막대그래프와 증감률로 보여 줍니다.
 

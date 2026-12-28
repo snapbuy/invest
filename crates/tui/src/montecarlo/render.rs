@@ -6,12 +6,10 @@ use tossinvest_analytics::prob::multiple;
 use tossinvest_core::candle::Candle;
 use tossinvest_core::symbol::{fmt_price, with_commas};
 
-use super::Opts;
+use super::{Opts, BLUE, RED};
 use crate::text::{pad, rpad};
 
 const MAX_WIDTH: usize = 100;
-const RED: &str = "\x1b[31m";
-const BLUE: &str = "\x1b[34m";
 
 pub struct View {
     pub width: usize,
@@ -49,8 +47,8 @@ fn band_at(bands: &[Band], day: f64) -> Band {
     std::array::from_fn(|k| bands[i][k] + (bands[j][k] - bands[i][k]) * day.fract())
 }
 
-/// 왼쪽은 지금까지의 종가, 오른쪽은 앞으로의 가격 범위. 가로 눈금은 양쪽이 같다
-fn fan(closes: &[f64], bands: &[Band], end: &str, v: &View) -> String {
+/// 왼쪽은 지금까지의 종가, 오른쪽은 앞으로의 가격 범위. 가로 눈금은 양쪽이 같다. `here`는 지금 값 옆에 붙일 이름
+pub(super) fn fan(closes: &[f64], bands: &[Band], end: &str, here: &str, v: &View) -> String {
     let (dim, bold, rst) = if v.color { ("\x1b[2m", "\x1b[1m", "\x1b[0m") } else { ("", "", "") };
     let now = closes[closes.len() - 1];
     let hold = bands.len() - 1;
@@ -111,7 +109,7 @@ fn fan(closes: &[f64], bands: &[Band], end: &str, v: &View) -> String {
         let col = if v.color { side } else { "" };
         if r == now_row {
             // 현재가 줄은 점, 선, 가격을 모두 굵게. 중앙값이 같은 줄이어도 현재가를 적는다 (중앙값은 아래 표에)
-            out += &format!("  {dim}{}{rst}{bold}{} ◀ {} 현재가{rst}\n", text(a), text(b), fmt_price(now, v.krw));
+            out += &format!("  {dim}{}{rst}{bold}{} ◀ {} {here}{rst}\n", text(a), text(b), fmt_price(now, v.krw));
             continue;
         }
         out += &format!("  {dim}{}{rst}{col}{}{rst}", text(a), text(b));
@@ -130,7 +128,7 @@ fn fan(closes: &[f64], bands: &[Band], end: &str, v: &View) -> String {
 }
 
 /// 표에 보일 날짜: 기간의 1/4, 1/2, 전체
-fn checkpoints(hold: usize) -> Vec<usize> {
+pub(super) fn checkpoints(hold: usize) -> Vec<usize> {
     let mut v = vec![hold.div_ceil(4), hold.div_ceil(2), hold];
     v.dedup();
     v
@@ -212,7 +210,7 @@ fn draw(s: &Scene, sim: &Sim, v: &View) -> String {
     let (name, what) = s.heading.split_once('\n').unwrap_or((&s.heading, ""));
     let mut out = format!("{bold}{name}{rst} · {what}\n");
     out += &format!("현재가 {bold}{}{rst}  {dim}경로 {paths}개 · {}{rst}\n\n", price(1.0), s.info);
-    out += &fan(s.closes, &sim.bands, &s.end, v);
+    out += &fan(s.closes, &sim.bands, &s.end, "현재가", v);
     out += &format!("  {dim}· 지금까지의 종가  ● 현재가  ━ 중앙값  ▒ 경로의 50%  ░ 경로의 90%{rst}\n\n");
 
     let days = checkpoints(hold);

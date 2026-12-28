@@ -88,14 +88,14 @@ pub struct Opts {
 }
 
 pub fn parse(args: &[String]) -> Result<Opts> {
-    let mut o = Opts { once: false, interval: 30 };
+    let mut o = Opts { once: false, interval: 5 };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--once" => o.once = true,
             "--interval" => {
                 let v = it.next().context("--interval 뒤에 초를 적으세요 (예: --interval 60)")?;
-                o.interval = v.parse().ok().filter(|n| (10..=3600).contains(n)).context("--interval은 10~3600초")?;
+                o.interval = v.parse().ok().filter(|n| (5..=3600).contains(n)).context("--interval은 5~3600초")?;
             }
             _ => bail!("status가 모르는 인자: {a} (쓸 수 있는 것: --once, --interval 초)"),
         }

@@ -179,8 +179,8 @@ pub fn render(h: &History, sim: &Sim, info: &Info, o: &Opts, v: &View) -> String
         h.from,
         h.to
     );
-    out += &fan(&h.past_totals(), &sim.bands, &format!("{}거래일 뒤", o.hold), v);
-    out += &format!("  {dim}· 지금 보유 그대로였다면  ━ 중앙값  ▒ 경로의 50%  ░ 경로의 90%{rst}\n\n");
+    out += &fan(&h.past_totals(), &sim.bands, &format!("{}거래일 뒤", o.hold), "지금", v);
+    out += &format!("  {dim}· 지금 보유 그대로였다면  ● 지금  ━ 중앙값  ▒ 경로의 50%  ░ 경로의 90%{rst}\n\n");
 
     // 날짜별 금액
     let days = checkpoints(o.hold);
@@ -334,6 +334,7 @@ mod tests {
         let s = screen("mon account -t 10", 3, 1e6, false);
         for t in [
             "지금 7,500,000원",
+            "◀ 7,500,000 지금",
             "현금 1,500,000원",
             "환율 1,341.40원",
             "10% 이상 줄어듦 (-750,000원)",

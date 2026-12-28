@@ -183,6 +183,8 @@ fn keep_previous(new: &mut Account, old: Account) -> Vec<String> {
     keep("국내 보유종목", &mut new.kr_holdings, old.kr_holdings);
     keep("외화예수금", &mut new.us_cash, old.us_cash);
     keep("미국 보유종목", &mut new.us_holdings, old.us_holdings);
+    keep("국내 소수점", &mut new.kr_fraction, old.kr_fraction);
+    keep("미국 소수점", &mut new.us_fraction, old.us_fraction);
     if let (Some(n), Some(o)) = (&mut new.today, old.today) {
         keep("국내 미체결", &mut n.kr_open, o.kr_open);
         keep("국내 실현손익", &mut n.kr_realized, o.kr_realized);
@@ -322,14 +324,18 @@ impl Live {
             }
         }
         self.stale = self.account.take().map(|old| keep_previous(&mut new, old)).unwrap_or_default();
-        self.kr.watch(held(&new.kr_holdings, &KR));
+        // 직접 입력한 미국 종목은 거래소를 이미 안다
+        for r in new.us_fraction.iter().flat_map(|v| v[US.rows].as_array()).flatten() {
+            self.exchanges.insert(text(r, "stk_cd").into(), text(r, "stex_tp").into());
+        }
+        self.kr.watch(&held(&new.kr_holdings, &KR) | &held(&new.kr_fraction, &KR));
         self.account = Some(new);
         self.watch_us();
         self.updated = now_hms();
     }
 
     fn us_held(&self) -> BTreeSet<String> {
-        self.account.as_ref().map(|a| held(&a.us_holdings, &US)).unwrap_or_default()
+        self.account.as_ref().map(|a| &held(&a.us_holdings, &US) | &held(&a.us_fraction, &US)).unwrap_or_default()
     }
 
     fn watch_us(&mut self) {
@@ -371,6 +377,8 @@ impl Live {
                     kr_holdings: self.kr.revalued(&a.kr_holdings),
                     us_cash: ok(&a.us_cash),
                     us_holdings: self.us.revalued(&a.us_holdings),
+                    kr_fraction: self.kr.revalued(&a.kr_fraction),
+                    us_fraction: self.us.revalued(&a.us_fraction),
                     today: a.today.as_ref().map(|d| super::Today {
                         kr_open: ok(&d.kr_open),
                         kr_realized: ok(&d.kr_realized),
@@ -550,6 +558,7 @@ mod tests {
     use anyhow::anyhow;
     use serde_json::json;
 
+    use super::super::fraction::as_holdings;
     use super::super::screen::tests::sample;
     use super::*;
 
@@ -595,6 +604,16 @@ mod tests {
         // 시세보다 나중에 시작한 조회가 오면 키움 값으로 돌아간다
         l.on_account(sample(), Instant::now() + Duration::from_millis(1));
         assert!(!l.body(false).contains("$300.00") && l.body(false).contains("$275.24"));
+    }
+
+    #[test]
+    fn typed_fraction_gets_live_prices() {
+        let mut l = live();
+        let us = as_holdings(&[(super::super::fraction::tests::nvda(), Ok(200.0))], &US);
+        l.on_account(Account { us_fraction: Ok(us), ..sample() }, Instant::now());
+        assert_eq!(l.us.items, BTreeSet::from([us_item("ND", "NVDA")]), "입력할 때 찾은 거래소로 바로 등록");
+        l.on_event(true, real("FE", "NVDA", &[("10", "-120.0000")]));
+        assert!(l.body(false).contains("-$10.00 (-25.00%)"), "{}", l.body(false));
     }
 
     #[test]

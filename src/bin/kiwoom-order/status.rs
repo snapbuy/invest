@@ -10,9 +10,10 @@
 //! 한 조회가 실패해도 나머지는 보여 준다. 실패한 칸은 0이나 '없음'이 아니라 실패 이유를 적는다.
 //!
 //! 나눈 방식: status/live.rs 실시간 화면의 흐름(live/: input 키, view 화면 문자열), order_event.rs 실시간 주문 알림 해석,
-//! revalue.rs 새 현재가로 평가금액·손익 다시 계산, realized.rs 실현손익 합치기, screen.rs 계좌 화면 문자열.
+//! revalue.rs 새 현재가로 평가금액·손익 다시 계산, realized.rs 실현손익 합치기, fraction.rs 직접 입력한 소수점 잔고, screen.rs 계좌 화면 문자열.
 //! 여기에는 조회와 한 번 출력하는 흐름만 둔다.
 
+mod fraction;
 mod live;
 mod order_event;
 mod realized;
@@ -26,7 +27,7 @@ use serde_json::{json, Value};
 use tossinvest_brokers::kiwoom::TokenManager;
 use tossinvest_tui::book_box::now_hms;
 
-use self::screen::render;
+use self::screen::{render, render_fraction};
 use crate::api::{
     kr_cash, kr_holdings, kr_open, kr_realized, kr_realized_rows, query, us_cash, us_holdings, us_open, us_realized,
     KR_ACNT,
@@ -39,6 +40,9 @@ struct Account {
     kr_holdings: Result<Value>,
     us_cash: Result<Value>,
     us_holdings: Result<Value>,
+    /// 직접 입력한 소수점 잔고 (`*_holdings`와 같은 모양)
+    kr_fraction: Result<Value>,
+    us_fraction: Result<Value>,
     /// `balance`는 조회하지 않음
     today: Option<Today>,
 }
@@ -53,12 +57,15 @@ struct Today {
 }
 
 async fn fetch(t: &TokenManager, with_today: bool) -> Account {
+    let (kr_fraction, us_fraction) = fraction::fetch(t).await;
     Account {
         number: query(t, "ka00001", KR_ACNT, json!({}), "").await,
         kr_cash: kr_cash(t).await,
         kr_holdings: kr_holdings(t).await,
         us_cash: us_cash(t).await,
         us_holdings: us_holdings(t).await,
+        kr_fraction,
+        us_fraction,
         today: if with_today { Some(fetch_today(t).await) } else { None },
     }
 }
@@ -105,6 +112,13 @@ pub async fn status(tokens: &TokenManager, o: &Opts) -> Result<()> {
 
 pub async fn balance(tokens: &TokenManager) -> Result<()> {
     show(fetch(tokens, false).await)
+}
+
+/// `kiwoom-order frac`: 직접 입력한 소수점 잔고만
+pub async fn show_fraction(t: &TokenManager) -> Result<()> {
+    let (kr, us) = fraction::fetch(t).await;
+    print!("{}", render_fraction(&kr, &us, use_color()));
+    Ok(())
 }
 
 fn use_color() -> bool {

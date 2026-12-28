@@ -2,6 +2,7 @@
 //!
 //!   kiwoom-order status [--once]                        예수금, 보유종목·평가손익, 당일 실현손익, 미체결 실시간 화면 (국내 + 미국)
 //!   kiwoom-order balance                                예수금, 보유종목·평가손익만 짧게
+//!   kiwoom-order frac [<종목> <수량> <평균매입가> | rm <종목>]   API가 주지 않는 소수점 잔고 직접 입력
 //!   kiwoom-order buy  <종목> <수량> [-p 가격]            매수 (가격 있으면 지정가, 없으면 시장가)
 //!   kiwoom-order sell <종목> <수량|all> [-p 가격]        매도 (all은 매도가능수량 전부)
 //!   kiwoom-order sdma [기간] <종목> [수량|all]           시장가 매수 → 체결되면 보유 전량을 σ 익절 지정가로 매도
@@ -23,9 +24,11 @@
 //!   status.rs  status / balance 명령: 조회 (status/: live 실시간 화면, order_event 주문 알림, revalue 재평가, realized 실현손익, screen 화면 문자열)
 //!   order.rs   buy / sell / cancel 명령 (order/: args 인자, send 요청 본문·전송, screen 확인 화면)
 //!   sdma.rs    시장가 매수 후 σ 익절 매도 (sdma/: args 인자, account 조회·체결 확인, screen 확인 화면)
+//!   frac.rs    소수점 잔고 직접 입력 (파일은 tossinvest_brokers::kiwoom_fraction)
 //!   lookup.rs  resolve 전에 보여 줄 키움 주문 내역
 
 mod api;
+mod frac;
 mod lookup;
 mod order;
 mod sdma;
@@ -57,6 +60,8 @@ const HELP: &str = "\
   kiwoom-order status                              예수금, 보유종목·평가손익, 당일 실현손익, 미체결 주문 (국내 + 미국)
                                                    실시간 화면. --once면 한 번 출력하고 끝, --interval 초는 전체 재조회 간격(기본 30)
   kiwoom-order balance                             예수금, 보유종목·평가손익만 짧게
+  kiwoom-order frac <종목> <수량> <평균매입가>       소수점 잔고 직접 입력 (키움 API가 주지 않음). status·balance에 따로 표시
+                                                   frac만 쓰면 목록, frac rm <종목>은 삭제
   kiwoom-order buy  <종목> <수량> [-p 가격]         매수 (-p 없으면 시장가)
   kiwoom-order sell <종목> <수량|all> [-p 가격]     매도 (all은 매도가능수량 전부)
   kiwoom-order sdma [기간] <종목> [수량|all]        시장가 매수(기본: 현금으로 살 수 있는 만큼) → 체결되면
@@ -87,6 +92,7 @@ enum Cmd {
     Help,
     Status(status::Opts),
     Balance,
+    Frac(frac::Req),
     Order(order::Req),
     Sdma(sdma::SdmaReq),
     Cancel(order::CancelReq),
@@ -101,6 +107,7 @@ fn parse(args: &[String]) -> Result<Cmd> {
         "status" => Ok(Cmd::Status(status::parse(rest)?)),
         "balance" if rest.is_empty() => Ok(Cmd::Balance),
         "balance" => bail!("balance는 인자가 없습니다: {}", rest.join(" ")),
+        "frac" => Ok(Cmd::Frac(frac::parse(rest)?)),
         "buy" => Ok(Cmd::Order(order::parse(order::Side::Buy, rest)?)),
         "sell" => Ok(Cmd::Order(order::parse(order::Side::Sell, rest)?)),
         "sdma" => Ok(Cmd::Sdma(sdma::parse(rest)?)),
@@ -141,6 +148,7 @@ async fn main() -> Result<()> {
             println!("{HELP}");
             return Ok(());
         }
+        Cmd::Frac(r) if frac::offline(r)? => return Ok(()),
         // 확인을 받을 수 없으면 조회도 하기 전에 멈춘다
         Cmd::Order(order::Req { dry_run: false, .. })
         | Cmd::Sdma(sdma::SdmaReq { dry_run: false, .. })
@@ -153,6 +161,7 @@ async fn main() -> Result<()> {
         Cmd::Help => Ok(()),
         Cmd::Status(o) => status::status(&tokens, o).await,
         Cmd::Balance => status::balance(&tokens).await,
+        Cmd::Frac(r) => frac::frac(&tokens, r).await,
         Cmd::Order(r) => order::order(&tokens, &journal, r).await,
         Cmd::Sdma(r) => sdma::sdma(&tokens, &journal, r).await,
         Cmd::Cancel(r) => order::cancel(&tokens, &journal, r).await,

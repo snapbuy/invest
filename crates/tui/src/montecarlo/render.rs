@@ -53,7 +53,8 @@ pub(super) fn fan(closes: &[f64], bands: &[Band], end: &str, v: &View) -> String
     let now = closes[closes.len() - 1];
     let hold = bands.len() - 1;
     let label_w = bands[hold].iter().map(|b| fmt_price(b * now, v.krw).len()).max().unwrap_or(6);
-    let pw = v.width.min(MAX_WIDTH).saturating_sub(label_w + 5).max(30);
+    // 왼쪽 여백 2 + 오른쪽 " ◀ 가격 현재가"와 줄 끝 1칸
+    let pw = v.width.min(MAX_WIDTH).saturating_sub(label_w + 14).max(30);
     // 앞으로에 그림의 2/3를 주고, 하루가 너무 넓어지지 않게 한 칸 폭을 제한
     let future = (pw * 2 / 3).min(hold * 6);
     let per_day = future as f64 / hold as f64;
@@ -92,6 +93,7 @@ pub(super) fn fan(closes: &[f64], bands: &[Band], end: &str, v: &View) -> String
             };
         }
     }
+    cells[now_row][past] = '●';
     let labels = [bands[hold][4], bands[hold][2], bands[hold][0]].map(|m| (row(m), m));
     let mut out = String::new();
     for (r, line) in cells.iter().enumerate() {
@@ -105,6 +107,11 @@ pub(super) fn fan(closes: &[f64], bands: &[Band], end: &str, v: &View) -> String
         let (a, b) = line.split_at(past);
         let text = |s: &[char]| s.iter().collect::<String>();
         let col = if v.color { side } else { "" };
+        if r == now_row {
+            // 현재가 줄은 점, 선, 가격을 모두 굵게. 중앙값이 같은 줄이어도 현재가를 적는다 (중앙값은 아래 표에)
+            out += &format!("  {dim}{}{rst}{bold}{} ◀ {} 현재가{rst}\n", text(a), text(b), fmt_price(now, v.krw));
+            continue;
+        }
         out += &format!("  {dim}{}{rst}{col}{}{rst}", text(a), text(b));
         if let Some((_, m)) = labels.iter().rev().find(|(at, _)| *at == r) {
             out += &format!(" {}", fmt_price(m * now, v.krw));
@@ -204,7 +211,7 @@ fn draw(s: &Scene, sim: &Sim, v: &View) -> String {
     let mut out = format!("{bold}{name}{rst} · {what}\n");
     out += &format!("현재가 {bold}{}{rst}  {dim}경로 {paths}개 · {}{rst}\n\n", price(1.0), s.info);
     out += &fan(s.closes, &sim.bands, &s.end, v);
-    out += &format!("  {dim}· 지금까지의 종가  ━ 중앙값  ▒ 경로의 50%  ░ 경로의 90%{rst}\n\n");
+    out += &format!("  {dim}· 지금까지의 종가  ● 현재가  ━ 중앙값  ▒ 경로의 50%  ░ 경로의 90%{rst}\n\n");
 
     let days = checkpoints(hold);
     let head: String = days.iter().map(|d| rpad(&format!("{d}{} 뒤", s.unit), 22)).collect();
@@ -337,6 +344,16 @@ mod tests {
         let s = show(30, true, 30);
         assert!(s.contains("다음 개장 뒤 30분") && s.contains("개장 30분 뒤") && s.contains("밤사이 갭"), "{s}");
         assert!(s.lines().all(|l| vis_w(l) <= 100), "{s}");
+    }
+
+    #[test]
+    fn current_price_is_bold_in_chart() {
+        let s = screen("mon 005930", false, true, 100);
+        let l = s.lines().find(|l| l.contains('◀')).unwrap();
+        let bold = l.split("\x1b[1m").nth(1).unwrap();
+        assert!(bold.starts_with('●') && bold.contains("현재가\x1b[0m"), "{l}");
+        // 현재가는 그림에 한 번만, 색이 없어도 보임
+        assert_eq!(screen("mon 005930 --drift 300 -d 250", false, false, 100).matches('◀').count(), 1);
     }
 
     #[test]

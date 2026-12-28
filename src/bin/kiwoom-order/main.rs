@@ -58,7 +58,7 @@ const HELP: &str = "\
 
 사용법:
   kiwoom-order status                              예수금, 보유종목·평가손익, 당일 실현손익, 미체결 주문 (국내 + 미국)
-                                                   실시간 화면. --once면 한 번 출력하고 끝, --interval 초는 전체 재조회 간격(기본 30)
+                                                   실시간 화면. --once면 한 번 출력하고 끝, --interval 초는 전체 재조회 간격(기본 5)
   kiwoom-order balance                             예수금, 보유종목·평가손익만 짧게
   kiwoom-order frac <종목> <수량> <평균매입가>       소수점 잔고 직접 입력 (키움 API가 주지 않음). status·balance에 따로 표시
                                                    frac만 쓰면 목록, frac rm <종목>은 삭제

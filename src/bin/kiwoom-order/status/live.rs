@@ -53,6 +53,8 @@ use crate::api::{kr_code, num as field, text};
 const AFTER_EVENT: Duration = Duration::from_millis(700);
 /// 다른 창이 연결을 놓았는지 확인하는 간격
 const SEAT_CHECK: Duration = Duration::from_secs(1);
+/// 조회가 간격보다 오래 걸려도 다음 조회 전에 이만큼은 쉰다. 같은 앱키로 내는 주문이 호출 한도에 걸리지 않게
+const MIN_REST: Duration = Duration::from_secs(1);
 const MAX_EVENTS: usize = 4;
 /// 등록 그룹: 계좌 알림과 종목 시세
 const GRP_ACCOUNT: &str = "1";
@@ -206,6 +208,11 @@ async fn find_exchanges(t: TokenManager, symbols: Vec<String>) -> Vec<(String, S
     out
 }
 
+/// 조회가 끝난 뒤 다음 조회까지. 간격은 조회를 시작한 때부터 센다
+fn next_sync(every: Duration, took: Duration) -> Duration {
+    every.saturating_sub(took).max(MIN_REST)
+}
+
 struct Live {
     kr: Feed,
     us: Feed,
@@ -226,7 +233,7 @@ struct Live {
     /// 다음 REST 조회 시각
     due: Option<Instant>,
     updated: String,
-    /// REST 조회 중
+    /// `r`로 부른 조회가 끝나지 않음. 저절로 하는 조회는 잦아서 표시하지 않는다
     loading: bool,
 }
 
@@ -483,7 +490,6 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
             _ = seat_tick.tick() => l.try_seat(tokens, shares_key),
             _ = sleep_until(l.due.unwrap_or_else(Instant::now)), if l.due.is_some() && syncing.is_none() => {
                 l.due = None;
-                (l.loading, dirty) = (true, true);
                 let t = tokens.clone();
                 syncing = Some(tokio::spawn(async move {
                     let started = Instant::now();
@@ -491,8 +497,12 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
                 }));
             }
             r = finished(&mut syncing) => {
-                l.loading = false;
+                let now = Instant::now();
+                // 조회하는 사이에 누른 `r`은 이어지는 조회가 끝나야 끝난다
+                l.loading &= l.due.is_some_and(|d| d <= now);
+                let mut next = every;
                 if let Some((a, started)) = r {
+                    next = next_sync(every, now - started);
                     l.on_account(a, started);
                     let unknown: Vec<String> =
                         l.us_held().into_iter().filter(|s| !l.exchanges.contains_key(s)).collect();
@@ -500,7 +510,7 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
                         finding = Some(tokio::spawn(find_exchanges(tokens.clone(), unknown)));
                     }
                 }
-                l.sync_within(every);
+                l.sync_within(next);
                 dirty = true;
             }
             r = finished(&mut finding) => {
@@ -523,7 +533,10 @@ pub async fn run(tokens: &TokenManager, every: Duration) -> Result<()> {
                     match key {
                         Key::Scroll(n) => scroll = scroll.saturating_add_signed(n),
                         Key::Page(n) => scroll = scroll.saturating_add_signed(n * page as isize),
-                        Key::Refresh => l.sync_within(Duration::ZERO),
+                        Key::Refresh => {
+                            l.loading = true;
+                            l.sync_within(Duration::ZERO);
+                        }
                         Key::Reconnect => {
                             if l.seat.is_none() {
                                 l.seat = take_status_seat(shares_key).ok();
@@ -686,5 +699,12 @@ mod tests {
     #[test]
     fn empty_codes_are_not_registered() {
         assert!(held(&Ok(json!({"result_list": [{"stk_cd": "", "poss_qty": "1"}]})), &US).is_empty());
+    }
+
+    #[test]
+    fn the_interval_counts_from_the_start_of_a_fetch_but_leaves_a_pause() {
+        let s = Duration::from_secs;
+        assert_eq!(next_sync(s(5), s(3)), s(2));
+        assert_eq!(next_sync(s(5), s(9)), MIN_REST);
     }
 }

@@ -1,4 +1,4 @@
-//! 토스 계좌의 보유 종목과 현금 조회 (읽기만). 주문은 여기 넣지 않는다
+//! 보유 종목과 현금의 공통 모양, 토스 계좌 조회 (읽기만). 키움 조회는 [`crate::kiwoom_account`]
 
 use std::collections::BTreeMap;
 
@@ -26,9 +26,24 @@ pub struct Balance {
     pub accounts: usize,
     /// 같은 종목은 합치고 종목코드 순서
     pub positions: Vec<Position>,
-    /// 현금으로 살 수 있는 금액. 조회하지 못했으면 None
-    pub krw: Option<f64>,
-    pub usd: Option<f64>,
+    /// 현금. 조회하지 못했으면 0으로 두고 `missing`에 적는다
+    pub krw: f64,
+    pub usd: f64,
+    /// 조회하지 못해 빠진 것 (화면에 알린다)
+    pub missing: Vec<String>,
+}
+
+impl Balance {
+    /// 다른 계좌와 합치기. 같은 종목은 금액을 더한다
+    pub fn join(self, other: Balance) -> Balance {
+        Balance {
+            accounts: self.accounts + other.accounts,
+            positions: merge(self.positions.into_iter().chain(other.positions)),
+            krw: self.krw + other.krw,
+            usd: self.usd + other.usd,
+            missing: [self.missing, other.missing].concat(),
+        }
+    }
 }
 
 /// 보유종목 응답의 result → 종목들. 수량이 0인 종목은 빼고, 금액을 모르는 종목이 있으면 에러 (조용히 빠뜨리지 않게)
@@ -62,7 +77,7 @@ pub fn merge(list: impl IntoIterator<Item = Position>) -> Vec<Position> {
     by.into_values().collect()
 }
 
-/// 잔고 조회. `wanted`가 없으면 모든 계좌를 합친다
+/// 토스 잔고 조회. 현금은 현금 매수가능금액이다. `wanted`가 없으면 모든 계좌를 합친다
 pub async fn fetch_balance(http: &reqwest::Client, auth: &mut TokenCache, wanted: Option<i64>) -> Result<Balance> {
     let list = api_get(http, auth, "/api/v1/accounts", &[]).await.context("계좌 목록 조회 실패")?;
     let all: Vec<i64> = list.as_array().into_iter().flatten().filter_map(|a| a["accountSeq"].as_i64()).collect();
@@ -87,7 +102,10 @@ pub async fn fetch_balance(http: &reqwest::Client, auth: &mut TokenCache, wanted
             *sum = sum.zip(one).map(|(a, b)| a + b);
         }
     }
-    Ok(Balance { accounts: seqs.len(), positions: merge(positions), krw: cash[0], usd: cash[1] })
+    let names = cash.iter().zip(["토스 원화 현금", "토스 달러 현금"]);
+    let missing = names.filter(|(c, _)| c.is_none()).map(|(_, n)| n.to_string()).collect();
+    let [krw, usd] = cash.map(|c| c.unwrap_or(0.0));
+    Ok(Balance { accounts: seqs.len(), positions: merge(positions), krw, usd, missing })
 }
 
 #[cfg(test)]
@@ -125,5 +143,15 @@ mod tests {
     fn same_stock_in_two_accounts_is_added() {
         let p = |s: &str, value| Position { symbol: s.into(), name: s.into(), usd: true, value };
         assert_eq!(merge([p("B", 1.0), p("A", 2.0), p("B", 3.0)]), [p("A", 2.0), p("B", 4.0)]);
+        let one = |positions, krw, missing: &str| Balance {
+            accounts: 1,
+            positions,
+            krw,
+            usd: 1.0,
+            missing: vec![missing.to_string()],
+        };
+        let both = one(vec![p("B", 1.0)], 5.0, "x").join(one(vec![p("B", 2.0)], -2.0, "y"));
+        assert_eq!((both.accounts, both.krw, both.usd, both.missing.len()), (2, 3.0, 2.0, 2));
+        assert_eq!(both.positions, [p("B", 3.0)]);
     }
 }

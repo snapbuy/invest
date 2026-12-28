@@ -53,7 +53,7 @@ impl History {
     /// 따라 움직이므로, 같은 날짜끼리 묶으면 함께 움직이는 정도가 실제보다 작게 나온다.
     pub fn new(holdings: &[Holding], krw: f64, usd_cash: f64, fx: Option<&[Candle]>, days: usize) -> Option<History> {
         let maps: Vec<HashMap<&str, f64>> = holdings.iter().map(|h| by_date(&h.candles)).collect();
-        let has_usd = usd_cash > 0.0 || holdings.iter().any(|h| h.usd);
+        let has_usd = usd_cash != 0.0 || holdings.iter().any(|h| h.usd);
         let fx = fx.filter(|_| has_usd).map(by_date);
         let all = || maps.iter().chain(&fx);
         let dates: BTreeSet<&str> =
@@ -71,7 +71,7 @@ impl History {
                         change(m, i)
                     }
                 };
-                holdings.iter().zip(&maps).map(stock).chain((usd_cash > 0.0).then_some(won)).collect()
+                holdings.iter().zip(&maps).map(stock).chain((usd_cash != 0.0).then_some(won)).collect()
             })
             .collect();
         if rows.len() < MIN_SAMPLES {
@@ -79,7 +79,7 @@ impl History {
         }
         Some(History {
             days: rows,
-            values: holdings.iter().map(|h| h.value).chain((usd_cash > 0.0).then_some(usd_cash)).collect(),
+            values: holdings.iter().map(|h| h.value).chain((usd_cash != 0.0).then_some(usd_cash)).collect(),
             stocks: holdings.len(),
             krw,
             from: dates[first].to_string(),

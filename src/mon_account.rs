@@ -1,13 +1,15 @@
-//! `toss-ticker mon account` 실행: 보유 종목·현금과 일봉·환율을 받아 계좌 전체를 시뮬레이션. 옵션과 그리기는
+//! `toss-ticker mon account` 실행: 토스·키움의 보유 종목·현금과 일봉·환율을 받아 계좌 전체를 시뮬레이션. 옵션과 그리기는
 //! `tossinvest-tui`의 `montecarlo::account`
 
 use std::io::IsTerminal;
 
 use anyhow::{anyhow, bail, Result};
 use tossinvest_analytics::montecarlo::account::{simulate, History, Holding, Params};
-use tossinvest_brokers::account::{fetch_balance, Position};
+use tossinvest_brokers::account::{self, Balance, Position};
 use tossinvest_brokers::auth::TokenCache;
 use tossinvest_brokers::candles::fetch_daily_many;
+use tossinvest_brokers::kiwoom::{is_wrong_server, Config, TokenManager};
+use tossinvest_brokers::kiwoom_account;
 use tossinvest_brokers::public::fx;
 use tossinvest_brokers::public::quotes::{parse_fx, FX_PATH, FX_QUERY};
 use tossinvest_brokers::toss::api_get;
@@ -21,30 +23,76 @@ const FETCH_CONCURRENCY: usize = 8;
 /// 일봉이 이보다 적은 종목은 빼고 계산한다. 넣으면 모든 종목의 과거 기간이 함께 짧아진다
 const MIN_CANDLES: usize = 62;
 
+const KIWOOM_KEYS: [&str; 4] = ["KIWOOM_REAL_APP_KEY", "KIWOOM_REAL_SECRET_KEY", "KIWOOM_APP_KEY", "KIWOOM_APPKEY"];
+
+fn has_kiwoom_key() -> bool {
+    KIWOOM_KEYS.iter().any(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()))
+}
+
+/// 키움 실계좌 잔고. 같은 키로 떠 있는 다른 키움 프로그램이 토큰을 같이 쓸 수 있어 다 쓴 토큰을 폐기하지 않는다
+async fn kiwoom_balance() -> Result<Balance> {
+    let tokens = TokenManager::start(Config::real_from_env()?).await.map_err(|e| {
+        if is_wrong_server(&format!("{e:#}")) {
+            anyhow!(
+                "모의투자 키로는 실계좌를 볼 수 없습니다. 실전투자 키를 KIWOOM_REAL_APP_KEY·KIWOOM_REAL_SECRET_KEY로 넣어 주세요"
+            )
+        } else {
+            e
+        }
+    })?;
+    kiwoom_account::fetch_balance(&tokens).await
+}
+
 pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
     let http = tossinvest_core::http::client(tossinvest_core::http::READ_TIMEOUT)?;
     let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let (width, rows) = term_size();
     let mut notes = Vec::new();
 
-    let balance = fetch_balance(&http, &mut auth, o.account).await?;
-    if balance.positions.is_empty() {
-        bail!("보유 종목이 없어 시뮬레이션할 것이 없습니다");
-    }
-    let mut cash = |amount: Option<f64>, name: &str| match amount {
-        _ if !o.cash => 0.0,
-        Some(x) => x.max(0.0),
-        None => {
-            notes.push(format!("{name} 현금을 조회하지 못해 빼고 계산했습니다."));
-            0.0
+    let toss = async {
+        if o.toss {
+            account::fetch_balance(&http, &mut auth, o.account).await
+        } else {
+            Ok(Balance::default())
         }
     };
-    let (krw_cash, usd_cash) = (cash(balance.krw, "원화"), cash(balance.usd, "달러"));
+    let (toss, kiwoom) = tokio::join!(toss, async {
+        if o.kiwoom {
+            Some(kiwoom_balance().await)
+        } else {
+            None
+        }
+    });
+    let toss = toss?;
+    let kiwoom = match kiwoom {
+        Some(Ok(b)) => b,
+        // 키움만 보려던 것이면 계산할 것이 없다. 키가 아예 없는 사람에게는 매번 알리지 않는다
+        Some(Err(e)) if !o.toss => return Err(e),
+        Some(Err(e)) if has_kiwoom_key() => {
+            notes.push(format!("키움 계좌를 빼고 계산했습니다: {e:#}"));
+            Balance::default()
+        }
+        _ => Balance::default(),
+    };
+    let (toss_accounts, kiwoom_accounts) = (toss.accounts, kiwoom.accounts);
+    let balance = toss.join(kiwoom);
+    if balance.positions.is_empty() {
+        let why: String = notes.iter().map(|n| format!("\n{n}")).collect();
+        bail!("보유 종목이 없어 시뮬레이션할 것이 없습니다{why}");
+    }
+    if kiwoom_accounts > 0 {
+        notes.push("키움의 소수점 잔고는 API가 주지 않아 빠져 있습니다.".to_string());
+    }
+    let missing: Vec<String> = balance.missing.into_iter().filter(|m| o.cash || !m.ends_with("현금")).collect();
+    if !missing.is_empty() {
+        notes.push(format!("조회하지 못해 계산에 넣지 못한 것: {}", missing.join(", ")));
+    }
+    let (krw_cash, usd_cash) = if o.cash { (balance.krw, balance.usd) } else { (0.0, 0.0) };
 
     // 서로 쉬는 날이 달라 겹치는 날은 적어지므로 넉넉히 받는다
     let want = o.days + o.days / 10 + 12;
     let symbols: Vec<String> = balance.positions.iter().map(|p| p.symbol.clone()).collect();
-    let has_usd = usd_cash > 0.0 || balance.positions.iter().any(|p| p.usd);
+    let has_usd = usd_cash != 0.0 || balance.positions.iter().any(|p| p.usd);
     let mut auth_fx = auth.fork();
     let (daily, rate, history) = tokio::join!(
         fetch_daily_many(&http, &mut auth, &symbols, want, FETCH_CONCURRENCY),
@@ -106,7 +154,8 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
     let p = Params { days: o.hold, paths: o.paths, drift: o.drift, levels: o.levels(), seed: o.seed };
     let sim = simulate(&h, &p).ok_or_else(|| anyhow!("계좌 금액이 0원이라 시뮬레이션할 수 없습니다"))?;
     let info = Info {
-        accounts: balance.accounts,
+        toss: toss_accounts,
+        kiwoom: kiwoom_accounts,
         names,
         krw_cash,
         usd_cash: usd_cash * to_krw,

@@ -50,7 +50,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
    export TOSS_CLIENT_SECRET='발급받은 비밀 키'
    export KIWOOM_APP_KEY='시세용 앱키'                 # kiwoom-ticker (모의투자 키도 됨)
    export KIWOOM_SECRET_KEY='시세용 시크릿키'
-   export KIWOOM_REAL_APP_KEY='실전투자 앱키'          # kiwoom-order
+   export KIWOOM_REAL_APP_KEY='실전투자 앱키'          # kiwoom-order, tt mon account
    export KIWOOM_REAL_SECRET_KEY='실전투자 시크릿키'
 
    TOSSINVEST="$HOME/tossinvest/target/release"        # 저장소 위치에 맞게 수정
@@ -110,7 +110,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 
 `tt mon NVDA`는 앞으로 20거래일의 가격 범위와 손익 확률을 그래프와 표로 보여 줍니다. 그래프의 `●`가 지금 위치입니다. `tt mon NVDA -tick`은 앞으로 60분을 실시간 체결마다 다시 계산합니다.
 
-`tt mon account`는 토스 계좌의 보유 종목·현금·환율을 함께 움직여, 계좌가 5%·10%·20% 이상 줄어들 확률과 나쁜 경우에 어느 종목에서 많이 잃는지 보여 줍니다. 조회만 하고 주문은 하지 않습니다. 기간과 폭은 `tt mon account -d 60 -s 15`(60거래일, 15%)처럼 바꾸고, `--no-cash`를 붙이면 현금을 뺍니다. 키움 계좌는 들어가지 않습니다.
+`tt mon account`는 토스와 키움 계좌를 합쳐 보유 종목·현금·환율을 함께 움직여, 계좌가 5%·10%·20% 이상 줄어들 확률과 나쁜 경우에 어느 종목에서 많이 잃는지 보여 줍니다. 조회만 하고 주문은 하지 않습니다. 기간과 폭은 `tt mon account -d 60 -s 15`(60거래일, 15%)처럼 바꾸고, `--no-cash`를 붙이면 현금을 뺍니다. 키움은 실전투자 키(`KIWOOM_REAL_*`)가 있을 때 합치며 소수점 잔고는 빠집니다. 한쪽만 보려면 `--toss`나 `--kiwoom`을 붙입니다.
 
 재무 명령(`fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`)은 모두 `tt rev chart 005930`처럼 뒤에 `chart`를 붙이면 변화를 막대그래프와 증감률로 보여 줍니다.
 

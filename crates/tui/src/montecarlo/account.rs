@@ -19,7 +19,7 @@ const NAME_W: usize = 20;
 pub const USAGE: &str = "\
 사용법: toss-ticker mon account [옵션]          (짧게 mon acc)
 
-  내 토스 계좌 전체의 몬테카를로 시뮬레이션. 보유 종목과 환율의 과거 하루를 통째로 다시 뽑아 함께 움직이게 하고,
+  내 토스·키움 계좌를 합친 몬테카를로 시뮬레이션. 보유 종목과 환율의 과거 하루를 통째로 다시 뽑아 함께 움직이게 하고,
   앞으로 계좌 금액의 범위와 크게 줄어들 확률, 어느 종목에서 많이 잃는지 보여 줍니다. 조회만 하고 주문은 하지 않습니다.
 
   옵션:
@@ -30,9 +30,13 @@ pub const USAGE: &str = "\
     -p, --paths N      경로 수 (1000~100000, 기본 10000)
     --drift PCT|hist   종목마다 1년에 몇 % 오르는 추세를 넣을지 (기본 0 = 추세 없음). hist면 과거 기간의 평균 추세 그대로
     --no-cash          현금을 빼고 보유 종목만
-    --account N        계좌 하나만 (accountSeq). 생략하면 모든 토스 계좌를 합침
+    --toss             토스 계좌만
+    --kiwoom           키움 계좌만 (일봉과 현재 환율은 토스에서 받으므로 토스 키도 필요)
+    --account N        토스 계좌 하나만 (accountSeq)
     --seed N           난수 시드 (기본 1)
 
+  키움은 실전투자 키(KIWOOM_REAL_APP_KEY·KIWOOM_REAL_SECRET_KEY)가 있을 때만 합칩니다. 키움 API가 주지 않는
+  소수점 잔고는 빠집니다.
   지금 가진 수량을 그대로 들고 있다고 보고 원화로 계산합니다. 매매비용과 세금은 빼지 않습니다.
   최근의 변동성이 이어진다는 가정의 참고치이지 예측이 아닙니다.
 
@@ -59,6 +63,9 @@ pub struct Opts {
     pub losses: Vec<f64>,
     pub target: Option<f64>,
     pub cash: bool,
+    pub toss: bool,
+    pub kiwoom: bool,
+    /// 토스 계좌 하나만
     pub account: Option<i64>,
     pub seed: u64,
 }
@@ -80,9 +87,12 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
         losses: LOSSES.to_vec(),
         target: None,
         cash: true,
+        toss: true,
+        kiwoom: true,
         account: None,
         seed: 1,
     };
+    let (mut only_toss, mut only_kiwoom) = (false, false);
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
         let mut value = || it.next().ok_or_else(|| anyhow!("{a} 값이 필요합니다\n\n{USAGE}"));
@@ -95,6 +105,8 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
             "-t" | "--target" => o.target = Some(pct(value()?, "--target", 0.0, 1000.0)?),
             "--drift" => o.drift = parse_drift(value()?)?,
             "--no-cash" => o.cash = false,
+            "--toss" => only_toss = true,
+            "--kiwoom" => only_kiwoom = true,
             "--account" => {
                 let v = value()?;
                 o.account = Some(v.parse().map_err(|_| anyhow!("--account는 숫자(accountSeq)입니다: {v}"))?);
@@ -108,13 +120,19 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
             s => bail!("mon account는 보유 종목 전체를 계산하므로 종목을 적지 않습니다: {s}\n\n{USAGE}"),
         }
     }
+    only_toss |= o.account.is_some();
+    if only_toss && only_kiwoom {
+        bail!("--kiwoom은 --toss나 --account(토스 계좌)와 함께 쓸 수 없습니다");
+    }
+    (o.toss, o.kiwoom) = (!only_kiwoom, !only_toss);
     Ok(Some(o))
 }
 
 /// 시뮬레이션 밖의 화면 내용
 pub struct Info {
     /// 합친 계좌 수
-    pub accounts: usize,
+    pub toss: usize,
+    pub kiwoom: usize,
     /// 종목 이름. [`History`]의 보유 종목 순서
     pub names: Vec<String>,
     /// 원화로 바꾼 현금
@@ -155,12 +173,17 @@ pub fn render(h: &History, sim: &Sim, info: &Info, o: &Opts, v: &View) -> String
     let paths = sim.finals.len();
     let count = |n: usize| with_commas(&n.to_string()).unwrap_or_default();
 
-    let whose =
-        if info.accounts > 1 { format!("내 토스 계좌 {}개", info.accounts) } else { "내 토스 계좌".into() };
+    let whose = match (info.toss, info.kiwoom) {
+        (0, _) => "내 키움 계좌".to_string(),
+        (1, 0) => "내 토스 계좌".to_string(),
+        (n, 0) => format!("내 토스 계좌 {n}개"),
+        (1, _) => "내 토스·키움 계좌".to_string(),
+        (n, _) => format!("내 토스 계좌 {n}개와 키움 계좌"),
+    };
     let mut out = format!("{bold}{whose}{rst} · 앞으로 {}거래일 몬테카를로 시뮬레이션\n", o.hold);
     let mut parts = vec![format!("종목 {}개", info.names.len())];
     let cash = info.krw_cash + info.usd_cash;
-    if cash > 0.0 {
+    if cash != 0.0 {
         parts.push(format!("현금 {}", won(cash)));
     }
     if let Some(r) = info.rate {
@@ -238,10 +261,10 @@ pub fn render(h: &History, sim: &Sim, info: &Info, o: &Opts, v: &View) -> String
         let sum = |f: fn(&(String, f64, f64)) -> f64| rest.iter().map(f).sum::<f64>();
         rows.push((format!("나머지 {}종목", rest.len()), sum(|r| r.1), sum(|r| r.2)));
     }
-    if info.usd_cash > 0.0 {
+    if info.usd_cash != 0.0 {
         rows.push(("달러 현금 (환율)".into(), info.usd_cash, sim.tail_change[info.names.len()]));
     }
-    if info.krw_cash > 0.0 {
+    if info.krw_cash != 0.0 {
         rows.push(("원화 현금".into(), info.krw_cash, 0.0));
     }
     let lost: f64 = sim.tail_change.iter().sum();
@@ -296,7 +319,20 @@ mod tests {
         assert_eq!((o.hold, o.days, o.paths, o.cash, o.account, o.seed), (60, 500, 5000, false, Some(2), 7));
         assert_eq!((o.levels(), o.drift), (vec![0.85, 1.1], Drift::History));
         assert_eq!(parse("mon account --help").unwrap(), None);
-        for s in ["NVDA", "-tick", "--normal", "-d 0", "-s 100", "--account x", "-s"] {
+        assert!(o.toss && !o.kiwoom, "--account는 토스 계좌");
+        let on = |s: &str| parse(&format!("mon acc {s}")).unwrap().map(|o| (o.toss, o.kiwoom)).unwrap();
+        assert_eq!((on(""), on("--toss"), on("--kiwoom")), ((true, true), (true, false), (false, true)));
+        for s in [
+            "--toss --kiwoom",
+            "--kiwoom --account 1",
+            "NVDA",
+            "-tick",
+            "--normal",
+            "-d 0",
+            "-s 100",
+            "--account x",
+            "-s",
+        ] {
             assert!(parse(&format!("mon account {s}")).is_err(), "{s}");
         }
     }
@@ -319,7 +355,8 @@ mod tests {
         let h = History::new(&hs, scale, scale / 2.0, Some(&series(99)), o.days).unwrap();
         let p = Params { days: o.hold, paths: 1000, drift: o.drift, levels: o.levels(), seed: o.seed };
         let info = Info {
-            accounts: 1,
+            toss: 1,
+            kiwoom: 1,
             names: (0..stocks).map(|k| format!("이름이 아주 긴 보유 종목 이름 {k}호")).collect(),
             krw_cash: scale,
             usd_cash: scale / 2.0,
@@ -333,6 +370,7 @@ mod tests {
     fn shows_every_part() {
         let s = screen("mon account -t 10", 3, 1e6, false);
         for t in [
+            "내 토스·키움 계좌",
             "지금 7,500,000원",
             "◀ 7,500,000 지금",
             "현금 1,500,000원",

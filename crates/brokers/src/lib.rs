@@ -5,6 +5,7 @@
 //! - [`candles`]: 토스 일봉·분봉 조회와 디스크 캐시
 //! - [`hub`]: 여러 프로세스가 토스 웹소켓 연결 하나를 나눠 쓰기
 //! - [`kiwoom`]: 키움증권 REST 토큰 관리·실시간 웹소켓 클라이언트
+//! - [`kiwoom_account`]: 키움 예수금·잔고 조회 (읽기만)
 //! - [`kiwoom_rest`]: 키움 REST 일봉·현재가 조회 (kiwoom-ticker·kiwoom-order 공용)
 //! - [`live`]: 실시간 연결 관리 (재연결·PING·무응답 감지, 모든 실시간 화면 공용)
 //! - [`public`]: 네이버·야후의 공개 시세와 재무 자료
@@ -16,6 +17,7 @@ pub mod auth;
 pub mod candles;
 pub mod hub;
 pub mod kiwoom;
+pub mod kiwoom_account;
 pub mod kiwoom_rest;
 pub mod live;
 pub mod public;

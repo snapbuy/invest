@@ -53,7 +53,7 @@ rm ~/.config/tossinvest/access_token ~/.config/tossinvest/token_meta.json
 | 프로그램 | 키를 찾는 순서 | 서버 |
 |---|---|---|
 | `kiwoom-ticker`, `toss-ticker sml kr`의 지수 | `KIWOOM_APP_KEY`·`KIWOOM_SECRET_KEY` | `KIWOOM_MOCK=1`이면 모의투자, `0`이면 실전, 없으면 키에 맞는 서버를 자동으로 찾음 |
-| `kiwoom-order` | `KIWOOM_REAL_APP_KEY`·`KIWOOM_REAL_SECRET_KEY`, 둘 다 없으면 `KIWOOM_APP_KEY`·`KIWOOM_SECRET_KEY` | 항상 실전 (`KIWOOM_MOCK` 무시) |
+| `kiwoom-order`, `toss-ticker mon account` | `KIWOOM_REAL_APP_KEY`·`KIWOOM_REAL_SECRET_KEY`, 둘 다 없으면 `KIWOOM_APP_KEY`·`KIWOOM_SECRET_KEY` | 항상 실전 (`KIWOOM_MOCK` 무시) |
 
 시세용으로 모의투자 키를 쓰고 있다면 그대로 두고 실전 키만 `KIWOOM_REAL_*`로 추가하면 됩니다. `KIWOOM_REAL_*`은 둘 다 있어야 하며,
 하나만 있으면 오류로 끝납니다.

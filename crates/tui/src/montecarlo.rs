@@ -32,7 +32,7 @@ const MAX_TICK_PATHS: usize = 20_000;
 pub const USAGE: &str = "\
 사용법: toss-ticker mon <종목...> [옵션]          앞으로 며칠
         toss-ticker mon <종목> -tick [-m 분] [옵션]   앞으로 몇 분, 실시간 체결마다 다시 계산
-        toss-ticker mon account [옵션]            내 토스 계좌 전체 (자세한 옵션은 mon account --help)
+        toss-ticker mon account [옵션]            내 토스·키움 계좌 전체 (자세한 옵션은 mon account --help)
 
   종목의 몬테카를로 시뮬레이션. 최근 하루 등락을 무작위로 다시 뽑아 앞으로의 가격 경로를 10,000개 만들고,
   날짜별 가격 범위와 손익 확률을 보여 줍니다.

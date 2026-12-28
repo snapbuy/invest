@@ -1,7 +1,7 @@
 //! 지수 일봉과 현재값: 네이버 증권
 //!
 //!   GET https://api.stock.naver.com/chart/{domestic|foreign}/index/{코드}/day?startDateTime=…&endDateTime=…
-//!   GET https://api.stock.naver.com/index/{코드}/basic (해외 지수 현재값, 15분 지연)
+//!   GET https://polling.finance.naver.com/api/realtime/{domestic|worldstock}/index/{코드} (현재값, VIX만 15분 지연)
 
 use anyhow::{anyhow, Result};
 use serde_json::Value;
@@ -10,11 +10,18 @@ use tossinvest_core::date::kst_ymd;
 use tossinvest_core::http::{get_public, Provider, Retry};
 use tossinvest_core::quotes::Quote;
 
-use super::quotes::parse_basic;
+use super::quotes::parse;
 
-pub const VIX: &str = "foreign/index/.VIX";
-pub const KOSPI: &str = "domestic/index/KOSPI";
-pub const NASDAQ: &str = "foreign/index/.IXIC";
+/// 네이버 주소에 들어가는 경로. 같은 지수도 일봉과 현재값의 경로가 다르다
+#[derive(Clone, Copy, Debug)]
+pub struct Index {
+    daily: &'static str,
+    now: &'static str,
+}
+
+pub const VIX: Index = Index { daily: "foreign/index/.VIX", now: "worldstock/index/.VIX" };
+pub const KOSPI: Index = Index { daily: "domestic/index/KOSPI", now: "domestic/index/KOSPI" };
+pub const NASDAQ: Index = Index { daily: "foreign/index/.IXIC", now: "worldstock/index/.IXIC" };
 
 /// 일봉 응답 → 오래된 날이 먼저인 봉. 날짜는 현지 기준 YYYY-MM-DD
 pub fn parse_daily(v: &Value) -> Vec<Candle> {
@@ -32,9 +39,9 @@ pub fn parse_daily(v: &Value) -> Vec<Candle> {
         .collect()
 }
 
-/// 최근 `days`일(달력 기준) 일봉. `index`는 [`VIX`] 같은 경로
-pub async fn fetch_daily(http: &reqwest::Client, index: &str, days: i64) -> Result<Vec<Candle>> {
-    let url = format!("https://api.stock.naver.com/chart/{index}/day");
+/// 최근 `days`일(달력 기준) 일봉
+pub async fn fetch_daily(http: &reqwest::Client, index: Index, days: i64) -> Result<Vec<Candle>> {
+    let url = format!("https://api.stock.naver.com/chart/{}/day", index.daily);
     let (from, to) = (format!("{}0000", kst_ymd(days)), format!("{}2359", kst_ymd(0)));
     let query = [("startDateTime", from.as_str()), ("endDateTime", to.as_str())];
     let cs = parse_daily(&get_public(http, Provider::Naver, &url, &query, Retry::READ).await?);
@@ -44,10 +51,11 @@ pub async fn fetch_daily(http: &reqwest::Client, index: &str, days: i64) -> Resu
     Ok(cs)
 }
 
-/// VIX 현재값 (15분 지연)
-pub async fn fetch_vix(http: &reqwest::Client) -> Result<Quote> {
-    let v = get_public(http, Provider::Naver, "https://api.stock.naver.com/index/.VIX/basic", &[], Retry::READ).await?;
-    parse_basic(&v).ok_or_else(|| anyhow!("네이버 VIX 응답에 가격이 없음"))
+/// 현재값
+pub async fn fetch_now(http: &reqwest::Client, index: Index) -> Result<Quote> {
+    let url = format!("https://polling.finance.naver.com/api/realtime/{}", index.now);
+    let v = get_public(http, Provider::Naver, &url, &[], Retry::READ).await?;
+    parse(&v).ok_or_else(|| anyhow!("네이버 지수 응답에 가격이 없음"))
 }
 
 #[cfg(test)]

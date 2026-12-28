@@ -34,8 +34,8 @@
 //! 변동성(σ): toss-ticker sd [기간] <종목...> [-k 배수] [-f 비용%]
 //!   (최근 250거래일 일간 수익률 표준편차와 비용 뺀 σ 익절 수익률·목표가. 주문 없음, 주문은 toss-order sd. 자세한 옵션은 toss-ticker sd --help)
 //!
-//! 시장 변동성: toss-ticker vol [-d 일|-m 월|-y 년]
-//!   (VIX의 최근 1년 위치와 코스피·나스닥 변동성(기본 20일) 추이를 평온·주의·불안 색으로. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker vol --help)
+//! 시장 변동성: toss-ticker vol [-d 일|-m 월|-y 년] [--once]
+//!   (VIX의 최근 1년 위치와 코스피·나스닥 변동성(기본 20일) 추이를 평온·주의·불안 색으로 10초마다 갱신. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker vol --help)
 //!
 //! 시장 지도: toss-ticker map [kr|us] [--top N] [--once]
 //!   (시가총액 상위 종목을 크기와 등락 색으로 칠한 실시간 지도. 토스 자격증명이 없으면 네이버 시세로. 자세한 옵션은 toss-ticker map --help)
@@ -559,7 +559,11 @@ async fn run_command(args: &[String]) -> Result<bool> {
             public_table(args, shares_view::parse_args(args)?, shares_view::USAGE, shares::run).await?
         }
         c if volatility::is_cmd(c) => {
-            public_table(args, volatility::parse_args(args)?, volatility::USAGE, vol::run).await?
+            let opts = volatility::parse_args(args)?;
+            match opts {
+                Some(o) if vol::is_live(&o) => until_ctrl_c_live(vol::live(o)).await?,
+                opts => public_table(args, opts, volatility::USAGE, vol::once).await?,
+            }
         }
         c if market_map::is_cmd(c) => {
             let Some(opts) = market_map::parse_args(args)? else {

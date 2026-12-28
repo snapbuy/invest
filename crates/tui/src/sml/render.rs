@@ -11,6 +11,7 @@ use crate::text::{pad, rpad};
 
 const RED: &str = "\x1b[31m"; // 한국식: 위(초과 성과) 빨강
 const BLUE: &str = "\x1b[34m"; // 아래 파랑
+const GREEN: &str = "\x1b[32m";
 const YELLOW: &str = "\x1b[33m";
 const DIM: &str = "\x1b[2m";
 const BOLD: &str = "\x1b[1m";
@@ -23,6 +24,16 @@ const SEL_BLUE: &str = "\x1b[1;34m";
 
 /// 알파가 이보다 큰 종목(과 궤적의 과거 위치)은 그래프에 그리지 않는다 (소수, 1.0 = +100%). 표에는 남긴다
 pub(super) const MAX_PLOT_ALPHA: f64 = 1.0;
+
+/// 표의 R² 색: 0.5 이상 빨강, 0.3 이상 0.5 미만 녹색, 그 아래는 색 없음.
+/// 0.50으로 보이는데 색이 다르지 않게, 표에 보이는 소수 둘째 자리로 반올림해 나눈다
+fn r2_color(r2: f64) -> &'static str {
+    match (r2 * 100.0).round() {
+        x if x >= 50.0 => RED,
+        x if x >= 30.0 => GREEN,
+        _ => "",
+    }
+}
 
 fn plotted(s: &Sml, p: &Point) -> bool {
     s.alpha(p) <= MAX_PLOT_ALPHA
@@ -467,8 +478,9 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
             ),
             None => ("-".to_string(), ""),
         };
+        let rc = col(r2_color(p.r2));
         out += &format!(
-            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{:>6.2}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{}\n",
+            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{}\n",
             marker(i),
             p.beta,
             p.r2,
@@ -584,6 +596,29 @@ mod tests {
         assert!(!out.contains('\x1b'));
         assert_eq!(marker(0), '1');
         assert_eq!(marker(9), 'A');
+    }
+
+    #[test]
+    fn r2_is_red_from_half_and_green_from_0_3() {
+        // 경계는 표에 보이는 값 기준
+        for (r2, shown, color) in [
+            (0.83, "0.83", RED),
+            (0.5, "0.50", RED),
+            (0.496, "0.50", RED),
+            (0.494, "0.49", GREEN),
+            (0.3, "0.30", GREEN),
+            (0.294, "0.29", ""),
+            (0.1, "0.10", ""),
+        ] {
+            let mut p = pt("NVDA", 1.9, 0.55, 0.14, 250);
+            p.r2 = r2;
+            let s = sml_with(vec![p]);
+            let (_, table) = render_parts(&s, 80, 16, true, None);
+            // 바로 앞 칸은 색 없는 β
+            assert!(table.contains(&format!("   1.90{color}  {shown}\x1b[0m")), "{r2}\n{table}");
+            // 색을 끄면 색 코드가 없다
+            assert!(!render_parts(&s, 80, 16, false, None).1.contains('\x1b'));
+        }
     }
 
     #[test]

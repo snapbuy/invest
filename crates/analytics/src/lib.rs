@@ -13,6 +13,8 @@
 //! - [`strategy`]: 매매 신호와 백테스트
 //! - [`tech`]: RSI와 이동평균 (현재가를 오늘 종가로 봄)
 //! - [`treemap`]: 값에 비례하는 넓이로 화면 나누기 (시장 지도)
+//! - [`volatility`]: 이동 변동성(연 환산)과 과거 분포에서의 위치
+//! - [`weight`]: 변동성에 맞춘 목표 비중
 
 pub mod bollinger;
 pub mod cluster;
@@ -28,3 +30,4 @@ pub mod strategy;
 pub mod tech;
 pub mod treemap;
 pub mod volatility;
+pub mod weight;

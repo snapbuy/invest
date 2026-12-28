@@ -32,3 +32,4 @@ pub mod valuation;
 pub mod valuation_chart;
 pub mod volatility;
 pub mod watch;
+pub mod weight;

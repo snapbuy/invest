@@ -21,7 +21,7 @@ flowchart TD
         D -->|mon| MN[montecarlo::parse_args → mon_toss::run]
         D -->|mon account| MA[montecarlo::account::parse_args → mon_account::run]
         D -->|map| MP[market_map::parse_args → map::run]
-        D -->|vol| VO[volatility::parse_args → vol::run]
+        D -->|vol| VO[volatility::parse_args → vol::live / once]
         D -->|sml| SR[sml_toss::parse_args → sml_toss::run]
         D -->|corl map| CM[covcorl::parse_args → covcorl_toss::run → corrmap::render]
         D -->|frontier| FR[covcorl::parse_args → covcorl_toss::run → frontier::render]
@@ -126,7 +126,7 @@ flowchart LR
 | 몬테카를로 시뮬레이션 | `main → montecarlo::parse_args → mon_toss::run → candles::fetch_daily_many` | `analytics::montecarlo::simulate`가 경로를 만들고 `tui::montecarlo::render`가 그림과 표를 그린다. `-tick`은 `mon_tick::run → candles::fetch_minutes`로 1분봉을 받고, 웹소켓 체결마다 `intraday::Minutes::trade → simulate → render_minutes`를 다시 돈다. |
 | 계좌 전체 몬테카를로 | `main → montecarlo::account::parse_args → mon_account::run → account::fetch_balance + kiwoom_account::fetch_balance → candles::fetch_daily_many + fx::fetch_daily` | `montecarlo::account::History::new`가 한국 날짜 하루에 국내 등락·환율과 전날 미국 등락을 묶고, `simulate`가 하루를 통째로 뽑는다. `tui::montecarlo::account::render`가 화면을 그린다. |
 | 시장 지도 | `main → market_map::parse_args → map::run → public::marketcap::fetch` | 순위와 칸 크기는 네이버, 현재가는 `fetch_prices`(토스 REST, 1초), 등락 기준은 `fetch_daily`로 받아 `Board`가 합친다. 토스가 안 되면 네이버 등락률을 쓴다. 증권사 추천은 `fetch_picks → analyst::fetch`로 1시간마다 받는다. `analytics::treemap::layout`이 칸을 나누고 `tui::market_map::render`가 칠한다. |
-| 시장 변동성 | `main → volatility::parse_args → vol::run → public::index::fetch_daily / fetch_vix` | `analytics::volatility`의 `rolling`·`Zones`가 20일 변동성과 단계를 구하고 `tui::volatility`의 `render_vix`·`render_index`가 막대와 선그래프를 그린다. |
+| 시장 변동성 | `main → volatility::parse_args → vol::live(파이프나 --once면 vol::once) → public::index::fetch_daily / fetch_now` | `analytics::volatility`의 `rolling`·`Zones`가 20일 변동성과 단계를 구하고 `tui::volatility`의 `render_vix`·`render_index`가 막대와 선그래프를 그린다. 실시간 화면은 10초마다 현재값을, 30분마다와 거래일이 바뀔 때 일봉을 다시 받는다. |
 | 증권시장선 | `main → sml_toss::parse_args → sml_toss::run` | `pick_symbols → fetch_names → load_all → load_group → fetch_all`로 종목·시장 자료를 준비하고 `build / build_at → render`한다. 실시간 체결은 `parse_trade`와 `apply_live`를 거쳐 화면을 갱신한다. |
 | 관심종목 | `main → split_market → parse_args → run_local` | 목록 편집·조회는 로컬 경로에서 완료할 수 있다. 화면 조회는 `watch::run → Fetcher::rows`로 자료를 모으고 `build_row → sort_rows → render_table`한다. 실시간 체결은 `apply_trade`, REST 보충은 `merge_rest`가 반영한다. `pick`은 `picks::run → analyst::fetch → core picks::merge → save`로 증권사 추천 종목을 목록에 반영한다. |
 

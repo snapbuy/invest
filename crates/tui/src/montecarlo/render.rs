@@ -6,12 +6,10 @@ use tossinvest_analytics::prob::multiple;
 use tossinvest_core::candle::Candle;
 use tossinvest_core::symbol::{fmt_price, with_commas};
 
-use super::Opts;
+use super::{Opts, BLUE, RED};
 use crate::text::{pad, rpad};
 
 const MAX_WIDTH: usize = 100;
-const RED: &str = "\x1b[31m";
-const BLUE: &str = "\x1b[34m";
 
 pub struct View {
     pub width: usize,
@@ -50,7 +48,7 @@ fn band_at(bands: &[Band], day: f64) -> Band {
 }
 
 /// 왼쪽은 지금까지의 종가, 오른쪽은 앞으로의 가격 범위. 가로 눈금은 양쪽이 같다
-fn fan(closes: &[f64], bands: &[Band], end: &str, v: &View) -> String {
+pub(super) fn fan(closes: &[f64], bands: &[Band], end: &str, v: &View) -> String {
     let (dim, bold, rst) = if v.color { ("\x1b[2m", "\x1b[1m", "\x1b[0m") } else { ("", "", "") };
     let now = closes[closes.len() - 1];
     let hold = bands.len() - 1;
@@ -123,7 +121,7 @@ fn fan(closes: &[f64], bands: &[Band], end: &str, v: &View) -> String {
 }
 
 /// 표에 보일 날짜: 기간의 1/4, 1/2, 전체
-fn checkpoints(hold: usize) -> Vec<usize> {
+pub(super) fn checkpoints(hold: usize) -> Vec<usize> {
     let mut v = vec![hold.div_ceil(4), hold.div_ceil(2), hold];
     v.dedup();
     v

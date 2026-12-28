@@ -3,6 +3,7 @@
 pub mod analyst;
 pub mod dividend;
 pub mod float;
+pub mod fx;
 pub mod index;
 pub mod marketcap;
 pub mod naver;

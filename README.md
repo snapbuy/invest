@@ -90,6 +90,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [증권사 추천 종목](docs/toss-ticker.md#증권사-추천-종목-자동-반영) | `tt watch pick`, `tt map kr --picks` |
 | [기술 지표](docs/toss-ticker.md#지표와-확률) | `tt rsi`, `ma`, `bol`, `sd` |
 | [수익 확률과 가격 범위](docs/toss-ticker.md#지표와-확률) | `tt prob`, `histo`, `mon` |
+| [내 계좌가 크게 줄어들 확률](docs/toss-ticker.md#mon-account-내-계좌-전체) | `tt mon account` |
 | [시장 지도와 추천 종목](docs/toss-ticker.md#map-시장-지도) | `tt map kr`, `tt map us` |
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
 | [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal` |

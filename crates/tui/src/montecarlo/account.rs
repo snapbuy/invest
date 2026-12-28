@@ -36,7 +36,7 @@ pub const USAGE: &str = "\
     --seed N           난수 시드 (기본 1)
 
   키움은 실전투자 키(KIWOOM_REAL_APP_KEY·KIWOOM_REAL_SECRET_KEY)가 있을 때만 합칩니다. 키움 API가 주지 않는
-  소수점 잔고는 빠집니다.
+  소수점 잔고는 kiwoom-order frac으로 입력해 둔 만큼만 들어갑니다.
   지금 가진 수량을 그대로 들고 있다고 보고 원화로 계산합니다. 매매비용과 세금은 빼지 않습니다.
   최근의 변동성이 이어진다는 가정의 참고치이지 예측이 아닙니다.
 

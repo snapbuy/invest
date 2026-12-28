@@ -11,7 +11,7 @@ use super::screen::Market;
 use crate::api::{kr_code, num, text};
 
 /// 키움처럼 수익률의 소수 셋째 자리부터 버린다
-fn percent(pl: f64, buy: f64) -> String {
+pub fn percent(pl: f64, buy: f64) -> String {
     let r = pl / buy * 1e4;
     format!("{:.2}", (r + r.signum() * 1e-6).trunc() / 100.0)
 }

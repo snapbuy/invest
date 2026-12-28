@@ -10,6 +10,7 @@ use tossinvest_brokers::auth::TokenCache;
 use tossinvest_brokers::candles::fetch_daily_many;
 use tossinvest_brokers::kiwoom::{is_wrong_server, Config, TokenManager};
 use tossinvest_brokers::kiwoom_account;
+use tossinvest_brokers::kiwoom_fraction;
 use tossinvest_brokers::public::fx;
 use tossinvest_brokers::public::quotes::{parse_fx, FX_PATH, FX_QUERY};
 use tossinvest_brokers::toss::api_get;
@@ -29,8 +30,8 @@ fn has_kiwoom_key() -> bool {
     KIWOOM_KEYS.iter().any(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()))
 }
 
-/// 키움 실계좌 잔고. 같은 키로 떠 있는 다른 키움 프로그램이 토큰을 같이 쓸 수 있어 다 쓴 토큰을 폐기하지 않는다
-async fn kiwoom_balance() -> Result<Balance> {
+/// 키움 실계좌 잔고(직접 입력한 소수점 잔고 포함)와 소수점 잔고 안내. 같은 키로 떠 있는 다른 키움 프로그램이 토큰을 같이 쓸 수 있어 다 쓴 토큰을 폐기하지 않는다
+async fn kiwoom_balance() -> Result<(Balance, String)> {
     let tokens = TokenManager::start(Config::real_from_env()?).await.map_err(|e| {
         if is_wrong_server(&format!("{e:#}")) {
             anyhow!(
@@ -40,7 +41,25 @@ async fn kiwoom_balance() -> Result<Balance> {
             e
         }
     })?;
-    kiwoom_account::fetch_balance(&tokens).await
+    let mut b = kiwoom_account::fetch_balance(&tokens).await?;
+    let note = match kiwoom_fraction::path().and_then(|p| kiwoom_fraction::load(&p)) {
+        Ok(list) => {
+            let note = fraction_note(&list);
+            let (positions, missing) = kiwoom_fraction::positions(kiwoom_fraction::priced(&tokens, list).await);
+            b.positions.extend(positions);
+            b.missing.extend(missing);
+            note
+        }
+        Err(e) => format!("키움의 소수점 잔고를 빼고 계산했습니다: {e:#}"),
+    };
+    Ok((b, note))
+}
+
+fn fraction_note(list: &[kiwoom_fraction::Fraction]) -> String {
+    match list.iter().map(|f| f.date.as_str()).max() {
+        Some(d) => format!("키움의 소수점 잔고는 직접 입력한 {}종목의 수량입니다 (마지막 입력 {d}).", list.len()),
+        None => "키움의 소수점 잔고는 API가 주지 않아 빠져 있습니다. `kiwoom-order frac`으로 입력하면 넣습니다.".into(),
+    }
 }
 
 pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
@@ -65,7 +84,10 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
     });
     let toss = toss?;
     let kiwoom = match kiwoom {
-        Some(Ok(b)) => b,
+        Some(Ok((b, note))) => {
+            notes.push(note);
+            b
+        }
         // 키움만 보려던 것이면 계산할 것이 없다. 키가 아예 없는 사람에게는 매번 알리지 않는다
         Some(Err(e)) if !o.toss => return Err(e),
         Some(Err(e)) if has_kiwoom_key() => {
@@ -79,9 +101,6 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
     if balance.positions.is_empty() {
         let why: String = notes.iter().map(|n| format!("\n{n}")).collect();
         bail!("보유 종목이 없어 시뮬레이션할 것이 없습니다{why}");
-    }
-    if kiwoom_accounts > 0 {
-        notes.push("키움의 소수점 잔고는 API가 주지 않아 빠져 있습니다.".to_string());
     }
     let missing: Vec<String> = balance.missing.into_iter().filter(|m| o.cash || !m.ends_with("현금")).collect();
     if !missing.is_empty() {

@@ -27,7 +27,7 @@ pub struct Market {
     pub rows: &'static str,
     /// 합계: 매입, 평가, 손익, 수익률
     pub totals: [&'static str; 4],
-    name: &'static str,
+    pub name: &'static str,
     /// 종목: 수량, 매입가, 현재가, 평가금액, 손익, 수익률
     pub cols: [&'static str; 6],
     /// 종목별 매입금액
@@ -97,10 +97,10 @@ impl Screen {
         }
     }
 
-    fn holdings(&mut self, r: &Result<Value>, m: &Market) {
+    fn holdings(&mut self, r: &Result<Value>, m: &Market, title: &str) {
         let v = match r {
             Ok(v) => v,
-            Err(e) => return self.failed("보유종목", e),
+            Err(e) => return self.failed(title, e),
         };
         let [buy, eval, pl, rate] = m.totals.map(|k| num(&v[k]));
         self.amount("매입금액", buy, m.usd);
@@ -111,7 +111,7 @@ impl Screen {
         // 당일 전량 매도한 종목은 수량 0으로 남아 있을 수 있음
         let rows: Vec<&Value> =
             v[m.rows].as_array().into_iter().flatten().filter(|r| num(&r[m.cols[0]]) != Some(0.0)).collect();
-        self.line(&format!("\n  보유종목 {}", rows.len()));
+        self.line(&format!("\n  {title} {}", rows.len()));
         if rows.is_empty() {
             return;
         }
@@ -139,6 +139,25 @@ impl Screen {
                 rpad(&money(cur.map(f64::abs), m.usd), 12),
                 rpad(&money(eval, m.usd), 16),
             ));
+        }
+    }
+
+    /// 직접 입력한 소수점 잔고. 입력한 종목이 없으면 아무것도 보이지 않는다
+    fn fraction(&mut self, r: &Result<Value>, m: &Market) {
+        let rows = r.as_ref().ok().and_then(|v| v[m.rows].as_array());
+        if rows.is_some_and(|x| x.is_empty()) {
+            return;
+        }
+        let rows: Vec<&Value> = rows.into_iter().flatten().collect();
+        let title = self.style(if m.usd { "미국 소수점 (직접 입력)" } else { "국내 소수점 (직접 입력)" }, BOLD);
+        let date = rows.iter().map(|r| text(r, "date")).max().map(|d| format!("마지막 입력 {d}, 수수료·세금 빼기 전"));
+        let note = self.style(&date.unwrap_or_default(), DIM);
+        self.line(&format!("\n  {title}  {note}"));
+        self.holdings(r, m, "소수점 종목");
+        for r in rows {
+            if let Some(e) = r["error"].as_str() {
+                self.line(&format!("  {} 현재가 조회 실패: {e}", text(r, "stk_cd")));
+            }
         }
     }
 
@@ -285,7 +304,8 @@ pub fn render(a: &Account, now: &str, color: bool) -> String {
         }
         Err(e) => s.failed("예수금", e),
     }
-    s.holdings(&a.kr_holdings, &KR);
+    s.holdings(&a.kr_holdings, &KR, "보유종목");
+    s.fraction(&a.kr_fraction, &KR);
     if let Some(d) = &a.today {
         s.kr_today(d);
     }
@@ -307,9 +327,21 @@ pub fn render(a: &Account, now: &str, color: bool) -> String {
         }
         Err(e) => s.failed("외화예수금", e),
     }
-    s.holdings(&a.us_holdings, &US);
+    s.holdings(&a.us_holdings, &US, "보유종목");
+    s.fraction(&a.us_fraction, &US);
     if let Some(d) = &a.today {
         s.us_today(d);
+    }
+    s.out
+}
+
+/// `kiwoom-order frac`의 화면
+pub fn render_fraction(kr: &Result<Value>, us: &Result<Value>, color: bool) -> String {
+    let mut s = Screen { out: String::new(), color };
+    s.fraction(kr, &KR);
+    // 파일을 읽지 못하면 양쪽이 같은 이유로 실패하므로 한 번만 보인다
+    if kr.is_ok() {
+        s.fraction(us, &US);
     }
     s.out
 }
@@ -319,6 +351,7 @@ pub mod tests {
     use anyhow::anyhow;
     use serde_json::json;
 
+    use super::super::fraction::as_holdings;
     use super::*;
 
     /// 키움 REST API 문서의 응답 예시 값
@@ -349,6 +382,8 @@ pub mod tests {
                     "frgn_stk_book_uv": "282.1603", "now_pric": "275.2400", "evlt_amt": "108719.8000",
                     "pl_amt": "-3283.9512", "pl_rt": "-2.94"}]
             })),
+            kr_fraction: Ok(json!({"acnt_evlt_remn_indv_tot": []})),
+            us_fraction: Ok(json!({"result_list": []})),
             today: Some(Today {
                 kr_open: Ok(json!({"oso": [{"ord_no": "0000069", "stk_cd": "005930", "ord_stt": "접수",
                     "stk_nm": "삼성전자", "ord_qty": "5", "ord_pric": "0", "oso_qty": "2", "io_tp_nm": "+매수",
@@ -411,6 +446,25 @@ pub mod tests {
             assert!(s.contains(want), "{want:?} 없음\n{s}");
         }
         assert!(!s.contains("실현손익") && !s.contains("미체결"), "{s}");
+    }
+
+    #[test]
+    fn typed_fractions_have_their_own_block() {
+        assert!(!render(&sample(), "t", false).contains("소수점"), "입력한 것이 없으면 칸도 없음");
+        let nvda = || super::super::fraction::tests::nvda();
+        let us = as_holdings(&[(nvda(), Ok(200.0))], &US);
+        let s = render(&Account { us_fraction: Ok(us), ..sample() }, "t", false);
+        let at = s.find("소수점 (직접 입력)  마지막 입력 2026-12-28").expect(&s);
+        assert!(at > s.find("(달러)").unwrap() && s[at..].contains("소수점 종목 1"), "{s}");
+        for want in ["NVDA", "0.25", "$160.00", "$200.00", "+$10.00 (+25.00%)"] {
+            assert!(s[at..].contains(want), "{want:?} 없음\n{s}");
+        }
+        assert!(s[..at].contains("-$1,599.66 (-1.01%)"), "키움이 준 합계는 그대로\n{s}");
+        let us = as_holdings(&[(nvda(), Err(anyhow!("시간 초과")))], &US);
+        let s = render_fraction(&Ok(json!({"acnt_evlt_remn_indv_tot": []})), &Ok(us), false);
+        assert!(s.contains("NVDA 현재가 조회 실패: 시간 초과") && !s.contains("$0.00"), "{s}");
+        let s = render_fraction(&Err(anyhow!("2번째 줄")), &Err(anyhow!("2번째 줄")), false);
+        assert_eq!(s.matches("2번째 줄").count(), 1, "{s}");
     }
 
     #[test]

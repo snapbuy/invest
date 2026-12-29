@@ -16,7 +16,7 @@
 | 크레이트 | 맡는 일 | 쓸 수 있는 것 | 넣지 않는 것 |
 |---|---|---|---|
 | `tossinvest-core` | 공통 자료형과 규칙: 일봉, 종목코드, 호가 단위, 날짜, HTTP 공통 계층, 주문 안전 규칙, 관심종목 | 없음 | 특정 증권사 주소·응답 형식 |
-| `tossinvest-brokers` | 바깥에서 데이터를 가져오고 주문을 보내는 일: 토스, 키움, 공개 시세·재무(네이버·야후) | core | 계산, 화면 |
+| `tossinvest-brokers` | 바깥에서 데이터를 가져오고 주문을 보내는 일: 토스, 키움, 한국투자증권(채권 호가만), 공개 시세·재무(네이버·야후) | core | 계산, 화면 |
 | `tossinvest-analytics` | 입력이 같으면 결과가 같은 계산 | core | 네트워크, 터미널 |
 | `tossinvest-tui` | 표·차트·호가 상자를 문자열로 만들기, 화면 갱신, 키 입력 | core, analytics | 네트워크 |
 
@@ -31,11 +31,11 @@
 
 | 크레이트 | 모듈 |
 |---|---|
-| core | `symbol`, `price`, `value`, `file`, `date`, `http`, `watchlist`, `picks`(추천 반영 규칙), `order_safety`, `order_lookup`, `candle`, `finance`(재무 자료형), `quotes`(상태만), `short`(공매도 자료형) |
-| brokers | `account`(토스 잔고 조회), `kiwoom_account`(키움 잔고 조회), `auth`, `ws`, `live`, `hub`, `toss`, `candles`, `short`(국내 일별 공매도), `kiwoom`, `kiwoom_rest`, `public::{naver, yahoo, adjusted, index, marketcap, analyst, quotes, fx}` |
+| core | `symbol`, `price`, `value`, `file`, `date`, `http`, `watchlist`, `picks`(추천 반영 규칙), `order_safety`, `order_lookup`, `candle`, `finance`(재무 자료형), `quotes`(상태만), `short`(공매도 자료형), `bond`(채권 자료형과 종목 고르기) |
+| brokers | `account`(토스 잔고 조회), `kiwoom_account`(키움 잔고 조회), `auth`, `ws`, `live`, `hub`, `toss`, `candles`, `short`(국내 일별 공매도), `kiwoom`, `kiwoom_rest`, `kis`(한국투자증권 채권 호가), `public::{naver, yahoo, adjusted, index, marketcap, analyst, quotes, fx}` |
 | analytics | `sigma`, `strategy`, `bollinger`, `prob`, `sml`, `returns`(공통 거래일 수익률·상관), `cluster`, `lasso`, `frontier`, `histo`, `montecarlo`, `volatility`, `weight`(목표 비중), `treemap`(시장 지도 배치), `tech`(RSI·이동평균) |
-| tui | `text`, `cli`, `braille`, `book_box`, `quotes`(그리기), `sml`, `chart`(그리기), `watch`(표), `picks`(추천 표), `finance`(재무 명령), `columns`(세로 막대), `dividend`(배당 표와 그래프), `valuation_chart`(EPS·PER 추이), `market_map`(시장 지도), 그리고 `prob`·`ma`·`bollinger`·`sd`·`covcorl`·`corrmap`·`frontier`·`cluster`·`lasso`·`histo`·`rsi`·`alpha`·`beta`(업종별 베타)·`valuation`·`shares`·`short`(공매도)·`volatility`·`weight`의 옵션과 표 |
-| 실행 파일 | 가져와서 계산하고 출력하는 실행 흐름: `*_toss.rs`, `finance.rs`, `vol.rs`, `map.rs`, `alpha`, `beta`, `chart`, `watch`, `rank`, 그리고 `toss-order`·`kiwoom-order`·`toss-mcp`·`kiwoom-ticker` |
+| tui | `text`, `cli`, `braille`, `book_box`, `quotes`(그리기), `sml`, `chart`(그리기), `watch`(표), `picks`(추천 표), `finance`(재무 명령), `columns`(세로 막대), `dividend`(배당 표와 그래프), `valuation_chart`(EPS·PER 추이), `market_map`(시장 지도), 그리고 `prob`·`ma`·`bollinger`·`sd`·`covcorl`·`corrmap`·`frontier`·`cluster`·`lasso`·`histo`·`rsi`·`alpha`·`beta`(업종별 베타)·`valuation`·`shares`·`short`(공매도)·`bond`(채권 호가 상자)·`volatility`·`weight`의 옵션과 표 |
+| 실행 파일 | 가져와서 계산하고 출력하는 실행 흐름: `*_toss.rs`, `finance.rs`, `vol.rs`, `map.rs`, `bond.rs`, `alpha`, `beta`, `chart`, `watch`, `rank`, 그리고 `toss-order`·`kiwoom-order`·`toss-mcp`·`kiwoom-ticker` |
 
 ## 주문 CLI 안의 모듈
 

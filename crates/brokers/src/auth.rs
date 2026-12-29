@@ -27,13 +27,18 @@ pub fn credentials_path() -> Option<std::path::PathBuf> {
 ///   TOSS_CLIENT_ID=...
 ///   TOSS_CLIENT_SECRET=...
 pub fn load_credentials() -> Result<(String, String)> {
-    let mut id = std::env::var("TOSS_CLIENT_ID").ok().filter(|s| !s.is_empty());
-    let mut secret = std::env::var("TOSS_CLIENT_SECRET").ok().filter(|s| !s.is_empty());
+    load_pair("TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET", credentials_path())
+}
+
+/// 키와 비밀 키를 환경변수에서, 없으면 `KEY=VALUE` 파일에서 읽는다
+pub(crate) fn load_pair(id_key: &str, secret_key: &str, path: Option<std::path::PathBuf>) -> Result<(String, String)> {
+    let mut id = std::env::var(id_key).ok().filter(|s| !s.is_empty());
+    let mut secret = std::env::var(secret_key).ok().filter(|s| !s.is_empty());
 
     if id.is_none() || secret.is_none() {
-        let path = credentials_path().context("HOME을 알 수 없어 자격증명 파일 경로를 정할 수 없습니다")?;
+        let path = path.context("HOME을 알 수 없어 자격증명 파일 경로를 정할 수 없습니다")?;
         let text = std::fs::read_to_string(&path).with_context(|| {
-            format!("TOSS_CLIENT_ID / TOSS_CLIENT_SECRET 환경변수도, 자격증명 파일({})도 없습니다", path.display())
+            format!("{id_key} / {secret_key} 환경변수도, 자격증명 파일({})도 없습니다", path.display())
         })?;
 
         #[cfg(unix)]
@@ -50,8 +55,8 @@ pub fn load_credentials() -> Result<(String, String)> {
             let Some((k, v)) = line.split_once('=') else { continue };
             let v = v.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
             match k.trim() {
-                "TOSS_CLIENT_ID" if id.is_none() => id = Some(v),
-                "TOSS_CLIENT_SECRET" if secret.is_none() => secret = Some(v),
+                k if k == id_key && id.is_none() => id = Some(v),
+                k if k == secret_key && secret.is_none() => secret = Some(v),
                 _ => {}
             }
         }
@@ -59,7 +64,7 @@ pub fn load_credentials() -> Result<(String, String)> {
 
     match (id, secret) {
         (Some(i), Some(s)) if !i.is_empty() && !s.is_empty() => Ok((i, s)),
-        _ => bail!("TOSS_CLIENT_ID / TOSS_CLIENT_SECRET를 찾지 못했습니다 (환경변수 또는 자격증명 파일)"),
+        _ => bail!("{id_key} / {secret_key}를 찾지 못했습니다 (환경변수 또는 자격증명 파일)"),
     }
 }
 

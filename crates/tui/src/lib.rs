@@ -3,6 +3,7 @@
 pub mod alpha;
 pub mod beta;
 pub mod bollinger;
+pub mod bond;
 pub mod book_box;
 pub mod braille;
 pub mod chart;

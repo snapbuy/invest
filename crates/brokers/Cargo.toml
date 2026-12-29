@@ -9,6 +9,8 @@ publish = false
 [dependencies]
 tossinvest-core.workspace = true
 anyhow.workspace = true
+encoding_rs.workspace = true
+flate2.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true
 rustls.workspace = true

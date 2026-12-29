@@ -26,8 +26,10 @@ URLS = [("https://openapi.tossinvest.com", "http://127.0.0.1:18480"),
         ("wss://api.kiwoom.com:10000", "ws://127.0.0.1:18481"),
         ("wss://mockapi.kiwoom.com:10000", "ws://127.0.0.1:18481"),
         ("https://api.kiwoom.com", "http://127.0.0.1:18481"),
-        ("https://mockapi.kiwoom.com", "http://127.0.0.1:18481")]
-DOMAIN = re.compile(rb"\.(?:tossinvest|kiwoom)\.com")
+        ("https://mockapi.kiwoom.com", "http://127.0.0.1:18481"),
+        ("https://openapi.koreainvestment.com:9443", "http://127.0.0.1:18480"),
+        ("https://new.real.download.dws.co.kr", "http://127.0.0.1:18480")]
+DOMAIN = re.compile(rb"\.(?:(?:tossinvest|kiwoom|koreainvestment)\.com|dws\.co\.kr)")
 WEBSITE = {b"openapi.kiwoom.com"}  # kiwoom-order 오류 문구에만 나오고 접속하지 않는 주소
 
 
@@ -71,11 +73,12 @@ def check(name):
 
 
 def env():
-    keep = {k: v for k, v in os.environ.items() if not k.startswith(("TOSS_", "KIWOOM_", "ORDER_LOG_"))}
+    keep = {k: v for k, v in os.environ.items() if not k.startswith(("TOSS_", "KIWOOM_", "KIS_", "ORDER_LOG_"))}
     HOME.mkdir(parents=True, exist_ok=True)
     return keep | {"HOME": str(HOME), "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
                    "TOSS_CLIENT_ID": "mock", "TOSS_CLIENT_SECRET": "mock",
                    "KIWOOM_APP_KEY": "mock", "KIWOOM_SECRET_KEY": "mock",
+                   "KIS_APP_KEY": "mock", "KIS_APP_SECRET": "mock",
                    "KIWOOM_REAL_APP_KEY": "mock", "KIWOOM_REAL_SECRET_KEY": "mock"}
 
 

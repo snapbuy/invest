@@ -1,0 +1,144 @@
+//! 장내채권 자료형과 종목 고르기 규칙
+
+use crate::date::days_from_civil;
+
+/// 채권 종목. 날짜는 "20260910"
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Bond {
+    /// 표준코드 12자리 (KR…)
+    pub code: String,
+    pub name: String,
+    pub issued: String,
+    pub matures: String,
+}
+
+/// 호가 한 단계. 가격은 액면 1만원 기준
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BondLevel {
+    pub price: f64,
+    pub qty: f64,
+    /// 그 가격에 거래했을 때의 수익률 (%)
+    pub yld: Option<f64>,
+}
+
+/// 호가창. 1호가부터이고 빈 호가는 넣지 않는다
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BondBook {
+    pub asks: Vec<BondLevel>,
+    pub bids: Vec<BondLevel>,
+    pub ask_total: Option<f64>,
+    pub bid_total: Option<f64>,
+    /// 호가 시각 "HH:MM:SS"
+    pub time: String,
+}
+
+/// 현재가. 거래가 없으면 비어 있는 값이 있다
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BondPrice {
+    pub name: String,
+    pub price: Option<f64>,
+    pub prev_close: Option<f64>,
+    pub open: Option<f64>,
+    pub high: Option<f64>,
+    pub low: Option<f64>,
+    pub yld: Option<f64>,
+    pub volume: Option<f64>,
+}
+
+/// 표준코드 모양인지: `KR` + 영문·숫자 10자리
+pub fn is_bond_code(s: &str) -> bool {
+    s.len() == 12 && s.starts_with("KR") && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
+/// "20260910" → 유닉스 일수
+fn day(s: &str) -> Option<i64> {
+    let n = |r: std::ops::Range<usize>| s.get(r)?.parse::<u32>().ok();
+    let (y, m, d) = (n(0..4)?, n(4..6)?, n(6..8)?);
+    (s.len() == 8 && (1..=12).contains(&m) && (1..=31).contains(&d)).then(|| days_from_civil(y.into(), m, d))
+}
+
+/// 두 날짜 사이의 햇수
+pub fn years_between(from: &str, to: &str) -> Option<f64> {
+    Some((day(to)? - day(from)?) as f64 / 365.25)
+}
+
+/// 만기별로 가장 최근에 발행한 국고채. 물가연동채와 원금·이자만 떼어 파는 스트립채는 뺀다.
+/// `today`까지 만기가 지난 것도 빼며, 맞는 종목이 없는 만기는 건너뛴다
+pub fn latest_treasuries(all: &[Bond], tenors: &[u32], today: &str) -> Vec<Bond> {
+    let plain = |b: &&Bond| {
+        b.name.starts_with("국고")
+            && !["물가", "원금", "이자", "스트립"].iter().any(|w| b.name.contains(w))
+            && b.matures.as_str() > today
+            && b.issued.as_str() <= today
+    };
+    tenors
+        .iter()
+        .filter_map(|t| {
+            let near =
+                |b: &&Bond| years_between(&b.issued, &b.matures).is_some_and(|y| (y - f64::from(*t)).abs() < 0.3);
+            all.iter().filter(plain).filter(near).max_by(|a, b| a.issued.cmp(&b.issued)).cloned()
+        })
+        .collect()
+}
+
+/// 이름에 `word`가 들어간 만기 전 종목, 만기가 가까운 순. 띄어쓰기와 대소문자는 보지 않는다.
+/// 이름이 `word`와 똑같은 종목이 있으면 그 하나만
+pub fn search<'a>(all: &'a [Bond], word: &str, today: &str) -> Vec<&'a Bond> {
+    let flat = |s: &str| s.split_whitespace().collect::<String>().to_uppercase();
+    let word = flat(word);
+    let alive = || all.iter().filter(|b| b.matures.as_str() > today);
+    if let Some(b) = alive().find(|b| flat(&b.name) == word) {
+        return vec![b];
+    }
+    let mut found: Vec<&Bond> = alive().filter(|b| flat(&b.name).contains(&word)).collect();
+    found.sort_by(|a, b| (&a.matures, &a.name).cmp(&(&b.matures, &b.name)));
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bond(name: &str, issued: &str, matures: &str) -> Bond {
+        Bond { code: "KR103501GG90".into(), name: name.into(), issued: issued.into(), matures: matures.into() }
+    }
+
+    #[test]
+    fn treasuries_pick_the_newest_plain_bond_of_each_tenor() {
+        let all = [
+            bond("국고03000-3512(25-11)", "20251210", "20351210"),
+            bond("국고03250-3606(26-5)", "20260610", "20360610"),
+            bond("국고01000-3606(물가26-6)", "20260710", "20360710"),
+            bond("국고채권원금03250-3606", "20260810", "20360810"),
+            bond("국고03000-2906(26-4)", "20260610", "20290610"),
+            bond("국고03000-2706(24-4)", "20240610", "20270610"),
+            bond("회사채10년", "20260901", "20360901"),
+            bond("국고03000-3701(27-1)", "20270110", "20370110"), // 아직 발행 전
+        ];
+        let got = latest_treasuries(&all, &[3, 10, 30], "20261229");
+        let names: Vec<_> = got.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, ["국고03000-2906(26-4)", "국고03250-3606(26-5)"]);
+    }
+
+    #[test]
+    fn search_ignores_spacing_and_matured_bonds() {
+        let all = [
+            bond("삼성전자 2", "20250101", "20300101"),
+            bond("삼성전자 1", "20250101", "20280101"),
+            bond("삼성전자 0", "20200101", "20230101"),
+        ];
+        let names = |w| search(&all, w, "20261229").iter().map(|b| b.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(names("삼성 전자"), ["삼성전자 1", "삼성전자 2"]);
+        assert_eq!(names("삼성전자2"), ["삼성전자 2"]);
+        assert!(names("없음").is_empty());
+    }
+
+    #[test]
+    fn codes_and_dates() {
+        assert!(is_bond_code("KR2033022D33"));
+        assert!(!is_bond_code("005930") && !is_bond_code("KR2033022d33") && !is_bond_code("국고국고"));
+        assert!((years_between("20260610", "20360610").unwrap() - 10.0).abs() < 0.01);
+        assert_eq!(years_between("", "20360610"), None);
+        assert_eq!(years_between("20261310", "20360610"), None);
+    }
+}

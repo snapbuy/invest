@@ -61,6 +61,23 @@ rm ~/.config/tossinvest/access_token ~/.config/tossinvest/token_meta.json
 키움 토큰은 파일에 저장하지 않고 프로그램마다 발급합니다. `kiwoom-ticker`는 종료(Ctrl-C)할 때 토큰을 폐기합니다. `kiwoom-order`도 끝날 때
 폐기하지만, `kiwoom-ticker`, `sml` 지수, 다른 창의 실시간 `kiwoom-order status`가 키움에 붙어 있으면 같은 토큰을 쓰고 있을 수 있어 남겨 둡니다.
 
+## 한국투자증권 키
+
+`toss-ticker bond`(채권 호가)만 씁니다. 한국투자증권 계좌가 있어야 하고, [KIS Developers](https://apiportal.koreainvestment.com)에서
+Open API를 신청하면 앱키와 앱시크리트가 나옵니다. 실전투자용 키를 넣으세요. 모의투자 서버는 지원하지 않습니다.
+
+```bash
+mkdir -p ~/.config/kis
+cat > ~/.config/kis/credentials <<'EOF'
+KIS_APP_KEY=발급받은_앱키
+KIS_APP_SECRET=발급받은_앱시크리트
+EOF
+chmod 600 ~/.config/kis/credentials
+```
+
+같은 이름의 환경변수가 있으면 그 값을 먼저 씁니다. 토큰은 하루 동안 유효하고 발급할 때마다 한국투자증권이 알림톡을 보내므로,
+`~/.config/kis`의 `access_token`에 저장해 두고 다시 씁니다. 이 파일도 비밀값입니다.
+
 ## 문제 해결
 
 | 증상 | 확인할 것 |

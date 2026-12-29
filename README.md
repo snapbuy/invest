@@ -140,6 +140,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
 | [변동성에 맞춘 목표 비중](docs/toss-ticker.md#wt-변동성에-맞춘-목표-비중) | `tt wt` |
 | [업종별 베타](docs/toss-ticker.md#beta-업종별-베타) | `tt beta`, `beta map` |
+| [평균 수익률 차이 검정](docs/toss-ticker.md#anova-ancova-평균-수익률-차이-검정) | `tt anova`, `ancova` |
 | [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal` |
 | [EPS·PER와 변화 그래프](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt per`, `eps`, `per chart`, `eps chart` |
 | [배당 내역과 그래프](docs/toss-ticker.md#배당-보기-div) | `tt div`, `div chart` |

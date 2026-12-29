@@ -22,6 +22,7 @@ flowchart TD
         D -->|mon account| MA[montecarlo::account::parse_args → mon_account::run]
         D -->|map| MP[market_map::parse_args → map::run]
         D -->|beta| BT[beta::parse_args → beta::run]
+        D -->|anova / ancova| AN[anova::parse_args → anova::run]
         D -->|vol| VO[volatility::parse_args → vol::live / once]
         D -->|wt| WT[weight::parse_args → wt_toss::run]
         D -->|sml| SR[sml_toss::parse_args → sml_toss::run]
@@ -130,6 +131,7 @@ flowchart LR
 | 시장 지도 | `main → market_map::parse_args → map::run → public::marketcap::fetch` | 순위와 칸 크기는 네이버, 현재가는 `fetch_prices`(토스 REST, 1초), 등락 기준은 `fetch_daily`로 받아 `Board`가 합친다. 토스가 안 되면 네이버 등락률을 쓴다. 증권사 추천은 `fetch_picks → analyst::fetch`로 1시간마다 받는다. `analytics::treemap::layout`이 칸을 나누고 `tui::market_map::render`가 칠한다. |
 | 시장 변동성 | `main → volatility::parse_args → vol::live(파이프나 --once면 vol::once) → public::index::fetch_daily / fetch_now` | `analytics::volatility`의 `rolling`·`Zones`가 20일 변동성과 단계를 구하고 `tui::volatility`의 `render_vix`·`render_index`가 막대와 선그래프를 그린다. 실시간 화면은 10초마다 현재값을, 30분마다와 거래일이 바뀔 때 일봉을 다시 받는다. |
 | 업종별 베타 | `main → tui beta::parse_args → beta::run → public::adjusted::fetch_daily` | 야후 수정 종가로 `analytics::sml::recent_beta`가 업종 ETF마다 시장 ETF 대비 베타와 R²를 구하고 `tui::beta::render`가 베타 큰 순으로 표를 그린다. `beta map`이면 `render_map`이 업종 × 기간 히트맵을 그린다(색은 `corrmap`과 공용). |
+| 평균 수익률 비교 | `main → tui anova::parse_args → anova::run → public::adjusted::fetch_daily` | 야후 수정 종가를 `returns::common_returns`로 같은 날짜에 맞추고 `analytics::anova`의 `anova`·`ancova`가 분산분석표와 같은 날끼리의 검정을 계산한다. `tui::anova::render`가 표와 판정을 그린다. |
 | 공매도 | `main → tui short::parse_args → short::run → brokers short::fetch_days / Session::short_interest` | 국내는 토스의 일별 공매도에 `candles::fetch_daily_cached`의 종가를 날짜로 맞춰 `tui::short::render_kr`이 표를 그린다. 미국은 야후 공매도 잔고를 `render_us`가 한 줄씩 그리며 토스 키를 쓰지 않는다. |
 | 채권 호가 | `hantu-ticker main → tui bond::parse_args → bond::run → brokers kis::fetch_bonds / Kis::book / Kis::price` | 종목 목록에서 `core::bond`의 `latest_treasuries`나 `search`로 종목을 고르고, `Kis`가 저장된 토큰으로 호가를 받는다. `tui::bond::screen`이 상자를 그린다. |
 | 변동성 목표 비중 | `main → weight::parse_args → wt_toss::run → candles::fetch_daily_many` | `strategy::completed`로 끝난 봉만 남기고 `analytics::weight::from_candles`가 20일 변동성과 목표 비중을 구한다. `tui::weight::render`가 표를 그린다. 주문은 하지 않는다. |

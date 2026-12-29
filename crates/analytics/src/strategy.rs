@@ -250,7 +250,7 @@ pub fn backtest_ma_cross(cs: &[Candle], fast: usize, slow: usize, fee: f64) -> O
 }
 
 /// 첫 봉 시가에 사서 마지막 종가까지 그냥 보유했을 때의 (수익률, 최대낙폭)
-fn hold_result(cs: &[Candle]) -> Option<(f64, f64)> {
+pub(crate) fn hold_result(cs: &[Candle]) -> Option<(f64, f64)> {
     let base = cs.first()?.o;
     let (mut peak, mut mdd) = (base, 0.0_f64);
     for c in cs {

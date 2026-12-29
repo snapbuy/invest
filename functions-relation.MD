@@ -24,6 +24,7 @@ flowchart TD
         D -->|beta| BT[beta::parse_args → beta::run]
         D -->|vol| VO[volatility::parse_args → vol::live / once]
         D -->|wt| WT[weight::parse_args → wt_toss::run]
+        D -->|stg| STG[strategy::parse_args → stg_toss::run]
         D -->|sml| SR[sml_toss::parse_args → sml_toss::run]
         D -->|corl map| CM[covcorl::parse_args → covcorl_toss::run → corrmap::render]
         D -->|frontier| FR[covcorl::parse_args → covcorl_toss::run → frontier::render]
@@ -133,6 +134,7 @@ flowchart LR
 | 공매도 | `main → tui short::parse_args → short::run → brokers short::fetch_days / Session::short_interest` | 국내는 토스의 일별 공매도에 `candles::fetch_daily_cached`의 종가를 날짜로 맞춰 `tui::short::render_kr`이 표를 그린다. 미국은 야후 공매도 잔고를 `render_us`가 한 줄씩 그리며 토스 키를 쓰지 않는다. |
 | 채권 호가 | `hantu-ticker main → tui bond::parse_args → bond::run → brokers kis::fetch_bonds / Kis::book / Kis::price` | 종목 목록에서 `core::bond`의 `latest_treasuries`나 `search`로 종목을 고르고, `Kis`가 저장된 토큰으로 호가를 받는다. `tui::bond::screen`이 상자를 그린다. |
 | 변동성 목표 비중 | `main → weight::parse_args → wt_toss::run → candles::fetch_daily_many` | `strategy::completed`로 끝난 봉만 남기고 `analytics::weight::from_candles`가 20일 변동성과 목표 비중을 구한다. `tui::weight::render`가 표를 그린다. 주문은 하지 않는다. |
+| 매매 전략 신호·백테스트 | `main → tui::strategy::parse_args → stg_toss::run → candles::fetch_daily_many` | `strategy::completed`로 끝난 봉만 남기고 `tui::strategy::Body::new`가 `analytics::rules::ALL`의 전략마다 `check`(신호)와 `rules::engine::run`(과거 매매)을 부른다. 주문은 하지 않는다. |
 | 증권시장선 | `main → sml_toss::parse_args → sml_toss::run` | `pick_symbols → fetch_names → load_all → load_group → fetch_all`로 종목·시장 자료를 준비하고 `build / build_at → render`한다. 실시간 체결은 `parse_trade`와 `apply_live`를 거쳐 화면을 갱신한다. |
 | 관심종목 | `main → split_market → parse_args → run_local` | 목록 편집·조회는 로컬 경로에서 완료할 수 있다. 화면 조회는 `watch::run → Fetcher::rows`로 자료를 모으고 `build_row → sort_rows → render_table`한다. 실시간 체결은 `apply_trade`, REST 보충은 `merge_rest`가 반영한다. `pick`은 `picks::run → analyst::fetch → core picks::merge → save`로 증권사 추천 종목을 목록에 반영한다. |
 

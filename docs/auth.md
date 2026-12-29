@@ -63,14 +63,15 @@ rm ~/.config/tossinvest/access_token ~/.config/tossinvest/token_meta.json
 
 ## 한국투자증권 키
 
-`toss-ticker bond`(채권 호가)만 씁니다. 한국투자증권 계좌가 있어야 하고, [KIS Developers](https://apiportal.koreainvestment.com)에서
-Open API를 신청하면 앱키와 앱시크리트가 나옵니다. 실전투자용 키를 넣으세요. 모의투자 서버는 지원하지 않습니다.
+`toss-ticker bond`(채권 호가)만 씁니다. 발급 순서는 [README의 키 발급](../README.md#한국투자증권)에 있습니다. 실전투자용 키를 넣으세요. 모의투자 서버는 지원하지 않습니다.
+
+`~/.zshrc` 대신 파일에 두려면 이렇게 합니다.
 
 ```bash
 mkdir -p ~/.config/kis
 cat > ~/.config/kis/credentials <<'EOF'
 KIS_APP_KEY=발급받은_앱키
-KIS_APP_SECRET=발급받은_앱시크리트
+KIS_APP_SECRET=발급받은_앱시크릿
 EOF
 chmod 600 ~/.config/kis/credentials
 ```

@@ -20,7 +20,7 @@ ROOT = HERE.parents[2]
 WORK = ROOT / "target" / "mock"
 SRC, BIN, HOME = WORK / "src", WORK / "build" / "debug", WORK / "home"
 PID, TMUX = WORK / "broker.pid", ["tmux", "-L", "tossinvest-mock"]
-BINS = ["toss-ticker", "toss-order", "kiwoom-ticker", "kiwoom-order", "toss-mcp"]
+BINS = ["toss-ticker", "toss-order", "kiwoom-ticker", "kiwoom-order", "hantu-ticker", "toss-mcp"]
 URLS = [("https://openapi.tossinvest.com", "http://127.0.0.1:18480"),
         ("wss://openapi-ws.tossinvest.com", "ws://127.0.0.1:18480"),
         ("wss://api.kiwoom.com:10000", "ws://127.0.0.1:18481"),

@@ -10,6 +10,7 @@ run() {
 run toss-ticker ma --help
 run toss-order
 run kiwoom-ticker --help
+run hantu-ticker --help
 run kiwoom-order --help
 # toss-mcp는 --help가 없는 stdio 서버라 initialize 응답을 본다
 reply=$(echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | "$dir/toss-mcp")

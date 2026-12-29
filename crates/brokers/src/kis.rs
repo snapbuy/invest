@@ -40,7 +40,7 @@ fn config_dir() -> Option<PathBuf> {
     tossinvest_core::home::home_dir().map(|h| h.join(".config/kis"))
 }
 
-/// 앱키와 앱시크리트: `KIS_APP_KEY`·`KIS_APP_SECRET`, 없으면 `~/.config/kis/credentials`
+/// 앱키와 앱시크릿: `KIS_APP_KEY`·`KIS_APP_SECRET`, 없으면 `~/.config/kis/credentials`
 pub fn load_keys() -> Result<(String, String)> {
     load_pair("KIS_APP_KEY", "KIS_APP_SECRET", config_dir().map(|d| d.join("credentials"))).context(
         "채권 호가는 한국투자증권 API로 받으므로 한국투자증권 앱키가 필요합니다 (설정 방법: docs/auth.md의 한국투자증권 키)",

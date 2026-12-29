@@ -1,4 +1,4 @@
-//! `toss-ticker bond` 실행: 한국투자증권에서 장내채권 호가를 받아 몇 초마다 다시 그린다. 토스 자격증명은 필요 없다.
+//! `hantu-ticker bond` 실행: 한국투자증권에서 장내채권 호가를 받아 몇 초마다 다시 그린다.
 //! 옵션과 그리기는 `tossinvest-tui`의 `bond`, 조회는 `tossinvest-brokers`의 `kis`
 
 use std::io::IsTerminal;
@@ -89,7 +89,7 @@ fn choose(all: &[Bond], words: &[String], today: &str) -> Result<Vec<Bond>> {
     if words.is_empty() {
         let v = latest_treasuries(all, &TENORS, today);
         if v.is_empty() {
-            bail!("종목 목록에서 국고채를 찾지 못했습니다. toss-ticker bond <종목코드나 이름>으로 적어 주세요");
+            bail!("종목 목록에서 국고채를 찾지 못했습니다. hantu-ticker bond <종목코드나 이름>으로 적어 주세요");
         }
         return Ok(v);
     }

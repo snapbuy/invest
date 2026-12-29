@@ -1,10 +1,10 @@
 ---
 name: run-tossinvest
-description: Build, run, start, drive, test or screenshot the tossinvest CLIs (toss-ticker/tt, toss-order/to, kiwoom-ticker/kt, kiwoom-order/ko, toss-mcp) without broker keys or real orders. Use to see a change working in the real program - live quote screens, order/cancel/fill flows, unclear-order handling, analysis tables, MCP calls.
+description: Build, run, start, drive, test or screenshot the tossinvest CLIs (toss-ticker/tt, toss-order/to, kiwoom-ticker/kt, kiwoom-order/ko, hantu-ticker/h2, toss-mcp) without broker keys or real orders. Use to see a change working in the real program - live quote screens, order/cancel/fill flows, unclear-order handling, analysis tables, MCP calls.
 ---
 
-터미널 프로그램 5개를 `.claude/skills/run-tossinvest/driver.py`로 조작한다. 드라이버는 증권사 주소만
-`127.0.0.1`로 바꾼 복사본을 빌드해 옆의 `mock_broker.py`(가짜 토스·키움, REST+웹소켓)에 붙인다.
+터미널 프로그램 6개를 `.claude/skills/run-tossinvest/driver.py`로 조작한다. 드라이버는 증권사 주소만
+`127.0.0.1`로 바꾼 복사본을 빌드해 옆의 `mock_broker.py`(가짜 토스·키움·한국투자증권, REST+웹소켓)에 붙인다.
 그래서 키 없이 실시간 화면과 주문 전송까지 돌고, 실제 주문은 나갈 수 없다. 경로는 모두 저장소 루트 기준.
 
 **`target/release/`의 주문 프로그램으로 주문을 시험하지 말 것.** 키가 있는 컴퓨터에서는 실계좌 주문이 나간다.

@@ -8,6 +8,8 @@ pub struct Bond {
     /// 표준코드 12자리 (KR…)
     pub code: String,
     pub name: String,
+    /// 거래가 시작된 날. 국고채는 표에 적힌 발행일보다 몇 달 앞서기도 한다
+    pub listed: String,
     pub issued: String,
     pub matures: String,
 }
@@ -62,14 +64,20 @@ pub fn years_between(from: &str, to: &str) -> Option<f64> {
     Some((day(to)? - day(from)?) as f64 / 365.25)
 }
 
+/// 국고채의 원금이나 이자만 떼어 파는 채권
+fn is_strip(b: &Bond) -> bool {
+    ["원금", "이자", "스트립"].iter().any(|w| b.name.contains(w))
+}
+
 /// 만기별로 가장 최근에 발행한 국고채. 물가연동채와 원금·이자만 떼어 파는 스트립채는 뺀다.
 /// `today`까지 만기가 지난 것도 빼며, 맞는 종목이 없는 만기는 건너뛴다
 pub fn latest_treasuries(all: &[Bond], tenors: &[u32], today: &str) -> Vec<Bond> {
     let plain = |b: &&Bond| {
         b.name.starts_with("국고")
-            && !["물가", "원금", "이자", "스트립"].iter().any(|w| b.name.contains(w))
+            && !b.name.contains("물가")
+            && !is_strip(b)
             && b.matures.as_str() > today
-            && b.issued.as_str() <= today
+            && b.listed.as_str() <= today
     };
     tenors
         .iter()
@@ -82,12 +90,18 @@ pub fn latest_treasuries(all: &[Bond], tenors: &[u32], today: &str) -> Vec<Bond>
 }
 
 /// 이름에 `word`가 들어간 만기 전 종목, 만기가 가까운 순. 띄어쓰기와 대소문자는 보지 않는다.
-/// 이름이 `word`와 똑같은 종목이 있으면 그 하나만
+/// 이름이 `word`와 똑같거나 국고채 번호(`26-5`)가 `word`인 종목이 있으면 그 하나만.
+/// 같은 번호의 외평채와 스트립채(국고채원금·국고채이자)는 번호만으로는 고르지 않는다
 pub fn search<'a>(all: &'a [Bond], word: &str, today: &str) -> Vec<&'a Bond> {
     let flat = |s: &str| s.split_whitespace().collect::<String>().to_uppercase();
     let word = flat(word);
     let alive = || all.iter().filter(|b| b.matures.as_str() > today);
-    if let Some(b) = alive().find(|b| flat(&b.name) == word) {
+    let number = format!("({word})");
+    let numbered = |b: &&Bond| {
+        let treasury = ["국고", "물가"].iter().any(|w| b.name.starts_with(w)) && !is_strip(b);
+        treasury && flat(&b.name).ends_with(&number)
+    };
+    if let Some(b) = alive().find(|b| flat(&b.name) == word).or_else(|| alive().find(numbered)) {
         return vec![b];
     }
     let mut found: Vec<&Bond> = alive().filter(|b| flat(&b.name).contains(&word)).collect();
@@ -100,7 +114,13 @@ mod tests {
     use super::*;
 
     fn bond(name: &str, issued: &str, matures: &str) -> Bond {
-        Bond { code: "KR103501GG90".into(), name: name.into(), issued: issued.into(), matures: matures.into() }
+        Bond {
+            code: "KR103501GG90".into(),
+            name: name.into(),
+            listed: issued.into(),
+            issued: issued.into(),
+            matures: matures.into(),
+        }
     }
 
     #[test]
@@ -121,15 +141,29 @@ mod tests {
     }
 
     #[test]
+    fn a_treasury_already_trading_counts_before_its_issue_date() {
+        let mut b = bond("국고03250-3606(26-5)", "20260610", "20360610");
+        b.listed = "20260428".into();
+        let n = |today| latest_treasuries(std::slice::from_ref(&b), &[10], today).len();
+        assert_eq!((n("20260427"), n("20260501")), (0, 1));
+    }
+
+    #[test]
     fn search_ignores_spacing_and_matured_bonds() {
         let all = [
             bond("삼성전자 2", "20250101", "20300101"),
             bond("삼성전자 1", "20250101", "20280101"),
             bond("삼성전자 0", "20200101", "20230101"),
+            bond("외평채권03250-2705(26-5)", "20260510", "20270510"),
+            bond("국고채원금03390-2906(26-5)", "20260611", "20290610"),
+            bond("국고03500-2906(26-5)", "20260610", "20290610"),
+            bond("어느회사26-51", "20260610", "20290610"),
         ];
         let names = |w| search(&all, w, "20261229").iter().map(|b| b.name.as_str()).collect::<Vec<_>>();
         assert_eq!(names("삼성 전자"), ["삼성전자 1", "삼성전자 2"]);
         assert_eq!(names("삼성전자2"), ["삼성전자 2"]);
+        assert_eq!(names("26-5"), ["국고03500-2906(26-5)"], "번호가 같은 국고채만");
+        assert_eq!(names("원금").len(), 1);
         assert!(names("없음").is_empty());
     }
 

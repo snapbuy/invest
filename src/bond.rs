@@ -129,7 +129,13 @@ mod tests {
     use super::*;
 
     fn bond(code: &str, name: &str) -> Bond {
-        Bond { code: code.into(), name: name.into(), issued: "20260610".into(), matures: "20360610".into() }
+        Bond {
+            code: code.into(),
+            name: name.into(),
+            listed: "20260428".into(),
+            issued: "20260610".into(),
+            matures: "20360610".into(),
+        }
     }
 
     #[test]

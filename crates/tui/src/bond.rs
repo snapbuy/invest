@@ -84,8 +84,11 @@ fn date(s: &str) -> String {
     }
 }
 
-/// 만기까지 남은 기간. 1년 미만은 개월
+/// 만기까지 남은 기간. 1년 미만은 개월. 9999년은 만기가 없는 영구채
 fn left(today: &str, matures: &str) -> String {
+    if matures.starts_with("9999") {
+        return "영구채".into();
+    }
     match years_between(today, matures) {
         Some(y) if y >= 1.0 => format!("{y:.1}년 남음"),
         Some(y) if y >= 0.0 => format!("{:.0}개월 남음", (y * 12.0).max(1.0)),
@@ -237,6 +240,7 @@ mod tests {
             bond: Bond {
                 code: "KR103501GG97".into(),
                 name: "국고03250-3606(26-5)".into(),
+                listed: "20260428".into(),
                 issued: "20260610".into(),
                 matures: "20360610".into(),
             },
@@ -278,6 +282,12 @@ mod tests {
         assert!(b[0].contains("▲12.0 +0.12%") && b[2].contains("만기 2036-06-10 (9.4년 남음)"), "{b:#?}");
         // 현재가와 같은 호가만 반전
         assert_eq!(b.iter().filter(|l| l.contains(REV)).count(), 1);
+    }
+
+    #[test]
+    fn remaining_term() {
+        assert_eq!(left("20261229", "99991231"), "영구채");
+        assert_eq!(left("20261229", "20270601"), "5개월 남음");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! 표·차트·호가 상자를 문자열로 만들기, 명령 옵션, 화면 갱신과 키 입력. 네트워크는 쓰지 않는다
 
 pub mod alpha;
+pub mod beta;
 pub mod bollinger;
 pub mod book_box;
 pub mod braille;

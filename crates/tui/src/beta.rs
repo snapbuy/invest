@@ -11,10 +11,9 @@ use crate::volatility::period_unit;
 
 const DAYS: std::ops::RangeInclusive<usize> = 20..=5 * YEAR;
 
-/// 히트맵의 열: (이름, 거래일)
-pub const PERIODS: [(&str, usize); 5] =
-    [("1개월", 21), ("3개월", 63), ("6개월", 126), ("1년", YEAR), ("3년", 3 * YEAR)];
-/// 히트맵 줄 순서를 정하는 열 (1년)
+/// 히트맵의 기본 열: (이름, 거래일)
+const PERIODS: [(&str, usize); 5] = [("1개월", 21), ("3개월", 63), ("6개월", 126), ("1년", YEAR), ("3년", 3 * YEAR)];
+/// 기간을 고르지 않았을 때 히트맵 줄 순서를 정하는 열 (1년)
 const SORT_BY: usize = 3;
 /// 히트맵 색 단계의 아래 경계(절댓값). 1.0부터 시장보다 크게 움직인 업종이다
 const STEPS: [f64; 5] = [0.1, 0.4, 0.7, 1.0, 1.4];
@@ -22,7 +21,7 @@ const CELL_W: usize = 8;
 
 pub const USAGE: &str = "\
 사용법: toss-ticker beta [kr|us] [-d 일 | -m 월 | -y 년]
-        toss-ticker beta map [kr|us]
+        toss-ticker beta map [kr|us] [-d 일 | -m 월 | -y 년]
 
   업종 ETF가 시장 ETF에 비해 얼마나 크게 움직였는지 베타가 큰 순서로 보여 줍니다.
   시장을 생략하면 미국(SPY 기준)과 한국(KODEX 200 기준)을 모두 봅니다. 토스 키 없이 됩니다 (야후 파이낸스 기준).
@@ -36,6 +35,7 @@ pub const USAGE: &str = "\
     -y, --years N    N년 (1년 = 252거래일)
 
   map    업종마다 1개월·3개월·6개월·1년·3년 베타를 한 줄에 놓은 히트맵. 1년 베타가 큰 순서입니다
+         기간을 고르면 그 열이 맨 앞에 오고, 그 기간의 베타가 큰 순서가 됩니다
          같은 방향이면 빨강, 반대면 파랑이고 크게 움직일수록 밝습니다. 0에 가까우면 회색
 
   종목 하나의 베타는 toss-ticker sml NVDA처럼 봅니다.
@@ -44,7 +44,8 @@ pub const USAGE: &str = "\
       toss-ticker beta us
       toss-ticker beta kr 60
       toss-ticker beta -y 3
-      toss-ticker beta map us";
+      toss-ticker beta map us
+      toss-ticker beta map -d 60";
 
 /// 시장 하나와 업종 ETF. 코드는 야후 심볼에서 `suffix`를 뺀 것
 #[derive(Debug, PartialEq)]
@@ -109,10 +110,29 @@ pub static KR: Market = Market {
 #[derive(Debug, PartialEq)]
 pub struct Opts {
     pub markets: Vec<&'static Market>,
-    /// 수익률 개수(거래일)
+    /// 수익률 개수(거래일). 히트맵이면 가장 긴 열의 기간
     pub days: usize,
-    /// 표 대신 업종 × 기간 히트맵
-    pub map: bool,
+    /// 있으면 표 대신 업종 × 기간 히트맵
+    pub map: Option<Columns>,
+}
+
+/// 히트맵의 열
+#[derive(Debug, PartialEq)]
+pub struct Columns {
+    /// (이름, 거래일)
+    pub periods: Vec<(String, usize)>,
+    /// 줄 순서를 정하는 열
+    sort_by: usize,
+}
+
+impl Columns {
+    /// 고른 기간이 있으면 맨 앞 열로 놓고 그 열로 정렬한다. 기본 열과 같은 기간이면 그 열을 옮긴다
+    fn new(picked: Option<(String, usize)>) -> Self {
+        let sort_by = if picked.is_some() { 0 } else { SORT_BY };
+        let skip = picked.as_ref().map(|p| p.1);
+        let rest = PERIODS.iter().filter(|p| Some(p.1) != skip).map(|&(name, n)| (name.to_string(), n));
+        Self { periods: picked.into_iter().chain(rest).collect(), sort_by }
+    }
 }
 
 pub fn is_cmd(cmd: &str) -> bool {
@@ -122,11 +142,11 @@ pub fn is_cmd(cmd: &str) -> bool {
 /// args[0]은 "beta". 도움말이면 Ok(None)
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     let mut market = None;
-    let mut days = None;
+    let mut period = None;
     let mut map = false;
     let mut it = args.iter().skip(1);
     while let Some(a) = it.next() {
-        let (v, unit) = match a.to_ascii_lowercase().as_str() {
+        let (v, (unit, name)) = match a.to_ascii_lowercase().as_str() {
             "-h" | "--help" => return Ok(None),
             "map" => {
                 map = true;
@@ -138,25 +158,27 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
                 }
                 continue;
             }
-            n if n.bytes().all(|b| b.is_ascii_digit()) => (a, 1),
+            n if n.bytes().all(|b| b.is_ascii_digit()) => (a, (1, "일")),
             o => match period_unit(o) {
-                Some((unit, _)) => (it.next().ok_or_else(|| anyhow!("{a} 값이 필요합니다\n\n{USAGE}"))?, unit),
+                Some(unit) => (it.next().ok_or_else(|| anyhow!("{a} 값이 필요합니다\n\n{USAGE}"))?, unit),
                 None => bail!("알 수 없는 옵션: {a} (종목의 베타는 toss-ticker sml {a})\n\n{USAGE}"),
             },
         };
         let n: usize = v.parse().map_err(|_| anyhow!("기간은 숫자로 적어 주세요 (예: -m 6): {v}"))?;
-        let n = n
+        let picked = n
             .checked_mul(unit)
             .filter(|d| DAYS.contains(d))
             .ok_or_else(|| anyhow!("기간은 {}거래일부터 5년({}거래일)까지입니다", DAYS.start(), DAYS.end()))?;
-        if days.replace(n).is_some() {
+        if period.replace((format!("{n}{name}"), picked)).is_some() {
             bail!("기간은 하나만 지정하세요\n\n{USAGE}");
         }
     }
-    if map && days.is_some() {
-        bail!("map은 기간이 정해져 있습니다 (1개월~3년). 기간을 고르려면 map을 빼세요\n\n{USAGE}");
-    }
-    let days = days.unwrap_or(if map { PERIODS[PERIODS.len() - 1].1 } else { YEAR });
+    let (days, map) = if map {
+        let columns = Columns::new(period);
+        (columns.periods.iter().map(|p| p.1).max().unwrap_or(YEAR), Some(columns))
+    } else {
+        (period.map_or(YEAR, |p| p.1), None)
+    };
     let markets = market.map_or_else(|| vec![&US, &KR], |m| vec![m]);
     Ok(Some(Opts { markets, days, map }))
 }
@@ -201,20 +223,20 @@ pub fn render(m: &Market, mut lines: Vec<Line>, days: usize, period: (&str, &str
     out
 }
 
-/// 히트맵 한 줄. `betas`는 [`PERIODS`] 순서이고, 거래일이 모자란 기간은 None
+/// 히트맵 한 줄. `betas`는 [`Columns::periods`] 순서이고, 거래일이 모자란 기간은 None
 pub struct Row {
     pub sector: &'static str,
     pub code: &'static str,
-    pub betas: Result<[Option<f64>; PERIODS.len()], String>,
+    pub betas: Result<Vec<Option<f64>>, String>,
 }
 
-/// 시장 하나의 히트맵 (1년 베타가 큰 순). `date`는 마지막 거래일
-pub fn render_map(m: &Market, mut rows: Vec<Row>, date: &str, color: bool) -> String {
+/// 시장 하나의 히트맵 (`columns`가 정한 열의 베타가 큰 순). `date`는 마지막 거래일
+pub fn render_map(m: &Market, columns: &Columns, mut rows: Vec<Row>, date: &str, color: bool) -> String {
     let col = |c: &'static str| if color { c } else { "" };
     let (bold, dim, rst) = (col("\x1b[1m"), col("\x1b[2m"), col("\x1b[0m"));
-    let key = |r: &Row| r.betas.as_ref().ok().and_then(|b| b[SORT_BY]).unwrap_or(f64::NEG_INFINITY);
+    let key = |r: &Row| r.betas.as_ref().ok().and_then(|b| b[columns.sort_by]).unwrap_or(f64::NEG_INFINITY);
     rows.sort_by(|a, b| key(b).total_cmp(&key(a)));
-    let heads: String = PERIODS.iter().map(|(name, _)| rpad(name, CELL_W - 1) + " ").collect();
+    let heads: String = columns.periods.iter().map(|(name, _)| rpad(name, CELL_W - 1) + " ").collect();
     let mut out = format!(
         "{bold}{} 업종 베타 히트맵{rst} ({} 기준)  {dim}{date}까지{rst}\n{bold}{} {} {}{rst}\n",
         m.name,
@@ -285,10 +307,21 @@ mod tests {
             ("beta -y 3", vec![&US, &KR], 756),
             ("beta -m 6 us", vec![&US], 126),
         ] {
-            assert_eq!(parse(args).unwrap(), Some(Opts { markets, days, map: false }), "{args}");
+            assert_eq!(parse(args).unwrap(), Some(Opts { markets, days, map: None }), "{args}");
         }
-        assert_eq!(parse("beta map kr").unwrap(), Some(Opts { markets: vec![&KR], days: 756, map: true }));
-        assert!(parse("beta map 60").is_err());
+        for (args, days, sort_by, names) in [
+            ("beta map kr", 756, SORT_BY, &["1개월", "3개월", "6개월", "1년", "3년"][..]),
+            ("beta map kr -d 60", 756, 0, &["60일", "1개월", "3개월", "6개월", "1년", "3년"]),
+            ("beta map 1000 kr", 1000, 0, &["1000일", "1개월", "3개월", "6개월", "1년", "3년"]),
+            // 기본 열과 같은 기간은 겹치지 않게 앞으로 옮긴다
+            ("beta -m 6 map kr", 756, 0, &["6개월", "1개월", "3개월", "1년", "3년"]),
+        ] {
+            let o = parse(args).unwrap().unwrap();
+            let c = o.map.unwrap();
+            assert_eq!((o.days, c.sort_by, o.markets), (days, sort_by, vec![&KR]), "{args}");
+            assert_eq!(c.periods.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), names, "{args}");
+        }
+        assert!(parse("beta map -d 19").is_err());
         assert_eq!(parse("beta kr --help").unwrap(), None);
         for bad in ["beta -d", "beta 19", "beta -y 6", "beta -m x", "beta 60 90", "beta kr us", "beta NVDA", "beta -x"]
         {
@@ -299,7 +332,7 @@ mod tests {
 
     #[test]
     fn map_colors_by_beta_and_sorts_by_one_year() {
-        let row = |sector, betas| Row { sector, code: "X", betas: Ok(betas) };
+        let row = |sector, betas| Row { sector, code: "X", betas: Ok(Vec::from(betas)) };
         let rows = || {
             vec![
                 Row { sector: "실패", code: "X", betas: Err("조회 실패".into()) },
@@ -308,12 +341,15 @@ mod tests {
                 row("기술", [Some(1.9), Some(1.8), Some(1.7), Some(1.8), Some(1.53)]),
             ]
         };
-        let s = render_map(&US, rows(), "2026-12-28", false);
+        let s = render_map(&US, &Columns::new(None), rows(), "2026-12-28", false);
         let lines: Vec<&str> = s.lines().skip(2).collect();
         assert!(lines[0].starts_with("기술") && lines[1].starts_with("에너지"), "{s}");
         assert!(lines.iter().any(|l| l.starts_with("신규") && l.matches(" -").count() == 3), "{s}");
         assert!(lines.iter().any(|l| l.ends_with("(조회 실패)")) && !s.contains('\x1b'), "{s}");
-        let s = render_map(&US, rows(), "", true);
+        // 고른 기간(첫 열)으로 정렬
+        let s = render_map(&US, &Columns::new(Some(("3년".into(), 756))), rows(), "", false);
+        assert!(s.lines().nth(2).unwrap().starts_with("에너지"), "{s}");
+        let s = render_map(&US, &Columns::new(None), rows(), "", true);
         // 1.80은 가장 밝은 빨강, -0.50은 파랑, 0은 회색
         for cell in ["48;5;203;38;5;16m   1.80 ", "48;5;18;38;5;255m  -0.50 ", "48;5;236;38;5;255m   0.00 "] {
             assert!(s.contains(cell), "{cell}\n{s:?}");

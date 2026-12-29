@@ -100,6 +100,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [배당 내역과 그래프](docs/toss-ticker.md#배당-보기-div) | `tt div`, `div chart` |
 | [발행·유통 주식수](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt ns`, `cs` |
 | [종목별 공매도](docs/toss-ticker.md#공매도-보기-short) | `tt short` |
+| [채권 호가](docs/toss-ticker.md#채권-호가-보기-bond) | `tt bond` |
 | [종목 비교와 포트폴리오](docs/toss-ticker.md#종목-비교와-포트폴리오) | `tt sml`, `alpha`, `cov`, `corl`, `corl map`, `frontier`, `lasso` |
 | [토스 계좌와 주문 내역](docs/toss-order.md#계좌와-주문-조회) | `to status`, `list`, `log` |
 | [토스 매수·매도·취소](docs/toss-order.md#주문과-취소) | `to buy`, `sell`, `cancel` |
@@ -122,6 +123,8 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 `tt mon account`는 토스와 키움 계좌를 합쳐 보유 종목·현금·환율을 함께 움직여, 계좌가 5%·10%·20% 이상 줄어들 확률과 나쁜 경우에 어느 종목에서 많이 잃는지 보여 줍니다. 조회만 하고 주문은 하지 않습니다. 기간과 폭은 `tt mon account -d 60 -s 15`(60거래일, 15%)처럼 바꾸고, `--no-cash`를 붙이면 현금을 뺍니다. 키움은 실전투자 키(`KIWOOM_REAL_*`)가 있을 때 합치며 소수점 잔고는 `ko frac`으로 입력해 둔 만큼 들어갑니다. 한쪽만 보려면 `--toss`나 `--kiwoom`을 붙입니다.
 
 `tt short 005930`은 최근 20거래일 동안 날마다 공매도로 팔린 수량과 금액, 그날 거래량 중 비중을 종가와 함께 보여 줍니다. `tt short 005930 -d 60`이면 60거래일(최대 100)이고, 그날 값은 저녁에 나옵니다. 국내 종목은 토스 키가 필요합니다. `tt short GME NVDA`처럼 미국 종목을 넣으면 빌려 팔고 아직 갚지 않은 잔고와 유통주식 대비 비율, 갚는 데 걸리는 일수(상환일수)가 나오며 토스 키 없이도 됩니다. 미국 자료는 한 달에 두 번만 나오고 1~2주 늦으며 ETF는 없습니다. 국내는 하루 거래 중 비중이고 미국은 남은 잔고라, 두 비율을 서로 비교하면 안 됩니다.
+
+`tt bond`는 최근 발행된 국고채 3년·5년·10년·30년의 매수·매도 호가를 수익률과 함께 실시간으로 보여 줍니다. `tt bond 26-5`처럼 이름 일부나 표준코드를 적으면 그 채권을 봅니다. 토스와 키움에는 채권 호가가 없어 [한국투자증권 키](docs/auth.md#한국투자증권-키)가 필요하며, 조회만 하고 주문은 하지 않습니다.
 
 재무 명령(`fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal`)은 모두 `tt rev chart 005930`처럼 뒤에 `chart`를 붙이면 변화를 막대그래프와 증감률로 보여 줍니다.
 

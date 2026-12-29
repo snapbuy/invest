@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """실제 CLI를 오프라인으로 조작하기 위한 가짜 토스(18480)·키움(18481) 서버. driver.py가 켠다.
+한국투자증권의 채권 시세(`tt bond`)도 토스 포트에서 답한다.
 
 증권사마다 REST와 웹소켓이 한 포트를 쓴다. 가격은 무작위, 일봉은 종목 이름으로 만든 값, 주문은 메모리에만 있다.
 응답 모양은 src/·crates/가 읽는 필드와 http_tests.rs의 예시를 따랐을 뿐 실제 응답을 녹화한 것이 아니다.
 여기서 된다고 실제 서버에서도 된다는 뜻은 아니다. 표준 라이브러리만 쓴다.
 """
-import base64, hashlib, json, math, random, struct, sys, threading, time
+import base64, hashlib, io, json, math, random, struct, sys, threading, time, zipfile
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -169,6 +170,10 @@ def toss(method, path, q, body):
     ok = lambda v: (200, {"result": v})
     miss = (404, {"error": {"code": "not-found", "message": "mock: not found"}})
     p = path.removeprefix("/api/v1")
+    if path == "/oauth2/tokenP" or path.startswith("/uapi/domestic-bond/"):
+        return 200, kis(path, get("FID_INPUT_ISCD"))
+    if path == "/common/master/bond_code.mst.zip":
+        return 200, bond_master()
     if path == "/oauth2/token":
         return 200, {"access_token": "mock-toss-token", "expires_in": 86400}
     syms = [s for s in get("symbols").split(",") if s]
@@ -259,6 +264,44 @@ def toss(method, path, q, body):
             c["status"] = "CANCELED"
         return ok(c)
     return 501, {"error": {"code": "mock-unhandled", "message": f"mock_broker.py has no {method} {path}"}}
+
+
+# ---------------------------------------------------------------- 한국투자증권 장내채권
+
+def bonds():
+    """만기별 국고채와 회사채 (코드, 이름, 발행일, 상환일)"""
+    y = datetime.now(KST).year
+    out = [(f"KR10350{i}GG9{i}", f"국고03{i}00-{(y + t) % 100}06(26-{i})", f"{y}0106", f"{y + t}0106")
+           for i, t in enumerate((3, 5, 10, 30), 1)]
+    return out + [(f"KR600593{i}G11", f"삼성전자{i}", f"{y}0106", f"{y + i}0601") for i in (1, 2)]
+
+
+def bond_master():
+    text = "".join(f"0101{c}{n:<30}01{i}{i}{m}\n" for c, n, i, m in bonds())
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
+        f.writestr("bond_code.mst", text.encode("cp949"))
+    return z.getvalue()
+
+
+def kis(path, code):
+    if path.endswith("/tokenP"):
+        return {"access_token": "mock-kis-token", "expires_in": 86400, "token_type": "Bearer"}
+    base = 9800 + int(hashlib.md5(code.encode()).hexdigest(), 16) % 400
+    r, mid = random.Random(f"{code}{int(time.time())}"), base + random.Random(f"{code}{int(time.time()) // 4}").randint(-3, 3)
+    yld = lambda p: f"{3.5 - (p - base) / 800:.3f}"
+    if path.endswith("/inquire-price"):
+        o = {"hts_kor_isnm": dict(b[:2] for b in bonds()).get(code, ""), "bond_prpr": f"{mid}.0", "bond_prdy_clpr": f"{base}.0",
+             "bond_oprc": f"{base}.0", "bond_hgpr": f"{base + 5}.0", "bond_lwpr": f"{base - 5}.0", "ernn_rate": yld(mid),
+             "acml_vol": "1250000"}
+    else:
+        o = {"aspr_acpt_hour": datetime.now(KST).strftime("%H%M%S")}
+        for side, qty, rate, sign in (("askp", "askp", "seln", 1), ("bidp", "bidp", "shnu", -1)):
+            rows = [(mid + (i if sign > 0 else 1 - i) * 1.5, r.randint(1, 500) * 1000) for i in range(1, 6)]
+            for i, (p, q) in enumerate(rows, 1):
+                o |= {f"bond_{side}{i}": f"{p:.1f}", f"{qty}_rsqn{i}": str(q), f"{rate}_ernn_rate{i}": yld(p)}
+            o[f"total_{side}_rsqn"] = str(sum(q for _, q in rows))
+    return {"rt_cd": "0", "msg_cd": "MCA00000", "msg1": "정상처리 되었습니다.", "output": o}
 
 
 def toss_book(s):
@@ -470,7 +513,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def reply(self, status, body):
-        data = json.dumps(body, ensure_ascii=False).encode()
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json;charset=UTF-8")
         self.send_header("Content-Length", str(len(data)))

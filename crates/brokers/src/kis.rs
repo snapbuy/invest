@@ -1,0 +1,444 @@
+//! 한국투자증권 Open API: 장내채권(일반채권시장) 호가와 현재가. 조회만 하고 주문은 없다
+//!
+//! 토스와 키움은 채권 호가를 주지 않아 이 화면만 한국투자증권을 쓴다.
+//!
+//! - 토큰은 하루 동안 쓰고, 발급할 때마다 고객에게 알림톡이 가며 1분에 한 번만 발급된다.
+//!   그래서 `~/.config/kis`에 저장해 두고 다시 쓴다
+//! - 토큰 만료와 요청 한도 초과도 HTTP 500으로 오므로 상태 코드 대신 본문의 `msg_cd`로 가른다
+
+use std::io::Read;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use serde_json::{json, Value};
+use tossinvest_core::bond::{Bond, BondBook, BondLevel, BondPrice};
+use tossinvest_core::file::{atomic_write, Kind};
+use tossinvest_core::http::{read_body, redact, ApiError, Pacer, Provider};
+use tossinvest_core::value::num;
+
+use crate::auth::{load_pair, unix_now, TokenStore};
+
+const BASE: &str = "https://openapi.koreainvestment.com:9443";
+const MASTER_URL: &str = "https://new.real.download.dws.co.kr/common/master/bond_code.mst.zip";
+/// 요청 사이의 최소 간격
+const GAP: Duration = Duration::from_millis(120);
+/// 요청 한도에 걸렸을 때 한 번 쉬었다 다시 묻기까지
+const LIMIT_WAIT: Duration = Duration::from_secs(1);
+/// 만료 이만큼 전부터는 새로 발급한다
+const TOKEN_MARGIN_SECS: u64 = 600;
+/// 종목 목록을 다시 받는 간격
+const MASTER_TTL: Duration = Duration::from_secs(20 * 3600);
+/// 압축을 푼 종목 목록의 최대 크기 (실제로는 몇 MB)
+const MASTER_MAX: u64 = 64 << 20;
+
+const TOKEN_EXPIRED: [&str; 2] = ["EGW00121", "EGW00123"];
+const RATE_LIMITED: &str = "EGW00201";
+
+/// `~/.config/kis`
+fn config_dir() -> Option<PathBuf> {
+    tossinvest_core::home::home_dir().map(|h| h.join(".config/kis"))
+}
+
+/// 앱키와 앱시크리트: `KIS_APP_KEY`·`KIS_APP_SECRET`, 없으면 `~/.config/kis/credentials`
+pub fn load_keys() -> Result<(String, String)> {
+    load_pair("KIS_APP_KEY", "KIS_APP_SECRET", config_dir().map(|d| d.join("credentials"))).context(
+        "채권 호가는 한국투자증권 API로 받으므로 한국투자증권 앱키가 필요합니다 (설정 방법: docs/auth.md의 한국투자증권 키)",
+    )
+}
+
+/// 한국투자증권이 거절한 요청
+#[derive(Debug)]
+struct Rejected {
+    code: String,
+    msg: String,
+}
+
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "한국투자증권: {} [{}]", self.msg, self.code)
+    }
+}
+
+impl std::error::Error for Rejected {}
+
+pub struct Kis {
+    http: reqwest::Client,
+    base: String,
+    key: String,
+    secret: String,
+    store: Option<TokenStore>,
+    token: Option<(String, u64)>,
+    pacer: Pacer,
+}
+
+impl Kis {
+    pub fn new(http: reqwest::Client, (key, secret): (String, String)) -> Self {
+        let store = config_dir().map(TokenStore::new);
+        Self { http, base: BASE.into(), key, secret, store, token: None, pacer: Pacer::new(GAP) }
+    }
+
+    /// 채권 호가 5단계
+    pub async fn book(&mut self, code: &str) -> Result<BondBook> {
+        let v = self.get("inquire-asking-price", "FHKBJ773401C0", code).await?;
+        Ok(parse_book(output(&v)))
+    }
+
+    /// 채권 현재가
+    pub async fn price(&mut self, code: &str) -> Result<BondPrice> {
+        let v = self.get("inquire-price", "FHKBJ773400C0", code).await?;
+        Ok(parse_price(output(&v)))
+    }
+
+    async fn get(&mut self, path: &str, tr_id: &str, code: &str) -> Result<Value> {
+        let (mut renewed, mut waited) = (false, false);
+        loop {
+            let token = self.token().await?;
+            let e = match self.request(path, tr_id, code, &token).await {
+                Ok(v) => return Ok(v),
+                Err(e) => e,
+            };
+            match e.downcast_ref::<Rejected>() {
+                Some(r) if TOKEN_EXPIRED.contains(&r.code.as_str()) && !renewed => {
+                    renewed = true;
+                    self.renew(&token).await?;
+                }
+                Some(r) if r.code == RATE_LIMITED && !waited => {
+                    waited = true;
+                    tokio::time::sleep(LIMIT_WAIT).await;
+                }
+                _ => return Err(e),
+            }
+        }
+    }
+
+    async fn request(&self, path: &str, tr_id: &str, code: &str, token: &str) -> Result<Value> {
+        self.pacer.wait().await;
+        let resp = self
+            .http
+            .get(format!("{}/uapi/domestic-bond/v1/quotations/{path}", self.base))
+            .query(&[("FID_COND_MRKT_DIV_CODE", "B"), ("FID_INPUT_ISCD", code)])
+            .bearer_auth(token)
+            .header("appkey", &self.key)
+            .header("appsecret", &self.secret)
+            .header("tr_id", tr_id)
+            .header("custtype", "P")
+            .send()
+            .await
+            .map_err(|e| anyhow!("한국투자증권 요청 실패: {}", e.without_url()))?;
+        self.check(path, resp, &[token]).await
+    }
+
+    /// 응답 본문. 거절이면 [`Rejected`], JSON이 아니면 [`ApiError`]
+    async fn check(&self, path: &str, resp: reqwest::Response, secrets: &[&str]) -> Result<Value> {
+        let status = resp.status();
+        let body = redact(&read_body(resp).await, &[secrets, &[self.key.as_str(), self.secret.as_str()]].concat());
+        let v: Value = serde_json::from_str(&body).unwrap_or_default();
+        // 조회는 msg_cd·msg1, 토큰 발급은 error_code·error_description으로 거절한다
+        let text = |a: &str, b: &str| v[a].as_str().or(v[b].as_str()).unwrap_or("").trim().to_string();
+        let (code, msg) = (text("msg_cd", "error_code"), text("msg1", "error_description"));
+        let refused = v["rt_cd"].as_str().is_some_and(|c| c != "0");
+        if refused || (!status.is_success() && !code.is_empty()) {
+            return Err(Rejected { code, msg }.into());
+        }
+        if !status.is_success() {
+            let (provider, status, path) = (Provider::Kis, status.as_u16(), path.to_string());
+            return Err(ApiError { provider, status, path, body, retry_after: None }.into());
+        }
+        if !v.is_object() {
+            bail!("한국투자증권 응답을 읽지 못했습니다 ({path})");
+        }
+        Ok(v)
+    }
+
+    async fn token(&mut self) -> Result<String> {
+        match &self.token {
+            Some((t, until)) if unix_now() + TOKEN_MARGIN_SECS < *until => Ok(t.clone()),
+            _ => self.renew("").await,
+        }
+    }
+
+    /// 저장된 토큰을 쓰고, 없거나 만료됐거나 `bad`(서버가 거절한 토큰)와 같으면 새로 발급해 저장한다
+    async fn renew(&mut self, bad: &str) -> Result<String> {
+        self.token = None;
+        // 여러 창이 함께 떠도 하나만 발급하도록 저장할 때까지 잠근다. 잠금을 기다리는 일은 블로킹 스레드에서 한다
+        let locked = match self.store.clone() {
+            Some(s) => {
+                let key = self.key.clone();
+                Some(tokio::task::spawn_blocking(move || s.lock().map(|f| (f, s.read(&key), s))).await??)
+            }
+            None => None,
+        };
+        if let Some((_, Some(t), _)) = &locked {
+            if t.token != bad && unix_now() + TOKEN_MARGIN_SECS < t.expires_at {
+                self.token = Some((t.token.clone(), t.expires_at));
+                return Ok(t.token.clone());
+            }
+        }
+        let body = json!({"grant_type": "client_credentials", "appkey": self.key, "appsecret": self.secret});
+        let resp = self
+            .http
+            .post(format!("{}/oauth2/tokenP", self.base))
+            .json(&body)
+            .send()
+            .await
+            .context("한국투자증권 토큰 요청 실패")?;
+        let v = self.check("oauth2/tokenP", resp, &[]).await.context("한국투자증권 토큰 발급 실패")?;
+        let token = v["access_token"].as_str().context("한국투자증권 토큰 응답에 access_token이 없습니다")?.to_string();
+        let (now, ttl) = (unix_now(), num(&v["expires_in"]).map_or(86_400, |s| s as u64));
+        if let Some((_lock, _, store)) = &locked {
+            if let Err(e) = store.write(&self.key, &token, ttl, now) {
+                eprintln!("경고: 한국투자증권 토큰을 저장하지 못해 다음 실행 때 다시 발급합니다 ({e:#})");
+            }
+        }
+        self.token = Some((token.clone(), now + ttl));
+        Ok(token)
+    }
+}
+
+/// `output`은 객체이거나 한 칸짜리 배열
+fn output(v: &Value) -> &Value {
+    let o = &v["output"];
+    o.get(0).unwrap_or(o)
+}
+
+/// 0은 값이 없다는 뜻
+fn positive(v: &Value) -> Option<f64> {
+    num(v).filter(|x| *x > 0.0)
+}
+
+/// "093015" → "09:30:15"
+fn hms(v: &Value) -> String {
+    let s = v.as_str().unwrap_or("");
+    match (s.get(..2), s.get(2..4), s.get(4..6)) {
+        (Some(h), Some(m), Some(sec)) if s != "000000" => format!("{h}:{m}:{sec}"),
+        _ => String::new(),
+    }
+}
+
+fn parse_book(o: &Value) -> BondBook {
+    let side = |price: &str, qty: &str, yld: &str| -> Vec<BondLevel> {
+        (1..=5)
+            .filter_map(|i| {
+                Some(BondLevel {
+                    price: positive(&o[format!("{price}{i}")])?,
+                    qty: num(&o[format!("{qty}{i}")]).unwrap_or(0.0),
+                    yld: num(&o[format!("{yld}{i}")]).filter(|y| *y != 0.0),
+                })
+            })
+            .collect()
+    };
+    BondBook {
+        asks: side("bond_askp", "askp_rsqn", "seln_ernn_rate"),
+        bids: side("bond_bidp", "bidp_rsqn", "shnu_ernn_rate"),
+        ask_total: num(&o["total_askp_rsqn"]),
+        bid_total: num(&o["total_bidp_rsqn"]),
+        time: hms(&o["aspr_acpt_hour"]),
+    }
+}
+
+fn parse_price(o: &Value) -> BondPrice {
+    BondPrice {
+        name: o["hts_kor_isnm"].as_str().unwrap_or("").trim().into(),
+        price: positive(&o["bond_prpr"]),
+        prev_close: positive(&o["bond_prdy_clpr"]),
+        open: positive(&o["bond_oprc"]),
+        high: positive(&o["bond_hgpr"]),
+        low: positive(&o["bond_lwpr"]),
+        yld: num(&o["ernn_rate"]).filter(|y| *y != 0.0),
+        volume: num(&o["acml_vol"]),
+    }
+}
+
+// ───────────────────────── 종목 목록 ─────────────────────────
+
+/// 상장 채권 전체. 하루에 한 번만 받고 `~/.cache/tossinvest/kis-bonds.mst`에 둔다. 새로 받지 못하면 옛 목록을 쓴다.
+/// 키 없이 받는 공개 파일이다
+pub async fn fetch_bonds(http: &reqwest::Client) -> Result<Vec<Bond>> {
+    let cache = tossinvest_core::home::home_dir().map(|h| h.join(".cache/tossinvest/kis-bonds.mst"));
+    let saved = cache.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
+    let age = cache.as_ref().and_then(|p| p.metadata().ok()?.modified().ok()?.elapsed().ok());
+    if let Some(text) = saved.as_ref().filter(|_| age.is_some_and(|a| a < MASTER_TTL)) {
+        return Ok(parse_master(text));
+    }
+    let got = async {
+        let resp = http.get(MASTER_URL).send().await.context("채권 종목 목록을 받지 못했습니다")?;
+        if !resp.status().is_success() {
+            bail!("채권 종목 목록을 받지 못했습니다: HTTP {}", resp.status());
+        }
+        let text = unzip_text(&resp.bytes().await.context("채권 종목 목록을 받다가 끊겼습니다")?)?;
+        let bonds = parse_master(&text);
+        if bonds.is_empty() {
+            bail!("채권 종목 목록의 형식이 바뀌어 읽지 못했습니다");
+        }
+        anyhow::Ok((text, bonds))
+    }
+    .await;
+    match (got, saved) {
+        (Ok((text, bonds)), _) => {
+            if let Some(p) = cache {
+                let _ = p.parent().map(std::fs::create_dir_all);
+                let _ = atomic_write(&p, text, Kind::Cache);
+            }
+            Ok(bonds)
+        }
+        (Err(_), Some(old)) => Ok(parse_master(&old)),
+        (Err(e), None) => Err(e),
+    }
+}
+
+/// zip의 첫 파일을 풀어 CP949 글자로 읽는다 (파일 하나만 든 zip이라 목차는 보지 않음)
+fn unzip_text(zip: &[u8]) -> Result<String> {
+    let u16_at = |i: usize| Some(usize::from(u16::from_le_bytes([*zip.get(i)?, *zip.get(i + 1)?])));
+    let start = || Some(30 + u16_at(26)? + u16_at(28)?);
+    let body = start().and_then(|s| zip.get(s..)).filter(|_| zip.starts_with(b"PK\x03\x04") && u16_at(8) == Some(8));
+    let body = body.context("채권 종목 목록이 zip 파일이 아닙니다")?;
+    let mut raw = Vec::new();
+    flate2::read::DeflateDecoder::new(body)
+        .take(MASTER_MAX)
+        .read_to_end(&mut raw)
+        .context("채권 종목 목록의 압축을 풀지 못했습니다")?;
+    Ok(encoding_rs::EUC_KR.decode(&raw).0.into_owned())
+}
+
+/// 한 줄: 유형 2 + 분류 2 + 표준코드 12 + 종목명 + 이자분류 2 + 상장일 8 + 발행일 8 + 상환일 8.
+/// 종목명 길이가 일정하지 않아 뒤 항목은 줄 끝에서부터 센다
+fn parse_master(text: &str) -> Vec<Bond> {
+    let line = |l: &str| {
+        let c: Vec<char> = l.trim().chars().collect();
+        let n = c.len();
+        let cut = |a: usize, b: usize| c[a..b].iter().collect::<String>().trim().to_string();
+        if n < 16 + 26 {
+            return None;
+        }
+        let b = Bond { code: cut(4, 16), name: cut(16, n - 26), issued: cut(n - 16, n - 8), matures: cut(n - 8, n) };
+        let date = |s: &str| s.len() == 8 && s.bytes().all(|x| x.is_ascii_digit());
+        (tossinvest_core::bond::is_bond_code(&b.code) && date(&b.matures)).then_some(b)
+    };
+    text.lines().filter_map(line).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mock_http::{MockServer, Reply};
+    use std::io::Write;
+
+    const TOKEN: &str = "POST /oauth2/tokenP";
+    const BOOK: &str = "GET /uapi/domestic-bond/v1/quotations/inquire-asking-price";
+
+    fn kis(s: &MockServer, name: &str) -> Kis {
+        let dir = std::env::temp_dir().join(format!("kis-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let http = tossinvest_core::http::client(Duration::from_secs(5)).unwrap();
+        let mut k = Kis::new(http, ("app-key-1234".into(), "app-secret-1234".into()));
+        (k.base, k.store) = (s.base.clone(), Some(TokenStore::new(dir)));
+        k
+    }
+
+    fn issued(token: &str) -> Reply {
+        Reply::json(200, json!({"access_token": token, "expires_in": 86400}))
+    }
+
+    fn book() -> Reply {
+        Reply::json(
+            200,
+            json!({"rt_cd": "0", "msg_cd": "MCA00000", "msg1": "정상처리", "output": {
+                "aspr_acpt_hour": "101530",
+                "bond_askp1": "10020.0", "askp_rsqn1": "5000", "seln_ernn_rate1": "3.650",
+                "bond_askp2": "0", "askp_rsqn2": "0", "seln_ernn_rate2": "0",
+                "bond_bidp1": "10010.5", "bidp_rsqn1": "300", "shnu_ernn_rate1": "3.670",
+                "total_askp_rsqn": "5000", "total_bidp_rsqn": "300"}}),
+        )
+    }
+
+    fn rejected(code: &str) -> Reply {
+        Reply::json(500, json!({"rt_cd": "1", "msg_cd": code, "msg1": "거절"}))
+    }
+
+    #[tokio::test]
+    async fn token_is_issued_once_and_shared_through_the_file() {
+        let s = MockServer::start().await;
+        s.on(TOKEN, [issued("tok-1")]).on(BOOK, [book(), book(), book()]);
+        let mut a = kis(&s, "share");
+        let b = a.book("KR2033022D33").await.unwrap();
+        assert_eq!(b.asks, [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], "0인 호가는 뺀다");
+        assert_eq!((b.bids[0].price, b.time.as_str()), (10010.5, "10:15:30"));
+        a.book("KR2033022D33").await.unwrap();
+        // 다시 실행한 프로그램
+        a.token = None;
+        a.book("KR2033022D33").await.unwrap();
+        assert_eq!(s.count(TOKEN), 1);
+        let r = &s.requests(BOOK)[0];
+        assert_eq!(
+            [r.header("tr_id"), r.header("authorization"), r.header("appkey")],
+            ["FHKBJ773401C0", "Bearer tok-1", "app-key-1234"]
+        );
+    }
+
+    #[tokio::test]
+    async fn expired_token_is_replaced_once() {
+        let s = MockServer::start().await;
+        s.on(TOKEN, [issued("old"), issued("new")]).on(BOOK, [rejected("EGW00123"), book()]);
+        let mut k = kis(&s, "expired");
+        k.book("KR2033022D33").await.unwrap();
+        assert_eq!(s.requests(BOOK)[1].header("authorization"), "Bearer new");
+
+        // 새 토큰도 거절되면 더 발급하지 않는다 (발급마다 알림톡이 간다)
+        let s = MockServer::start().await;
+        s.on(TOKEN, [issued("a"), issued("b"), issued("c")]).on(BOOK, [rejected("EGW00123"), rejected("EGW00123")]);
+        assert!(kis(&s, "expired2").book("KR2033022D33").await.is_err());
+        assert_eq!(s.count(TOKEN), 2);
+    }
+
+    #[tokio::test]
+    async fn rate_limit_is_retried_and_other_errors_are_not() {
+        let s = MockServer::start().await;
+        s.on(TOKEN, [issued("t")]).on(BOOK, [rejected(RATE_LIMITED), book(), rejected("OPSQ0001")]);
+        let mut k = kis(&s, "limit");
+        k.book("KR2033022D33").await.unwrap();
+        let e = k.book("KR2033022D33").await.unwrap_err().to_string();
+        assert!(e.contains("거절") && e.contains("OPSQ0001"), "{e}");
+        assert_eq!(s.count(BOOK), 3);
+    }
+
+    #[tokio::test]
+    async fn token_errors_hide_the_keys() {
+        let s = MockServer::start().await;
+        let body = json!({"error_code": "EGW00103", "error_description": "유효하지 않은 app-secret-1234"});
+        s.on(TOKEN, [Reply::json(403, body)]);
+        let e = format!("{:#}", kis(&s, "bad").book("KR2033022D33").await.unwrap_err());
+        assert!(e.contains("EGW00103") && !e.contains("app-secret-1234"), "{e}");
+    }
+
+    #[test]
+    fn price_leaves_missing_values_empty() {
+        let v = json!({"output": [{"hts_kor_isnm": "국고 ", "bond_prpr": "10012.0", "bond_oprc": "0", "ernn_rate": "3.6"}]});
+        let p = parse_price(output(&v));
+        assert_eq!((p.name.as_str(), p.price, p.open, p.yld), ("국고", Some(10012.0), None, Some(3.6)));
+    }
+
+    #[test]
+    fn master_is_unzipped_decoded_and_parsed() {
+        let text = "0101KR103501GG97국고03250-3606(26-5)            01202606102026061020360610\n짧은 줄\n";
+        let (raw, _, _) = encoding_rs::EUC_KR.encode(text);
+        let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(&raw).unwrap();
+        let mut zip = b"PK\x03\x04".to_vec();
+        zip.extend([20, 0, 0, 0, 8, 0]);
+        zip.extend([0; 16]);
+        zip.extend([5, 0, 0, 0]);
+        zip.extend(b"a.mst");
+        zip.extend(z.finish().unwrap());
+        let got = parse_master(&unzip_text(&zip).unwrap());
+        let want = Bond {
+            code: "KR103501GG97".into(),
+            name: "국고03250-3606(26-5)".into(),
+            issued: "20260610".into(),
+            matures: "20360610".into(),
+        };
+        assert_eq!(got, [want]);
+        assert!(unzip_text(b"<html>").is_err());
+        assert!(unzip_text(b"PK").is_err());
+    }
+}

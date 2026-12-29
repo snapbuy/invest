@@ -43,6 +43,9 @@
 //! 목표 비중: toss-ticker wt [종목...] [-l 손실한도%]
 //!   (오래 보유하면서 변동성에 따라 조절할 목표 비중과 그대로 둘 범위. 주문 없음. 자세한 옵션은 toss-ticker wt --help)
 //!
+//! 채권 호가: toss-ticker bond [종목...] [-e 초] [--once]
+//!   (장내채권의 매수·매도 호가와 수익률, 생략하면 최근 국고채. 토스가 아니라 한국투자증권 키가 필요. 자세한 옵션은 toss-ticker bond --help)
+//!
 //! 시장 지도: toss-ticker map [kr|us] [--top N] [--once]
 //!   (시가총액 상위 종목을 크기와 등락 색으로 칠한 실시간 지도. 토스 자격증명이 없으면 네이버 시세로. 자세한 옵션은 toss-ticker map --help)
 //!
@@ -92,6 +95,7 @@
 mod alpha;
 mod beta;
 mod bol_toss;
+mod bond;
 mod chart;
 mod covcorl_toss;
 mod finance;
@@ -137,8 +141,8 @@ use tossinvest_tui::book_box::{self, BoxView, Level, BOLD, DIM, RST};
 use tossinvest_tui::cli::{until_ctrl_c, until_ctrl_c_live};
 use tossinvest_tui::finance::{balance, capex, cashflow, chart as finance_chart, income, netprofit, overview, revenue};
 use tossinvest_tui::{
-    beta as beta_view, bollinger, covcorl, dividend, histo, lasso, ma, market_map, montecarlo, rsi, sd,
-    shares as shares_view, short as short_view, valuation, volatility, weight,
+    beta as beta_view, bollinger, bond as bond_view, covcorl, dividend, histo, lasso, ma, market_map, montecarlo, rsi,
+    sd, shares as shares_view, short as short_view, valuation, volatility, weight,
 };
 
 const FRAME_MS: u64 = 250; // 체결이 몰려도 화면은 초당 4번까지만
@@ -565,6 +569,18 @@ async fn run_command(args: &[String]) -> Result<bool> {
             public_table(args, valuation::parse_args(args)?, valuation::USAGE, valuation_toss::run).await?
         }
         "div" | "--div" => public_table(args, dividend::parse_args(rest)?, dividend::USAGE, finance::dividend).await?,
+        "bond" | "--bond" => {
+            let Some(opts) = bond_view::parse_args(rest)? else {
+                println!("{}", bond_view::USAGE);
+                return Ok(true);
+            };
+            let keys = tossinvest_brokers::kis::load_keys()?;
+            if bond::is_live(&opts) {
+                until_ctrl_c_live(bond::run(opts, keys)).await?;
+            } else {
+                until_ctrl_c(bond::run(opts, keys)).await?;
+            }
+        }
         "short" | "--short" => {
             let opts = short_view::parse_args(rest)?;
             // 미국 종목만 보면 키가 필요 없다
@@ -622,7 +638,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, cov, corl, frontier, lasso, vol, wt, map, watch, rank 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, short, bond, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, cov, corl, frontier, lasso, vol, wt, map, watch, rank 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

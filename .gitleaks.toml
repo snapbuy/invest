@@ -8,7 +8,7 @@ useDefault = true
 [[rules]]
 id = "toss-kiwoom-credential"
 description = "토스·키움·Daytona 자격증명 값"
-regex = '''(?:TOSS_CLIENT_(?:ID|SECRET)|KIWOOM_(?:REAL_)?(?:APP_?KEY|SECRET_?KEY)|DAYTONA_API_KEY)["']?[ \t]*[=:][ \t]*["']?([A-Za-z0-9_\-+/=.]*[A-Za-z0-9][A-Za-z0-9_\-+/=]{7,})'''
+regex = '''(?:TOSS_CLIENT_(?:ID|SECRET)|KIWOOM_(?:REAL_)?(?:APP_?KEY|SECRET_?KEY)|KIS_APP_(?:KEY|SECRET)|DAYTONA_API_KEY)["']?[ \t]*[=:][ \t]*["']?([A-Za-z0-9_\-+/=.]*[A-Za-z0-9][A-Za-z0-9_\-+/=]{7,})'''
 secretGroup = 1
 keywords = ["toss_client_", "kiwoom_", "daytona_api_key"]
 

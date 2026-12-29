@@ -4,6 +4,7 @@
 //! - [`auth`]: 자격증명·토큰 발급·프로세스 간 토큰 공유
 //! - [`candles`]: 토스 일봉·분봉 조회와 디스크 캐시
 //! - [`hub`]: 여러 프로세스가 토스 웹소켓 연결 하나를 나눠 쓰기
+//! - [`kis`]: 한국투자증권 토큰, 장내채권 호가·현재가와 종목 목록 (읽기만)
 //! - [`kiwoom`]: 키움증권 REST 토큰 관리·실시간 웹소켓 클라이언트
 //! - [`kiwoom_account`]: 키움 예수금·잔고 조회 (읽기만)
 //! - [`kiwoom_fraction`]: 직접 입력한 키움 소수점 잔고 (파일과 현재가)
@@ -18,6 +19,7 @@ pub mod account;
 pub mod auth;
 pub mod candles;
 pub mod hub;
+pub mod kis;
 pub mod kiwoom;
 pub mod kiwoom_account;
 pub mod kiwoom_fraction;

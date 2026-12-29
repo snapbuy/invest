@@ -13,6 +13,7 @@ tossinvest-brokers = { path = "crates/brokers" }
 tossinvest-core = { path = "crates/core" }
 tossinvest-tui = { path = "crates/tui" }
 anyhow = "1"
+encoding_rs = "0.8"
 flate2 = "1"
 futures-util = "0.3"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

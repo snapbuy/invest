@@ -80,6 +80,7 @@ pub fn redact(text: &str, secrets: &[&str]) -> String {
 pub enum Provider {
     Toss,
     Kiwoom,
+    Kis,
     Naver,
     Yahoo,
 }
@@ -89,6 +90,7 @@ impl Provider {
         match self {
             Provider::Toss => "토스",
             Provider::Kiwoom => "키움",
+            Provider::Kis => "한국투자증권",
             Provider::Naver => "네이버",
             Provider::Yahoo => "야후",
         }

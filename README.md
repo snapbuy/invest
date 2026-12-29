@@ -99,6 +99,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [EPS·PER와 변화 그래프](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt per`, `eps`, `per chart`, `eps chart` |
 | [배당 내역과 그래프](docs/toss-ticker.md#배당-보기-div) | `tt div`, `div chart` |
 | [발행·유통 주식수](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt ns`, `cs` |
+| [종목별 공매도](docs/toss-ticker.md#공매도-보기-short) | `tt short` |
 | [종목 비교와 포트폴리오](docs/toss-ticker.md#종목-비교와-포트폴리오) | `tt sml`, `alpha`, `cov`, `corl`, `corl map`, `frontier`, `lasso` |
 | [토스 계좌와 주문 내역](docs/toss-order.md#계좌와-주문-조회) | `to status`, `list`, `log` |
 | [토스 매수·매도·취소](docs/toss-order.md#주문과-취소) | `to buy`, `sell`, `cancel` |

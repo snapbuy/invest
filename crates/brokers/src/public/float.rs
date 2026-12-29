@@ -1,4 +1,4 @@
-//! 유통주식수 조회: 야후 파이낸스 quoteSummary의 floatShares
+//! 유통주식수와 미국 공매도 잔고 조회: 야후 파이낸스 quoteSummary의 defaultKeyStatistics
 //!
 //! 재무제표 주소와 달리 쿠키와 crumb(쿠키에 묶인 확인 값)이 있어야 한다.
 //!   1. GET https://fc.yahoo.com → 상태는 404여도 Set-Cookie로 쿠키를 준다
@@ -8,8 +8,10 @@
 use anyhow::{anyhow, bail, Context, Result};
 use reqwest::header::{COOKIE, SET_COOKIE, USER_AGENT};
 use serde_json::Value;
+use tossinvest_core::date::ymd;
 use tossinvest_core::finance::FloatShares;
 use tossinvest_core::http::{is_not_found, with_retry, ApiError, Provider, Retry};
+use tossinvest_core::short::ShortInterest;
 
 use super::yahoo::yahoo_symbols;
 
@@ -81,6 +83,18 @@ impl Session {
         Err(anyhow!("야후에 유통주식수 없음"))
     }
 
+    /// 미국 종목의 공매도 잔고. 국내 종목과 ETF는 야후에 없다
+    pub async fn short_interest(&self, http: &reqwest::Client, code: &str) -> Result<ShortInterest> {
+        for sym in yahoo_symbols(code, false) {
+            match self.summary(http, &sym, "defaultKeyStatistics").await {
+                Ok(v) => return parse_short(&v).ok_or_else(|| anyhow!("야후에 공매도 잔고 없음")),
+                Err(e) if is_not_found(&e) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(anyhow!("야후에 없는 종목"))
+    }
+
     /// quoteSummary 응답. `modules`는 쉼표로 이은 항목 묶음 이름
     pub(super) async fn summary(&self, http: &reqwest::Client, sym: &str, modules: &str) -> Result<Value> {
         let path = format!("/v10/finance/quoteSummary/{sym}");
@@ -108,6 +122,20 @@ fn parse_counts(v: &Value) -> Option<(f64, f64, f64)> {
     let raw = |k: &str| stats[k]["raw"].as_f64().filter(|n| *n > 0.0);
     let outstanding = raw("sharesOutstanding")?;
     Some((raw("floatShares")?, outstanding, raw("impliedSharesOutstanding").unwrap_or(outstanding)))
+}
+
+/// 공매도 잔고. 날짜는 UTC 0시로 온다. 유통 대비 비율은 야후 값을 그대로 쓴다:
+/// floatShares는 ADR·클래스주에서 단위가 달라 직접 나누면 틀린다
+fn parse_short(v: &Value) -> Option<ShortInterest> {
+    let stats = &v["quoteSummary"]["result"][0]["defaultKeyStatistics"];
+    let raw = |k: &str| stats[k]["raw"].as_f64().filter(|n| *n > 0.0);
+    Some(ShortInterest {
+        date: ymd(stats["dateShortInterest"]["raw"].as_i64()?),
+        shares: raw("sharesShort")?,
+        prior: raw("sharesShortPriorMonth"),
+        of_float: raw("shortPercentOfFloat"),
+        days_to_cover: raw("shortRatio"),
+    })
 }
 
 #[cfg(test)]
@@ -145,6 +173,20 @@ mod tests {
         let r = &m.requests("GET /v10/finance/quoteSummary/196170.KQ")[0];
         assert_eq!(r.header("cookie"), "A3=abc");
         assert!(r.query.contains("crumb=x%2Fy.z"), "{}", r.query);
+    }
+
+    #[test]
+    fn short_interest_and_etf_without_it() {
+        // 2026-12-29 GME 응답
+        let v = |s: Value| json!({"quoteSummary": {"result": [{"defaultKeyStatistics": s}]}});
+        let s = parse_short(&v(json!({
+            "sharesShort": {"raw": 45308791}, "sharesShortPriorMonth": {"raw": 41054446},
+            "dateShortInterest": {"raw": 1797292800}, "shortRatio": {"raw": 5.05},
+            "shortPercentOfFloat": {"raw": 0.09729999}})))
+        .unwrap();
+        assert_eq!((s.date.as_str(), s.shares, s.prior), ("2026-12-15", 45308791.0, Some(41054446.0)));
+        assert_eq!((s.of_float, s.days_to_cover), (Some(0.09729999), Some(5.05)));
+        assert_eq!(parse_short(&v(json!({"sharesShort": {}, "dateShortInterest": {}}))), None);
     }
 
     #[tokio::test]

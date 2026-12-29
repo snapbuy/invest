@@ -14,9 +14,14 @@ pub const API_BASE: &str = "https://openapi.tossinvest.com";
 /// 다른 창(watch 등) 몫과 시계 오차를 남겨 초당 18번으로 조금 낮게 잡는다.
 static CHART_PACER: Pacer = Pacer::new(Duration::from_nanos(1_000_000_000 / 18));
 
+/// 종목별 수급(`/api/v1/stocks/{symbol}/short-selling` 등, STOCK_TRADING_TREND 그룹). 문서 한도 10/s보다 조금 낮게
+static TREND_PACER: Pacer = Pacer::new(Duration::from_millis(125));
+
 async fn pace(path: &str) {
     if path == "/api/v1/candles" {
         CHART_PACER.wait().await;
+    } else if path.ends_with("/short-selling") {
+        TREND_PACER.wait().await;
     }
 }
 

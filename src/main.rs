@@ -107,6 +107,7 @@ mod rank;
 mod rsi_toss;
 mod sd_toss;
 mod shares;
+mod short;
 mod sml_toss;
 mod valuation_toss;
 mod vol;
@@ -137,7 +138,7 @@ use tossinvest_tui::cli::{until_ctrl_c, until_ctrl_c_live};
 use tossinvest_tui::finance::{balance, capex, cashflow, chart as finance_chart, income, netprofit, overview, revenue};
 use tossinvest_tui::{
     beta as beta_view, bollinger, covcorl, dividend, histo, lasso, ma, market_map, montecarlo, rsi, sd,
-    shares as shares_view, valuation, volatility, weight,
+    shares as shares_view, short as short_view, valuation, volatility, weight,
 };
 
 const FRAME_MS: u64 = 250; // 체결이 몰려도 화면은 초당 4번까지만
@@ -564,6 +565,12 @@ async fn run_command(args: &[String]) -> Result<bool> {
             public_table(args, valuation::parse_args(args)?, valuation::USAGE, valuation_toss::run).await?
         }
         "div" | "--div" => public_table(args, dividend::parse_args(rest)?, dividend::USAGE, finance::dividend).await?,
+        "short" | "--short" => {
+            let opts = short_view::parse_args(rest)?;
+            // 미국 종목만 보면 키가 필요 없다
+            let auth = opts.as_ref().filter(|o| !o.kr.is_empty()).map(|_| load_auth()).transpose()?;
+            public_table(args, opts, short_view::USAGE, |o| short::run(o, auth)).await?
+        }
         c if shares_view::Kind::of(c).is_some() => {
             public_table(args, shares_view::parse_args(args)?, shares_view::USAGE, shares::run).await?
         }
@@ -615,7 +622,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, cov, corl, frontier, lasso, vol, wt, map, watch, rank 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, cov, corl, frontier, lasso, vol, wt, map, watch, rank 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

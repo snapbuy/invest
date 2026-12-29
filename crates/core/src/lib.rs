@@ -12,6 +12,7 @@
 //! - [`picks`]: 증권사 추천 종목을 관심종목에 반영하는 규칙과 기록 파일
 //! - [`price`]: 호가 단위, 익절 가격 올림
 //! - [`quotes`]: 지수·선물·환율 시세 상자의 상태
+//! - [`short`]: 공매도 자료형 (국내 일별 거래, 미국 잔고)
 //! - [`symbol`]: 종목코드 정규화·숫자 표기
 //! - [`value`]: API 응답 값 → 숫자 (모든 제공자 공용)
 //! - [`watchlist`]: 관심종목·시가총액 상위 목록 읽기
@@ -28,6 +29,7 @@ pub mod order_safety;
 pub mod picks;
 pub mod price;
 pub mod quotes;
+pub mod short;
 pub mod symbol;
 pub mod value;
 pub mod watchlist;

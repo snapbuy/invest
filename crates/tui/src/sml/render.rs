@@ -27,7 +27,7 @@ pub(super) const MAX_PLOT_ALPHA: f64 = 1.0;
 
 /// 표의 R² 색: 0.5 이상 빨강, 0.3 이상 0.5 미만 녹색, 그 아래는 색 없음.
 /// 0.50으로 보이는데 색이 다르지 않게, 표에 보이는 소수 둘째 자리로 반올림해 나눈다
-fn r2_color(r2: f64) -> &'static str {
+pub(crate) fn r2_color(r2: f64) -> &'static str {
     match (r2 * 100.0).round() {
         x if x >= 50.0 => RED,
         x if x >= 30.0 => GREEN,

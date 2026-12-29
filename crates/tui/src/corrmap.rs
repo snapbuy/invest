@@ -23,21 +23,28 @@ const RED: [u8; 5] = [52, 88, 124, 160, 203];
 const BLUE: [u8; 5] = [17, 18, 26, 33, 75];
 const NEUTRAL: u8 = 236;
 
-/// 상관계수 → 배경색(256색 번호). 0에 가까우면 회색, +는 빨강, -는 파랑이고 강할수록 밝다
-fn shade(v: f64) -> u8 {
+/// 값 → 배경색(256색 번호). 0에 가까우면 회색, +는 빨강, -는 파랑이고 `steps`의 뒤 단계일수록 밝다
+pub(crate) fn shade(v: f64, steps: &[f64; 5]) -> u8 {
     // 칸에 적는 숫자와 색이 어긋나지 않게(0.0996은 0.10) 같은 자리에서 반올림한다
     let v = (v * 100.0).round() / 100.0;
-    match STEPS.iter().rposition(|&s| v.abs() >= s) {
+    match steps.iter().rposition(|&s| v.abs() >= s) {
         None => NEUTRAL,
         Some(k) if v > 0.0 => RED[k],
         Some(k) => BLUE[k],
     }
 }
 
-fn paint(text: &str, bg: u8) -> String {
+pub(crate) fn paint(text: &str, bg: u8) -> String {
     // 밝은 칸은 검은 글자, 어두운 칸은 흰 글자
     let fg = if matches!(bg, 203 | 33 | 75) { 16 } else { 255 };
     format!("\x1b[48;5;{bg};38;5;{fg}m{text}\x1b[0m")
+}
+
+/// 색 단계를 늘어놓은 막대
+pub(crate) fn legend(steps: &[f64; 5]) -> String {
+    let minus = steps.iter().zip(BLUE).rev().map(|(s, c)| paint(&format!(" -{s:.1} "), c));
+    let plus = steps.iter().zip(RED).map(|(s, c)| paint(&format!(" +{s:.1} "), c));
+    minus.chain([paint("  0  ", NEUTRAL)]).chain(plus).collect()
 }
 
 /// 히트맵과 범례. `corr`는 `codes`와 같은 순서. 폭이 모자라면 숫자를 빼고, 그래도 넘으면 열을 나눠 이어 그린다.
@@ -80,7 +87,7 @@ pub fn render(
                         Some(v) => {
                             let text = if wide { rpad(&format!("{v:.2}"), WIDE) } else { " ".repeat(SMALL) };
                             if color {
-                                paint(&text, shade(v))
+                                paint(&text, shade(v, &STEPS))
                             } else {
                                 text
                             }
@@ -94,10 +101,7 @@ pub fn render(
         .collect();
     let mut out = blocks.join("\n");
     if color {
-        let minus = STEPS.iter().zip(BLUE).rev().map(|(s, c)| paint(&format!(" -{s:.1} "), c));
-        let plus = STEPS.iter().zip(RED).map(|(s, c)| paint(&format!(" +{s:.1} "), c));
-        let bar: String = minus.chain([paint("  0  ", NEUTRAL)]).chain(plus).collect();
-        out += &format!("\n반대로 {bar} 같이 움직임\n");
+        out += &format!("\n반대로 {} 같이 움직임\n", legend(&STEPS));
         if !wide {
             let need = HEAD_W + codes.len() * WIDE;
             out += &format!("{d}창 폭이 {need}칸 이상이면 칸마다 숫자도 적습니다 (지금 {width}칸){r}\n");
@@ -117,9 +121,9 @@ mod tests {
 
     #[test]
     fn shade_follows_sign_and_strength() {
-        assert_eq!([0.0, 0.094, -0.094].map(shade), [NEUTRAL; 3]);
-        assert_eq!([0.0996, 0.49, 0.5, 0.89, 1.0].map(shade), [52, 88, 124, 160, 203]);
-        assert_eq!([-0.1, -0.3, -0.5, -0.7, -0.95].map(shade), BLUE);
+        assert_eq!([0.0, 0.094, -0.094].map(|v| shade(v, &STEPS)), [NEUTRAL; 3]);
+        assert_eq!([0.0996, 0.49, 0.5, 0.89, 1.0].map(|v| shade(v, &STEPS)), [52, 88, 124, 160, 203]);
+        assert_eq!([-0.1, -0.3, -0.5, -0.7, -0.95].map(|v| shade(v, &STEPS)), BLUE);
     }
 
     #[test]

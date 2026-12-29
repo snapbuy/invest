@@ -77,6 +77,25 @@ pub fn beta(rets: &[(f64, f64)]) -> Option<(f64, f64)> {
     Some((b, r2))
 }
 
+/// 최근 `days`거래일의 시장 대비 베타
+#[derive(Clone, Debug, PartialEq)]
+pub struct Beta {
+    pub beta: f64,
+    pub r2: f64,
+    /// 계산에 쓴 수익률 개수. 상장한 지 얼마 안 됐으면 `days`보다 적다
+    pub days: usize,
+}
+
+/// 함께 거래한 날의 최근 수익률 `days`개로 구한 베타. 수익률이 너무 적으면 None
+pub fn recent_beta(stock: &[Candle], market: &[Candle], days: usize) -> Option<Beta> {
+    let closes = align(stock, market);
+    let rets = returns(&closes[closes.len().saturating_sub(days + 1)..]);
+    if rets.len() < MIN_PAIRS {
+        return None;
+    }
+    beta(&rets).map(|(beta, r2)| Beta { beta, r2, days: rets.len() })
+}
+
 /// 처음→끝 가격의 기간 수익률을 연율화 (n = 일간 수익률 개수)
 pub fn annualize(first: f64, last: f64, n: usize) -> f64 {
     if first <= 0.0 || n == 0 {
@@ -319,6 +338,28 @@ pub fn build_at(g: &Group, names: &HashMap<String, String>, rm: Option<f64>, end
 mod tests {
     use super::testdata::{cs, levered, market_path, pt, sml_with};
     use super::*;
+
+    #[test]
+    fn recent_beta_uses_only_the_window() {
+        let candles = |k: &dyn Fn(usize) -> f64, from: usize| -> Vec<Candle> {
+            let mut c = 100.0;
+            (from..60)
+                .map(|i| {
+                    c *= 1.0 + k(i) * if i % 3 == 0 { 0.02 } else { -0.01 };
+                    Candle { ts: format!("d{i:09}"), o: c, h: c, l: c, c, v: 0.0 }
+                })
+                .collect()
+        };
+        let market = candles(&|_| 1.0, 0);
+        // 앞 30일은 3배, 뒤 30일은 0.5배로 움직인 종목
+        let stock = candles(&|i| if i < 30 { 3.0 } else { 0.5 }, 0);
+        let b = recent_beta(&stock, &market, 30).unwrap();
+        assert!((b.beta - 0.5).abs() < 1e-9 && (b.r2 - 1.0).abs() < 1e-9 && b.days == 30, "{b:?}");
+        assert!(recent_beta(&stock, &market, 59).unwrap().beta > 1.0);
+        // 늦게 상장하면 있는 만큼만 쓰고, 너무 짧으면 없음
+        assert_eq!(recent_beta(&candles(&|_| 1.0, 40), &market, 30).unwrap().days, 19);
+        assert_eq!(recent_beta(&candles(&|_| 1.0, 52), &market, 30), None);
+    }
 
     #[test]
     fn beta_of_levered_stock() {

@@ -60,6 +60,16 @@ pub fn is_cmd(cmd: &str) -> bool {
     matches!(cmd, "vol" | "--vol")
 }
 
+/// 기간 옵션 → (단위의 거래일 수, 단위 이름)
+pub(crate) fn period_unit(option: &str) -> Option<(usize, &'static str)> {
+    match option {
+        "-d" | "-n" | "--days" => Some((1, "일")), // -n은 다른 명령과 같은 이름
+        "-m" | "--months" => Some((MONTH, "개월")),
+        "-y" | "--years" => Some((YEAR, "년")),
+        _ => None,
+    }
+}
+
 /// args[0]은 "vol". 도움말이면 Ok(None)
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     let mut picked: Option<(usize, String)> = None;
@@ -73,11 +83,11 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
                 once = true;
                 continue;
             }
-            "-d" | "-n" | "--days" => (value()?, 1, "일"), // -n은 다른 명령과 같은 이름
-            "-m" | "--months" => (value()?, MONTH, "개월"),
-            "-y" | "--years" => (value()?, YEAR, "년"),
             _ if a.bytes().all(|b| b.is_ascii_digit()) => (a, 1, "일"),
-            _ => bail!("알 수 없는 옵션: {a}\n\n{USAGE}"),
+            _ => match period_unit(a) {
+                Some((unit, name)) => (value()?, unit, name),
+                None => bail!("알 수 없는 옵션: {a}\n\n{USAGE}"),
+            },
         };
         if picked.is_some() {
             bail!("기간은 하나만 지정하세요\n\n{USAGE}");

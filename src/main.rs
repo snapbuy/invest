@@ -46,6 +46,9 @@
 //! 목표 비중: toss-ticker wt [종목...] [-l 손실한도%]
 //!   (오래 보유하면서 변동성에 따라 조절할 목표 비중과 그대로 둘 범위. 주문 없음. 자세한 옵션은 toss-ticker wt --help)
 //!
+//! 매매 전략: toss-ticker stg [bt] [전략...] [종목...] [-d 거래일] [-p 이름=값]
+//!   (한투 Open API 예제를 참고한 전략 11개의 목록·지금 신호·백테스트. 주문 없음. 자세한 옵션은 toss-ticker stg --help)
+//!
 //! 시장 지도: toss-ticker map [kr|us] [--top N] [--once]
 //!   (시가총액 상위 종목을 크기와 등락 색으로 칠한 실시간 지도. 토스 자격증명이 없으면 네이버 시세로. 자세한 옵션은 toss-ticker map --help)
 //!
@@ -113,6 +116,7 @@ mod sd_toss;
 mod shares;
 mod short;
 mod sml_toss;
+mod stg_toss;
 mod valuation_toss;
 mod vol;
 mod watch;
@@ -142,7 +146,7 @@ use tossinvest_tui::cli::{until_ctrl_c, until_ctrl_c_live};
 use tossinvest_tui::finance::{balance, capex, cashflow, chart as finance_chart, income, netprofit, overview, revenue};
 use tossinvest_tui::{
     anova as anova_view, beta as beta_view, bollinger, covcorl, dividend, histo, lasso, ma, market_map, montecarlo,
-    rsi, sd, shares as shares_view, short as short_view, valuation, volatility, weight,
+    rsi, sd, shares as shares_view, short as short_view, strategy, valuation, volatility, weight,
 };
 
 const FRAME_MS: u64 = 250; // 체결이 몰려도 화면은 초당 4번까지만
@@ -553,6 +557,13 @@ async fn run_command(args: &[String]) -> Result<bool> {
         c if bollinger::is_cmd(c) => toss_table(bol_toss::parse_args(args)?, bollinger::usage(), bol_toss::run).await?,
         c if sd::is_cmd(c) => toss_table(sd_toss::parse_args(args)?, sd_toss::usage(), sd_toss::run).await?,
         c if weight::is_cmd(c) => toss_table(weight::parse_args(args)?, weight::USAGE, wt_toss::run).await?,
+        c if strategy::is_cmd(c) => {
+            let opts = strategy::parse_args(args)?;
+            match opts {
+                Some(o) if o.mode == strategy::Mode::List => stg_toss::list(&o),
+                opts => toss_table(opts, strategy::USAGE, stg_toss::run).await?,
+            }
+        }
         c if alpha::is_cmd(c) => toss_table(alpha::parse(args)?, alpha::USAGE, alpha::run).await?,
         c if lasso::is_cmd(c) => toss_table(lasso::parse_args(args)?, lasso::USAGE, lasso_toss::run).await?,
         c if montecarlo::is_cmd(c) && montecarlo::account::wanted(args) => {
@@ -629,7 +640,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, cov, corl, frontier, lasso, vol, wt, map, watch, rank 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, cov, corl, frontier, lasso, vol, wt, stg, map, watch, rank 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

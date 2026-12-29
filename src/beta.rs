@@ -10,7 +10,7 @@ use futures_util::StreamExt;
 use tossinvest_analytics::sml::recent_beta;
 use tossinvest_brokers::public::adjusted::fetch_daily;
 use tossinvest_core::candle::Candle;
-use tossinvest_tui::beta::{footer, map_footer, render, render_map, Line, Market, Opts, Row, PERIODS};
+use tossinvest_tui::beta::{footer, map_footer, render, render_map, Line, Market, Opts, Row};
 
 const CONCURRENCY: usize = 8;
 
@@ -29,15 +29,17 @@ fn draw(m: &Market, got: &Fetched, o: &Opts, color: bool) -> Result<String> {
         None => Err("조회하지 않음".to_string()),
     };
     let market = series(m.base).map_err(|e| anyhow!("{} 시장 기준({}) {e}", m.name, m.base_name))?;
-    if o.map {
+    if let Some(columns) = &o.map {
         let row = |&(sector, code): &(&'static str, &'static str)| {
             // 기간을 다 채운 베타만. 짧은 자료로 구한 값을 3년 칸에 넣지 않는다
-            let betas = series(code)
-                .map(|cs| PERIODS.map(|(_, n)| recent_beta(cs, market, n).filter(|b| b.days == n).map(|b| b.beta)));
+            let betas = series(code).map(|cs| {
+                let full = |n| recent_beta(cs, market, n).filter(|b| b.days == n).map(|b| b.beta);
+                columns.periods.iter().map(|p| full(p.1)).collect()
+            });
             Row { sector, code, betas }
         };
         let date = market.last().map_or("", |c| c.ts.as_str());
-        return Ok(render_map(m, m.sectors.iter().map(row).collect(), date, color));
+        return Ok(render_map(m, columns, m.sectors.iter().map(row).collect(), date, color));
     }
     let line = |&(sector, code): &(&'static str, &'static str)| {
         let beta =
@@ -77,7 +79,7 @@ pub async fn run(o: Opts) -> Result<()> {
     if shown.is_empty() {
         bail!("{}", errors.join("\n"));
     }
-    print!("{}\n{}", shown.join("\n"), if o.map { map_footer(color) } else { footer(color) });
+    print!("{}\n{}", shown.join("\n"), if o.map.is_some() { map_footer(color) } else { footer(color) });
     for e in errors {
         eprintln!("{e}");
     }

@@ -91,13 +91,16 @@ pub fn latest_treasuries(all: &[Bond], tenors: &[u32], today: &str) -> Vec<Bond>
 
 /// 이름에 `word`가 들어간 만기 전 종목, 만기가 가까운 순. 띄어쓰기와 대소문자는 보지 않는다.
 /// 이름이 `word`와 똑같거나 국고채 번호(`26-5`)가 `word`인 종목이 있으면 그 하나만.
-/// 같은 번호의 스트립채(국고채원금·국고채이자)는 번호만으로는 고르지 않는다
+/// 같은 번호의 외평채와 스트립채(국고채원금·국고채이자)는 번호만으로는 고르지 않는다
 pub fn search<'a>(all: &'a [Bond], word: &str, today: &str) -> Vec<&'a Bond> {
     let flat = |s: &str| s.split_whitespace().collect::<String>().to_uppercase();
     let word = flat(word);
     let alive = || all.iter().filter(|b| b.matures.as_str() > today);
     let number = format!("({word})");
-    let numbered = |b: &&Bond| flat(&b.name).ends_with(&number) && !is_strip(b);
+    let numbered = |b: &&Bond| {
+        let treasury = ["국고", "물가"].iter().any(|w| b.name.starts_with(w)) && !is_strip(b);
+        treasury && flat(&b.name).ends_with(&number)
+    };
     if let Some(b) = alive().find(|b| flat(&b.name) == word).or_else(|| alive().find(numbered)) {
         return vec![b];
     }
@@ -151,14 +154,15 @@ mod tests {
             bond("삼성전자 2", "20250101", "20300101"),
             bond("삼성전자 1", "20250101", "20280101"),
             bond("삼성전자 0", "20200101", "20230101"),
+            bond("외평채권03250-2705(26-5)", "20260510", "20270510"),
             bond("국고채원금03390-2906(26-5)", "20260611", "20290610"),
-            bond("국고03250-2906(26-5)", "20260610", "20290610"),
+            bond("국고03500-2906(26-5)", "20260610", "20290610"),
             bond("어느회사26-51", "20260610", "20290610"),
         ];
         let names = |w| search(&all, w, "20261229").iter().map(|b| b.name.as_str()).collect::<Vec<_>>();
         assert_eq!(names("삼성 전자"), ["삼성전자 1", "삼성전자 2"]);
         assert_eq!(names("삼성전자2"), ["삼성전자 2"]);
-        assert_eq!(names("26-5"), ["국고03250-2906(26-5)"], "번호가 같은 국고채만");
+        assert_eq!(names("26-5"), ["국고03500-2906(26-5)"], "번호가 같은 국고채만");
         assert_eq!(names("원금").len(), 1);
         assert!(names("없음").is_empty());
     }

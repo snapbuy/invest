@@ -37,6 +37,9 @@
 //! 업종별 베타: toss-ticker beta [map] [kr|us] [-d 일|-m 월|-y 년]
 //!   (업종 ETF의 시장 대비 베타와 R² 표, 기본 최근 252거래일. map은 업종 × 기간 히트맵. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker beta --help)
 //!
+//! 평균 수익률 비교: toss-ticker anova|ancova [kr|us | 종목1 종목2...] [-d 일|-m 월|-y 년]
+//!   (업종 ETF나 종목의 하루 평균 수익률이 서로 다른지 검정. ancova는 시장의 영향을 뺀 알파와 베타를 비교. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker anova --help)
+//!
 //! 시장 변동성: toss-ticker vol [-d 일|-m 월|-y 년] [--once]
 //!   (VIX의 최근 1년 위치와 코스피·나스닥 변동성(기본 20일) 추이를 평온·주의·불안 색으로 10초마다 갱신. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker vol --help)
 //!
@@ -93,6 +96,7 @@
 //!   종목코드 없이 실행하면 저장된 관심종목을 실시간으로 구독합니다 (비어 있으면 삼성전자).
 
 mod alpha;
+mod anova;
 mod beta;
 mod bol_toss;
 mod chart;
@@ -141,8 +145,8 @@ use tossinvest_tui::book_box::{self, BoxView, Level, BOLD, DIM, RST};
 use tossinvest_tui::cli::{until_ctrl_c, until_ctrl_c_live};
 use tossinvest_tui::finance::{balance, capex, cashflow, chart as finance_chart, income, netprofit, overview, revenue};
 use tossinvest_tui::{
-    beta as beta_view, bollinger, covcorl, dividend, histo, lasso, ma, market_map, montecarlo, rsi, sd,
-    shares as shares_view, short as short_view, strategy, valuation, volatility, weight,
+    anova as anova_view, beta as beta_view, bollinger, covcorl, dividend, histo, lasso, ma, market_map, montecarlo,
+    rsi, sd, shares as shares_view, short as short_view, strategy, valuation, volatility, weight,
 };
 
 const FRAME_MS: u64 = 250; // 체결이 몰려도 화면은 초당 4번까지만
@@ -610,6 +614,8 @@ async fn run_command(args: &[String]) -> Result<bool> {
         c => {
             if let Some(kind) = covcorl::Kind::of(c) {
                 toss_table(covcorl::parse_args(args)?, kind.usage(), covcorl_toss::run).await?;
+            } else if let Some(kind) = anova_view::Kind::of(c) {
+                public_table(args, anova_view::parse_args(kind, args)?, &kind.usage(), anova::run).await?;
             } else if let Some(f) = FINANCE.iter().find(|f| (f.is_cmd)(c)) {
                 public_table(args, cashflow::parse_symbols(rest, f.usage)?, f.usage, f.run).await?;
             } else {
@@ -634,7 +640,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, cov, corl, frontier, lasso, vol, wt, stg, map, watch, rank 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, cov, corl, frontier, lasso, vol, wt, stg, map, watch, rank 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

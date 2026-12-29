@@ -1,5 +1,6 @@
 //! 입력이 같으면 결과가 같은 계산. 네트워크와 화면은 넣지 않는다
 //!
+//! - [`anova`]: 여러 종목의 평균 수익률 비교 (분산분석, 공분산분석)
 //! - [`bollinger`]: 볼린저 밴드
 //! - [`cluster`]: 상관계수가 높은 종목끼리 묶기
 //! - [`frontier`]: 효율적 투자선
@@ -17,6 +18,7 @@
 //! - [`volatility`]: 이동 변동성(연 환산)과 과거 분포에서의 위치
 //! - [`weight`]: 변동성에 맞춘 목표 비중
 
+pub mod anova;
 pub mod bollinger;
 pub mod cluster;
 pub mod frontier;

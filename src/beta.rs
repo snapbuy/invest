@@ -12,10 +12,10 @@ use tossinvest_brokers::public::adjusted::fetch_daily;
 use tossinvest_core::candle::Candle;
 use tossinvest_tui::beta::{footer, map_footer, render, render_map, Line, Market, Opts, Row};
 
-const CONCURRENCY: usize = 8;
+pub(crate) const CONCURRENCY: usize = 8;
 
 /// 수익률 `days`개에 넉넉한 달력 날짜 수. 휴장이 많은 한국도 1거래일이 달력 1.55일을 넘지 않는다
-fn calendar_days(days: usize) -> i64 {
+pub(crate) fn calendar_days(days: usize) -> i64 {
     (days as f64 * 1.55) as i64 + 15
 }
 

@@ -131,7 +131,7 @@ flowchart LR
 | 시장 변동성 | `main → volatility::parse_args → vol::live(파이프나 --once면 vol::once) → public::index::fetch_daily / fetch_now` | `analytics::volatility`의 `rolling`·`Zones`가 20일 변동성과 단계를 구하고 `tui::volatility`의 `render_vix`·`render_index`가 막대와 선그래프를 그린다. 실시간 화면은 10초마다 현재값을, 30분마다와 거래일이 바뀔 때 일봉을 다시 받는다. |
 | 업종별 베타 | `main → tui beta::parse_args → beta::run → public::adjusted::fetch_daily` | 야후 수정 종가로 `analytics::sml::recent_beta`가 업종 ETF마다 시장 ETF 대비 베타와 R²를 구하고 `tui::beta::render`가 베타 큰 순으로 표를 그린다. `beta map`이면 `render_map`이 업종 × 기간 히트맵을 그린다(색은 `corrmap`과 공용). |
 | 공매도 | `main → tui short::parse_args → short::run → brokers short::fetch_days / Session::short_interest` | 국내는 토스의 일별 공매도에 `candles::fetch_daily_cached`의 종가를 날짜로 맞춰 `tui::short::render_kr`이 표를 그린다. 미국은 야후 공매도 잔고를 `render_us`가 한 줄씩 그리며 토스 키를 쓰지 않는다. |
-| 채권 호가 | `main → tui bond::parse_args → bond::run → brokers kis::fetch_bonds / Kis::book / Kis::price` | 종목 목록에서 `core::bond`의 `latest_treasuries`나 `search`로 종목을 고르고, `Kis`가 저장된 토큰으로 호가를 받는다. `tui::bond::screen`이 상자를 그린다. 토스 키는 쓰지 않는다. |
+| 채권 호가 | `hantu-ticker main → tui bond::parse_args → bond::run → brokers kis::fetch_bonds / Kis::book / Kis::price` | 종목 목록에서 `core::bond`의 `latest_treasuries`나 `search`로 종목을 고르고, `Kis`가 저장된 토큰으로 호가를 받는다. `tui::bond::screen`이 상자를 그린다. |
 | 변동성 목표 비중 | `main → weight::parse_args → wt_toss::run → candles::fetch_daily_many` | `strategy::completed`로 끝난 봉만 남기고 `analytics::weight::from_candles`가 20일 변동성과 목표 비중을 구한다. `tui::weight::render`가 표를 그린다. 주문은 하지 않는다. |
 | 증권시장선 | `main → sml_toss::parse_args → sml_toss::run` | `pick_symbols → fetch_names → load_all → load_group → fetch_all`로 종목·시장 자료를 준비하고 `build / build_at → render`한다. 실시간 체결은 `parse_trade`와 `apply_live`를 거쳐 화면을 갱신한다. |
 | 관심종목 | `main → split_market → parse_args → run_local` | 목록 편집·조회는 로컬 경로에서 완료할 수 있다. 화면 조회는 `watch::run → Fetcher::rows`로 자료를 모으고 `build_row → sort_rows → render_table`한다. 실시간 체결은 `apply_trade`, REST 보충은 `merge_rest`가 반영한다. `pick`은 `picks::run → analyst::fetch → core picks::merge → save`로 증권사 추천 종목을 목록에 반영한다. |
@@ -227,5 +227,5 @@ flowchart LR
 ## 범위와 읽는 법
 
 - 화살표는 직접 호출뿐 아니라 호출 결과를 이어받아 수행하는 주요 단계를 나타낸다. Rust 트레이트 구현, 라이브러리 내부 호출, 테스트 전용 헬퍼는 생략했다.
-- 파일 기준으로 주요 실행 진입점은 `src/main.rs`, `src/bin/toss-order/main.rs`, `src/bin/toss-mcp/main.rs`, `src/bin/kiwoom-ticker/main.rs`, `src/bin/kiwoom-order/main.rs`다.
+- 파일 기준으로 주요 실행 진입점은 `src/main.rs`, `src/bin/toss-order/main.rs`, `src/bin/toss-mcp/main.rs`, `src/bin/kiwoom-ticker/main.rs`, `src/bin/kiwoom-order/main.rs`, `src/bin/hantu-ticker/main.rs`다.
 - 호출 흐름은 저장소 내 정적 소스 기준이다. 런타임 조건(터미널 여부, 인증 상태, 웹소켓 연결 상태)에 따라 표시된 경로 중 일부만 실행된다.

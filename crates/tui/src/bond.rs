@@ -1,4 +1,4 @@
-//! `toss-ticker bond [종목...]`: 장내채권 호가 상자
+//! `hantu-ticker bond [종목...]`: 장내채권 호가 상자
 
 use anyhow::{bail, Context, Result};
 use tossinvest_core::bond::{years_between, Bond, BondBook, BondLevel, BondPrice};
@@ -13,7 +13,7 @@ const EVERY: u64 = 2;
 const LIST: usize = 30;
 
 pub const USAGE: &str = "\
-사용법: toss-ticker bond [종목...] [-e 초] [--once]
+사용법: hantu-ticker bond [종목...] [-e 초] [--once]
 
   장내채권의 매수·매도 호가 5단계를 잔량, 수익률과 함께 실시간으로 봅니다.
   종목을 생략하면 최근에 발행된 국고채 3년·5년·10년·30년입니다.
@@ -28,9 +28,9 @@ pub const USAGE: &str = "\
   한국투자증권 앱키가 필요합니다: 환경변수 KIS_APP_KEY, KIS_APP_SECRET
   또는 ~/.config/kis/credentials 파일. 조회만 하고 주문은 하지 않습니다.
 
-  예: toss-ticker bond
-      toss-ticker bond 26-5
-      toss-ticker bond KR2033022D33 --once";
+  예: hantu-ticker bond
+      hantu-ticker bond 26-5
+      hantu-ticker bond KR2033022D33 --once";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {

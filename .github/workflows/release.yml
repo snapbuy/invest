@@ -68,7 +68,7 @@ jobs:
           version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
           name="tossinvest-v$version-$TARGET"
           mkdir -p "dist/$name"
-          for bin in toss-ticker toss-order kiwoom-ticker kiwoom-order toss-mcp; do
+          for bin in toss-ticker toss-order kiwoom-ticker kiwoom-order hantu-ticker toss-mcp; do
             cp "target/$TARGET/release/$bin" "dist/$name/"
           done
           cp -R README.md CHANGELOG.md docs "dist/$name/"

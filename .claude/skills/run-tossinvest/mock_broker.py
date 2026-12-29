@@ -199,6 +199,19 @@ def toss(method, path, q, body):
         keys = ("timestamp", "openPrice", "highPrice", "lowPrice", "closePrice")
         return ok({"candles": [dict(zip(keys, (r[0], *(fmt(s, x) for x in r[1:5]))), volume=str(r[5]), currency=ccy(s))
                                for r in rows], "nextBefore": more})
+    if p.startswith("/stocks/") and p.endswith("/short-selling"):
+        s, n = p.split("/")[2], int(get("count", "10"))
+        if not kr(s):
+            return 400, {"error": {"code": "unsupported-market", "message": "mock: KR only"}}
+        # 그날 값은 저녁에 나오므로 오늘은 뺀다
+        days = [r for r in reversed(series(s)) if str(r[0]) < now()[:10]][:n]
+        rows = []
+        for d, _, _, _, c, vol in days:
+            rate = random.Random(f"short{s}{d}").uniform(.005, .12)
+            rows.append({"date": str(d), "updatedAt": f"{d}T17:25:43+09:00", "shortSellingVolume": str(int(vol * rate)),
+                         "shortSellingAmount": str(int(vol * rate * c)), "shortSellingVolumeRate": f"{rate:.5f}",
+                         "shortSellingAmountRate": f"{rate:.5f}"})
+        return ok({"records": rows, "nextUntil": None})
     if p == "/rankings":
         pick = [s for s in NAMES if (ccy(s) == "KRW") == (get("marketCountry", get("market", "KR")) == "KR")]
         return ok({"rankedAt": now(), "rankings": [

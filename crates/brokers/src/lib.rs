@@ -10,6 +10,7 @@
 //! - [`kiwoom_rest`]: 키움 REST 일봉·현재가 조회 (kiwoom-ticker·kiwoom-order 공용)
 //! - [`live`]: 실시간 연결 관리 (재연결·PING·무응답 감지, 모든 실시간 화면 공용)
 //! - [`public`]: 네이버·야후의 공개 시세와 재무 자료
+//! - [`short`]: 토스 일별 공매도 조회 (국내)
 //! - [`toss`]: 토스 REST 조회 (토큰 재발급, 여러 종목 동시 조회)
 //! - [`ws`]: 웹소켓 구독 선언·에러 프레임 분류
 
@@ -23,6 +24,7 @@ pub mod kiwoom_fraction;
 pub mod kiwoom_rest;
 pub mod live;
 pub mod public;
+pub mod short;
 pub mod toss;
 pub mod ws;
 

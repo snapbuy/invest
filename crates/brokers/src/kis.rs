@@ -256,29 +256,29 @@ fn parse_price(o: &Value) -> BondPrice {
 /// 키 없이 받는 공개 파일이다
 pub async fn fetch_bonds(http: &reqwest::Client) -> Result<Vec<Bond>> {
     let cache = tossinvest_core::home::home_dir().map(|h| h.join(".cache/tossinvest/kis-bonds.mst"));
-    let saved = cache.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
+    let saved = cache.as_ref().and_then(|p| std::fs::read(p).ok());
     let age = cache.as_ref().and_then(|p| p.metadata().ok()?.modified().ok()?.elapsed().ok());
-    if let Some(text) = saved.as_ref().filter(|_| age.is_some_and(|a| a < MASTER_TTL)) {
-        return Ok(parse_master(text));
+    if let Some(raw) = saved.as_ref().filter(|_| age.is_some_and(|a| a < MASTER_TTL)) {
+        return Ok(parse_master(raw));
     }
     let got = async {
         let resp = http.get(MASTER_URL).send().await.context("채권 종목 목록을 받지 못했습니다")?;
         if !resp.status().is_success() {
             bail!("채권 종목 목록을 받지 못했습니다: HTTP {}", resp.status());
         }
-        let text = unzip_text(&resp.bytes().await.context("채권 종목 목록을 받다가 끊겼습니다")?)?;
-        let bonds = parse_master(&text);
+        let raw = unzip(&resp.bytes().await.context("채권 종목 목록을 받다가 끊겼습니다")?)?;
+        let bonds = parse_master(&raw);
         if bonds.is_empty() {
             bail!("채권 종목 목록의 형식이 바뀌어 읽지 못했습니다");
         }
-        anyhow::Ok((text, bonds))
+        anyhow::Ok((raw, bonds))
     }
     .await;
     match (got, saved) {
-        (Ok((text, bonds)), _) => {
+        (Ok((raw, bonds)), _) => {
             if let Some(p) = cache {
                 let _ = p.parent().map(std::fs::create_dir_all);
-                let _ = atomic_write(&p, text, Kind::Cache);
+                let _ = atomic_write(&p, raw, Kind::Cache);
             }
             Ok(bonds)
         }
@@ -287,8 +287,8 @@ pub async fn fetch_bonds(http: &reqwest::Client) -> Result<Vec<Bond>> {
     }
 }
 
-/// zip의 첫 파일을 풀어 CP949 글자로 읽는다 (파일 하나만 든 zip이라 목차는 보지 않음)
-fn unzip_text(zip: &[u8]) -> Result<String> {
+/// zip의 첫 파일을 푼다 (파일 하나만 든 zip이라 목차는 보지 않음)
+fn unzip(zip: &[u8]) -> Result<Vec<u8>> {
     let u16_at = |i: usize| Some(usize::from(u16::from_le_bytes([*zip.get(i)?, *zip.get(i + 1)?])));
     let start = || Some(30 + u16_at(26)? + u16_at(28)?);
     let body = start().and_then(|s| zip.get(s..)).filter(|_| zip.starts_with(b"PK\x03\x04") && u16_at(8) == Some(8));
@@ -298,24 +298,27 @@ fn unzip_text(zip: &[u8]) -> Result<String> {
         .take(MASTER_MAX)
         .read_to_end(&mut raw)
         .context("채권 종목 목록의 압축을 풀지 못했습니다")?;
-    Ok(encoding_rs::EUC_KR.decode(&raw).0.into_owned())
+    Ok(raw)
 }
 
-/// 한 줄: 유형 2 + 분류 2 + 표준코드 12 + 종목명 + 이자분류 2 + 상장일 8 + 발행일 8 + 상환일 8.
-/// 종목명 길이가 일정하지 않아 뒤 항목은 줄 끝에서부터 센다
-fn parse_master(text: &str) -> Vec<Bond> {
-    let line = |l: &str| {
-        let c: Vec<char> = l.trim().chars().collect();
-        let n = c.len();
-        let cut = |a: usize, b: usize| c[a..b].iter().collect::<String>().trim().to_string();
-        if n < 16 + 26 {
-            return None;
-        }
-        let b = Bond { code: cut(4, 16), name: cut(16, n - 26), issued: cut(n - 16, n - 8), matures: cut(n - 8, n) };
+/// 한 줄은 107바이트 고정폭 CP949: 구분 4, 표준코드 12, 종목명 40, 유형 2, 상장일 8, 발행일 8, 상환일 8, 나머지는 쓰지 않는다.
+/// 한글이 두 바이트라 글자로 바꾸기 전에 바이트로 자른다.
+/// 종목이 아닌 줄(당월물·전월물 이름표)은 건너뛰고, 구분만 달리해 두 번 나오는 종목은 하나만 남긴다
+fn parse_master(raw: &[u8]) -> Vec<Bond> {
+    let line = |l: &[u8]| {
+        let cut = |a: usize, b: usize| Some(encoding_rs::EUC_KR.decode(l.get(a..b)?).0.trim().to_string());
+        let b = Bond {
+            code: cut(4, 16)?,
+            name: cut(16, 56)?,
+            listed: cut(58, 66)?,
+            issued: cut(66, 74)?,
+            matures: cut(74, 82)?,
+        };
         let date = |s: &str| s.len() == 8 && s.bytes().all(|x| x.is_ascii_digit());
         (tossinvest_core::bond::is_bond_code(&b.code) && date(&b.matures)).then_some(b)
     };
-    text.lines().filter_map(line).collect()
+    let mut seen = std::collections::HashSet::new();
+    raw.split(|b| *b == b'\n').filter_map(line).filter(|b| seen.insert(b.code.clone())).collect()
 }
 
 #[cfg(test)]
@@ -418,10 +421,27 @@ mod tests {
         assert_eq!((p.name.as_str(), p.price, p.open, p.yld), ("국고", Some(10012.0), None, Some(3.6)));
     }
 
+    /// 실제 파일(2026-12-29)에서 옮긴 줄. 이름은 40바이트, 상환일 뒤는 공백 24개와 Y/N
+    fn master_line(head: &str, name: &str, tail: &str) -> Vec<u8> {
+        let mut l = head.as_bytes().to_vec();
+        l.extend(&*encoding_rs::EUC_KR.encode(name).0);
+        l.resize(56, b' ');
+        l.extend(tail.as_bytes());
+        l.resize(106, b' ');
+        l.extend(if tail.is_empty() { b" \n" } else { b"N\n" });
+        l
+    }
+
     #[test]
-    fn master_is_unzipped_decoded_and_parsed() {
-        let text = "0101KR103501GG97국고03250-3606(26-5)            01202606102026061020360610\n짧은 줄\n";
-        let (raw, _, _) = encoding_rs::EUC_KR.encode(text);
+    fn master_is_unzipped_and_cut_by_bytes() {
+        let raw = [
+            master_line("F902KR103501GG97", "국고03250-3606(26-5)", "13202604282026061020360610"),
+            master_line("F9MML11         ", "서울도철등당월물", ""),
+            master_line("F902KRC035LP5695", "국고채원금01200-5609(26-8)", "11202609032026090320560910"),
+            master_line("C0GAKRC035LP5695", "국고채원금01200-5609(26-8)", "11202609032026090320560910"),
+        ]
+        .concat();
+        assert_eq!(raw.len(), 4 * 108);
         let mut z = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
         z.write_all(&raw).unwrap();
         let mut zip = b"PK\x03\x04".to_vec();
@@ -430,15 +450,17 @@ mod tests {
         zip.extend([5, 0, 0, 0]);
         zip.extend(b"a.mst");
         zip.extend(z.finish().unwrap());
-        let got = parse_master(&unzip_text(&zip).unwrap());
+        let got = parse_master(&unzip(&zip).unwrap());
         let want = Bond {
             code: "KR103501GG97".into(),
             name: "국고03250-3606(26-5)".into(),
+            listed: "20260428".into(),
             issued: "20260610".into(),
             matures: "20360610".into(),
         };
-        assert_eq!(got, [want]);
-        assert!(unzip_text(b"<html>").is_err());
-        assert!(unzip_text(b"PK").is_err());
+        assert_eq!(got.len(), 2, "이름표와 겹친 종목은 뺀다: {got:?}");
+        assert_eq!(got[0], want);
+        assert!(unzip(b"<html>").is_err());
+        assert!(unzip(b"PK").is_err());
     }
 }

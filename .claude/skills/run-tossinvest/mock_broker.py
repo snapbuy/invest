@@ -277,10 +277,12 @@ def bonds():
 
 
 def bond_master():
-    text = "".join(f"0101{c}{n:<30}01{i}{i}{m}\n" for c, n, i, m in bonds())
+    cell = lambda s, n: s.encode("cp949").ljust(n)  # 실제 파일처럼 107바이트 고정폭
+    rows = [b"F902" + c.encode() + cell(n, 40) + f"13{i}{i}{m}{'':24}N".encode() for c, n, i, m in bonds()]
+    rows.append(cell("F9MML11         서울도철등당월물", 107))
     z = io.BytesIO()
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
-        f.writestr("bond_code.mst", text.encode("cp949"))
+        f.writestr("bond_code.mst", b"".join(r + b"\n" for r in rows))
     return z.getvalue()
 
 

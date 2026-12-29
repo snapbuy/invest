@@ -27,8 +27,8 @@ const NAME_W: usize = 20;
 const CODE_W: usize = 8;
 const NUM_W: usize = 10;
 
-const COMMON: &str = "\
-  종목을 생략하면 업종 ETF끼리 비교합니다 (미국 11개, 한국 14개). 토스 키 없이 됩니다 (야후 파이낸스, 배당 반영).
+const COMMON: &str =
+    "  종목을 생략하면 업종 ETF끼리 비교합니다 (미국 11개, 한국 14개). 토스 키 없이 됩니다 (야후 파이낸스, 배당 반영).
   종목은 2~20개, 국내와 미국은 장 시간이 달라 함께 넣을 수 없습니다.
 
   기간 (기본 252거래일, 60거래일~5년). 끝난 날만 씁니다
@@ -348,14 +348,13 @@ fn verdict(what: &str, noun: &str, t: &FTest, pairs: &[Pair], labels: &[(&str, &
             };
     }
     // 쌍이 여럿이면 가장 큰 차이의 오차범위가 0을 벗어나도 놀랄 일이 아니다
-    let note = if pairs.len() > 1 {
-        " (여러 쌍 중 가장 큰 차이라 우연히 커 보일 수 있습니다)"
-    } else {
-        ""
+    let (lead, note) = match pairs.len() {
+        1 => ("", ""),
+        _ => ("가장 많이 벌어진 ", " (여러 쌍 중 가장 큰 차이라 우연히 커 보일 수 있습니다)"),
     };
     if let Some(p) = pairs.iter().max_by(|x, y| x.diff.value.total_cmp(&y.diff.value)) {
         out += &format!(
-            "  {}가장 많이 벌어진 {} − {}: {}{note}{}\n",
+            "  {}{lead}{} − {}: {}{note}{}\n",
             c.dim,
             labels[p.a].0,
             labels[p.b].0,

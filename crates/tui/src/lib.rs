@@ -29,6 +29,7 @@ pub mod sd;
 pub mod shares;
 pub mod short;
 pub mod sml;
+pub mod strategy;
 pub mod text;
 pub mod tty;
 pub mod valuation;

@@ -15,6 +15,7 @@ pub mod corrmap;
 pub mod covcorl;
 pub mod dividend;
 pub mod finance;
+pub mod flow;
 pub mod frontier;
 pub mod histo;
 pub mod keys;

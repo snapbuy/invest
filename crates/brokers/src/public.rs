@@ -4,6 +4,7 @@ pub mod adjusted;
 pub mod analyst;
 pub mod dividend;
 pub mod float;
+pub mod flow;
 pub mod fx;
 pub mod index;
 pub mod marketcap;

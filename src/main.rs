@@ -102,6 +102,7 @@ mod bol_toss;
 mod chart;
 mod covcorl_toss;
 mod finance;
+mod flow;
 mod histo_toss;
 mod lasso_toss;
 mod ma_toss;
@@ -145,8 +146,9 @@ use tossinvest_tui::book_box::{self, BoxView, Level, BOLD, DIM, RST};
 use tossinvest_tui::cli::{until_ctrl_c, until_ctrl_c_live};
 use tossinvest_tui::finance::{balance, capex, cashflow, chart as finance_chart, income, netprofit, overview, revenue};
 use tossinvest_tui::{
-    anova as anova_view, beta as beta_view, bollinger, covcorl, dividend, histo, lasso, ma, market_map, montecarlo,
-    rsi, sd, shares as shares_view, short as short_view, strategy, valuation, volatility, weight,
+    anova as anova_view, beta as beta_view, bollinger, covcorl, dividend, flow as flow_view, histo, lasso, ma,
+    market_map, montecarlo, rsi, sd, shares as shares_view, short as short_view, strategy, valuation, volatility,
+    weight,
 };
 
 const FRAME_MS: u64 = 250; // 체결이 몰려도 화면은 초당 4번까지만
@@ -581,6 +583,12 @@ async fn run_command(args: &[String]) -> Result<bool> {
         }
         "div" | "--div" => public_table(args, dividend::parse_args(rest)?, dividend::USAGE, finance::dividend).await?,
         "bond" | "--bond" => bail!("채권 호가는 hantu-ticker bond로 옮겼습니다 (단축 명령 h2 bond)"),
+        "flow" | "--flow" => {
+            let opts = flow_view::parse_args(rest)?;
+            // 키가 없어도 네이버 자료로 돈다. 시장 전체에는 키를 쓰지 않는다
+            let auth = opts.as_ref().filter(|o| !o.symbols.is_empty()).and_then(|_| load_auth().ok());
+            public_table(args, opts, flow_view::USAGE, |o| flow::run(o, auth)).await?
+        }
         "short" | "--short" => {
             let opts = short_view::parse_args(rest)?;
             // 미국 종목만 보면 키가 필요 없다
@@ -640,7 +648,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, cov, corl, frontier, lasso, vol, wt, stg, map, watch, rank 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, flow, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, cov, corl, frontier, lasso, vol, wt, stg, map, watch, rank 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

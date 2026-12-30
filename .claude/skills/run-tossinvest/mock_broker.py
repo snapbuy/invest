@@ -204,6 +204,28 @@ def toss(method, path, q, body):
         keys = ("timestamp", "openPrice", "highPrice", "lowPrice", "closePrice")
         return ok({"candles": [dict(zip(keys, (r[0], *(fmt(s, x) for x in r[1:5]))), volume=str(r[5]), currency=ccy(s))
                                for r in rows], "nextBefore": more})
+    if p.startswith("/stocks/") and p.endswith("/investor-trading"):
+        s, n = p.split("/")[2], int(get("count", "10"))
+        if not kr(s):
+            return 400, {"error": {"code": "unsupported-market", "message": "mock: KR only"}}
+
+        def net(v):
+            return {"buyVolume": str(max(v, 0)), "sellVolume": str(max(-v, 0)), "netBuyVolume": str(v)}
+        kinds = ("financialInvestment", "insurance", "trust", "privateEquityFund", "bank",
+                 "otherFinancialInstitution", "pensionFund")
+        rows = []
+        for d, *_, vol in list(reversed(series(s)))[:n]:
+            r = random.Random(f"flow{s}{d}")
+            f, parts = int(vol * r.uniform(-.2, .2)), [int(vol * r.uniform(-.05, .05)) for _ in kinds]
+            # 오늘은 장중 잠정치: 외국인과 기관 합계만 있다
+            live = str(d) >= now()[:10]
+            rows.append({"date": str(d), "updatedAt": now(), "foreigner": net(f),
+                         "individual": None if live else net(-f - sum(parts)),
+                         "institution": {**net(sum(parts)),
+                                         "breakdown": None if live else {k: net(v) for k, v in zip(kinds, parts)}},
+                         "otherCorporation": None if live else net(0), "cfd": None,
+                         "foreignerHolding": None if live else {"holdingRate": f"{r.uniform(.45, .46):.4f}"}})
+        return ok({"records": rows, "nextUntil": None})
     if p.startswith("/stocks/") and p.endswith("/short-selling"):
         s, n = p.split("/")[2], int(get("count", "10"))
         if not kr(s):

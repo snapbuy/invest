@@ -1,0 +1,14 @@
+{
+  "tot_tdy_pl_amt": "-9.4902",
+  "result_list": [
+    {
+      "stk_cd": "TSLA",
+      "stk_nm": "테슬라",
+      "cntr_sellq": "00000000000000000001",
+      "avg_buy_uv": "210.0000",
+      "tdy_pl_amt": "-9.4902"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "정상적으로 처리되었습니다"
+}

@@ -1,0 +1,13 @@
+{
+  "result_list": [
+    {
+      "cur_prc": "201.3612",
+      "dt": "20261217",
+      "open_pric": "200.0400",
+      "high_pric": "202.5000",
+      "low_pric": "199.1000"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "정상적으로 처리되었습니다"
+}

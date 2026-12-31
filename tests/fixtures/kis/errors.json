@@ -1,0 +1,11 @@
+[
+  {"name": "토큰 만료", "status": 500, "body": {"rt_cd": "1", "msg_cd": "EGW00123", "msg1": "기간이 만료된 token 입니다."}},
+  {"name": "요청 한도 초과", "status": 500, "body": {"rt_cd": "1", "msg_cd": "EGW00201", "msg1": "초당 거래건수를 초과하였습니다."}},
+  {"name": "HTTP 200으로 온 거절", "status": 200, "body": {"rt_cd": "1", "msg_cd": "OPSQ0001", "msg1": "조회할 자료가 없습니다."}},
+  {"name": "토큰 발급 모양의 거절", "status": 403, "body": {"error_code": "EGW00103", "error_description": "유효하지 않은 AppKey입니다."}},
+  {"name": "rt_cd가 숫자", "status": 200, "body": {"rt_cd": 1, "msg_cd": "OPSQ0001", "msg1": "조회할 자료가 없습니다."}},
+  {"name": "성공인데 output이 없음", "status": 200, "body": {"rt_cd": "0", "msg_cd": "MCA00000", "msg1": "정상처리 되었습니다."}},
+  {"name": "HTML 오류 페이지", "status": 502, "body": "<html><body>Bad Gateway</body></html>"},
+  {"name": "성공인데 HTML", "status": 200, "body": "<html><body>점검 중</body></html>"},
+  {"name": "성공인데 빈 본문", "status": 200, "body": ""}
+]

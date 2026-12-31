@@ -353,58 +353,30 @@ pub mod tests {
 
     use super::super::fraction::as_holdings;
     use super::*;
+    use crate::responses::fixture;
 
-    /// 키움 REST API 문서의 응답 예시 값
+    /// 키움 REST API 문서의 응답 예시 값 (`tests/fixtures/kiwoom`)
     pub fn sample() -> Account {
+        account(|tr| fixture(&format!("kiwoom/{tr}")))
+    }
+
+    /// `get`은 TR 이름을 받아 그 응답을 준다
+    pub fn account(get: impl Fn(&str) -> Value) -> Account {
+        let get = |tr| Ok(get(tr));
         Account {
-            number: Ok(json!({"acctNo": "1234567890"})),
-            kr_cash: Ok(json!({"entr": "000000000017534", "d2_entra": "-00000000012550",
-                "ord_alow_amt": "000000000085341", "pymn_alow_amt": "000000000085341"})),
-            kr_holdings: Ok(json!({
-                "tot_pur_amt": "000000017598258", "tot_evlt_amt": "000000025789890",
-                "tot_evlt_pl": "000000008138825", "tot_prft_rt": "46.25",
-                "acnt_evlt_remn_indv_tot": [
-                    {"stk_cd": "A005930", "stk_nm": "삼성전자", "evltv_prft": "-00000000196888", "prft_rt": "-52.71",
-                     "pur_pric": "000000000124500", "rmnd_qty": "000000000000003", "cur_prc": "000000059000",
-                     "evlt_amt": "000000000177000"},
-                    {"stk_cd": "A000660", "stk_nm": "다판종목", "rmnd_qty": "000000000000000"}
-                ]
-            })),
-            us_cash: Ok(json!({"result_list": [
-                {"crnc_code": "GBP", "fc_entra": "1.00"},
-                {"crnc_code": "USD", "fc_entra": "18039493.57", "fc_pymn_alowa": "18039493.57",
-                 "fc_ord_alowa": "18613792.11"}
-            ]})),
-            us_holdings: Ok(json!({
-                "tot_evlt_amt": "156464.6701", "tot_prch_amt": "157279.9717", "tot_pl_amt": "-1599.6616",
-                "tot_pl_rt": "-1.01",
-                "result_list": [{"stk_cd": "AAPL", "frgn_stk_nm": "애플", "poss_qty": "000000000395",
-                    "frgn_stk_book_uv": "282.1603", "now_pric": "275.2400", "evlt_amt": "108719.8000",
-                    "pl_amt": "-3283.9512", "pl_rt": "-2.94"}]
-            })),
+            number: get("ka00001"),
+            kr_cash: get("kt00001"),
+            kr_holdings: get("kt00018"),
+            us_cash: get("ust21110"),
+            us_holdings: get("ust21070"),
             kr_fraction: Ok(json!({"acnt_evlt_remn_indv_tot": []})),
             us_fraction: Ok(json!({"result_list": []})),
             today: Some(Today {
-                kr_open: Ok(json!({"oso": [{"ord_no": "0000069", "stk_cd": "005930", "ord_stt": "접수",
-                    "stk_nm": "삼성전자", "ord_qty": "5", "ord_pric": "0", "oso_qty": "2", "io_tp_nm": "+매수",
-                    "trde_tp": "시장가", "tm": "154113"}]})),
-                kr_realized: Ok(
-                    json!({"tot_sell_amt": "474600", "rlzt_pl": "179419", "trde_cmsn": "940", "trde_tax": "852"}),
-                ),
-                kr_realized_rows: Ok(json!({"dt_stk_div_rlzt_pl": [
-                    {"stk_nm": "삼성전자", "cntr_qty": "1", "buy_uv": "97602.96", "tdy_sel_pl": "59813.04", "stk_cd": "A005930"},
-                    {"stk_nm": "SK하이닉스", "cntr_qty": "2", "buy_uv": "1000", "tdy_sel_pl": "-100", "stk_cd": "A000660"},
-                    {"stk_nm": "삼성전자", "cntr_qty": "1", "buy_uv": "97602.96", "tdy_sel_pl": "59813.04", "stk_cd": "A005930"}
-                ]})),
-                us_open: Ok(
-                    json!({"result_list": [{"ord_no": "000000282", "stk_cd": "NVDA", "frgn_stk_nm": "엔비디아",
-                    "frgn_trde_nm": "지정가", "slby_tp_nm": "매수", "ord_qty": "000000000005", "ord_uv": "200.0000",
-                    "ord_remnq": "000000000005", "ord_time": "21:46:06", "ord_stat": "접수"}]}),
-                ),
-                us_realized: Ok(
-                    json!({"tot_tdy_pl_amt": "-9.4902", "result_list": [{"stk_cd": "TSLA", "stk_nm": "테슬라",
-                    "cntr_sellq": "00000000000000000001", "avg_buy_uv": "210.0000", "tdy_pl_amt": "-9.4902"}]}),
-                ),
+                kr_open: get("ka10075"),
+                kr_realized: get("ka10074"),
+                kr_realized_rows: get("ka10072"),
+                us_open: get("ust21050"),
+                us_realized: get("ust21630"),
             }),
         }
     }

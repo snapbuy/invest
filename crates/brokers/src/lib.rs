@@ -37,3 +37,8 @@ pub mod ws;
 #[cfg(test)]
 #[path = "../../../tests/support/mock_http.rs"]
 mod mock_http;
+#[cfg(test)]
+mod response_tests;
+#[cfg(test)]
+#[path = "../../../tests/support/responses.rs"]
+mod responses;

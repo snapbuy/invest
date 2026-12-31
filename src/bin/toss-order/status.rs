@@ -206,6 +206,9 @@ fn far_future() -> Instant {
 }
 
 #[cfg(test)]
+mod response_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -1,0 +1,41 @@
+# 정상
+Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+
+# 필드가 빠지거나 null이면
+/output2
+  - Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+  + Book { asks: [], bids: [], ask_total: None, bid_total: None, time: "" }
+/output2/askp_rsqn1
+  - Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+  + Book { asks: [Level { price: 800.1, qty: 0.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+/output2/aspr_acpt_hour
+  - Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+  + Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "" }
+/output2/bidp_rsqn1
+  - Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+  + Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 0.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+/output2/futs_askp1
+  - Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+  + Book { asks: [], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+/output2/futs_bidp1
+  - Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+  + Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+/output2/total_askp_rsqn
+  - Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+  + Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: None, bid_total: Some(7.0), time: "18:15:30" }
+/output2/total_bidp_rsqn
+  - Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+  + Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: None, time: "18:15:30" }
+
+# 빠져도 결과가 같은 필드
+/msg1
+/msg_cd
+/output1
+/output2/askp_rsqn2
+/output2/futs_askp2
+/rt_cd
+
+# 문자열이 숫자로 바뀌면
+/output2/aspr_acpt_hour
+  - Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "18:15:30" }
+  + Book { asks: [Level { price: 800.1, qty: 12.0 }], bids: [Level { price: 800.05, qty: 7.0 }], ask_total: Some(12.0), bid_total: Some(7.0), time: "" }

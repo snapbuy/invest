@@ -1,0 +1,18 @@
+{
+  "oso": [
+    {
+      "ord_no": "0000069",
+      "stk_cd": "005930",
+      "ord_stt": "접수",
+      "stk_nm": "삼성전자",
+      "ord_qty": "5",
+      "ord_pric": "0",
+      "oso_qty": "2",
+      "io_tp_nm": "+매수",
+      "trde_tp": "시장가",
+      "tm": "154113"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "정상적으로 처리되었습니다"
+}

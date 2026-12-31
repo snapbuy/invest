@@ -1,0 +1,41 @@
+# 토큰 무효 (HTTP 200)
+오류 Other: 키움 kt00001 실패 (3): 인증에 실패했습니다[8005:Token이 유효하지 않습니다]
+
+# 요청 한도 초과 (HTTP 200)
+오류 RateLimited: 키움 kt00001 실패 (5): [1700:허용된 요청 개수를 초과하였습니다]
+
+# HTTP 429로 온 한도 초과 (HTTP 429)
+오류 RateLimited: 키움 kt00001 실패: HTTP 429 Too Many Requests
+
+# 내역 없음 (HTTP 200)
+오류 Other: 키움 kt00001 실패 (20): [2000](571758:조회내역이 없습니다.)
+
+# 해외주식 미신청 (HTTP 200)
+오류 Other: 키움 kt00001 실패 (20): 해외주식 미신청
+
+# 예기치 못한 오류 (HTTP 200)
+오류 Other: 키움 kt00001 실패 (1): [1999:예기치 못한 에러가 발생하였습니다]
+
+# return_code가 문자열 (HTTP 200)
+오류 Other: 키움 kt00001 실패 (20): 주문가능금액이 부족합니다
+
+# return_code를 읽을 수 없음 (HTTP 200)
+오류 Other: 키움 kt00001 실패 (-1): 주문가능금액이 부족합니다
+
+# return_msg가 없음 (HTTP 200)
+오류 Other: 키움 kt00001 실패 (20):
+
+# 거절 필드 이름이 바뀜 (HTTP 200)
+성공: {"code":20,"message":"주문가능금액이 부족합니다"}
+
+# 서버 오류 (HTTP 500)
+오류 Other: 키움 kt00001 실패: HTTP 500 {"return_code":1,"return_msg":"처리 중 오류"}
+
+# HTML 오류 페이지 (HTTP 502)
+오류 Unavailable: 키움 kt00001 실패: HTTP 502 <html><body>Bad Gateway</body></html>
+
+# 성공인데 HTML (HTTP 200)
+오류 Other: 키움 kt00001 실패: 200 OK <html><body>점검 중</body></html>
+
+# 성공인데 빈 본문 (HTTP 200)
+오류 Other: 키움 kt00001 실패: 200 OK

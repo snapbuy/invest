@@ -1,0 +1,18 @@
+{
+  "rt_cd": "0",
+  "msg_cd": "MCA00000",
+  "msg1": "정상처리 되었습니다.",
+  "output1": {
+    "futs_prpr": "3.15",
+    "prdy_vrss_sign": "5",
+    "futs_prdy_vrss": "-0.25",
+    "futs_prdy_ctrt": "-7.35",
+    "futs_oprc": "3.30",
+    "futs_hgpr": "3.45",
+    "futs_lwpr": "3.05",
+    "acml_vol": "120",
+    "hts_otst_stpl_qty": "2500",
+    "hts_ints_vltl": "18.2",
+    "delta_val": "0.51"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "rt_cd": "0",
+  "msg_cd": "MCA00000",
+  "msg1": "정상처리 되었습니다.",
+  "output": {
+    "aspr_acpt_hour": "101530",
+    "bond_askp1": "10020.0",
+    "askp_rsqn1": "5000",
+    "seln_ernn_rate1": "3.650",
+    "bond_askp2": "0",
+    "askp_rsqn2": "0",
+    "seln_ernn_rate2": "0",
+    "bond_bidp1": "10010.5",
+    "bidp_rsqn1": "300",
+    "shnu_ernn_rate1": "3.670",
+    "total_askp_rsqn": "5000",
+    "total_bidp_rsqn": "300"
+  }
+}

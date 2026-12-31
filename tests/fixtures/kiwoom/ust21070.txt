@@ -1,0 +1,28 @@
+# 정상
+Position { symbol: "AAPL", name: "애플", usd: true, value: 108719.8 }
+
+# 필드가 빠지거나 null이면
+/result_list
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 108719.8 }
+/result_list/0/frgn_stk_nm
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 108719.8 }
+  + Position { symbol: "AAPL", name: "AAPL", usd: true, value: 108719.8 }
+/result_list/0/stk_cd
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 108719.8 }
+
+# 빠져도 결과가 같은 필드
+/result_list/0/evlt_amt
+/result_list/0/frgn_stk_book_uv
+/result_list/0/now_pric
+/result_list/0/pl_amt
+/result_list/0/pl_rt
+/result_list/0/poss_qty
+/return_code
+/return_msg
+/tot_evlt_amt
+/tot_pl_amt
+/tot_pl_rt
+/tot_prch_amt
+
+# 문자열이 숫자로 바뀌면
+(없음)

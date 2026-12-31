@@ -383,6 +383,15 @@ mod tests {
     use serde_json::json;
     use tossinvest_tui::text::vis_w;
 
+    /// 응답 형식이 바뀌면 순위표가 어떻게 되는지 (`tests/fixtures/toss/rankings.txt`)
+    #[tokio::test]
+    async fn table_when_the_response_changes() {
+        let o = args("kr volume").unwrap().unwrap();
+        let names = HashMap::from([("005930".to_string(), "삼성전자".to_string())]);
+        let show = async |v: &Value| render(&o, &v["result"], &names, &HashMap::new(), "", false);
+        crate::responses::check("toss/rankings", "toss/rankings", show).await;
+    }
+
     fn args(s: &str) -> Result<Option<Opts>> {
         parse_args(&s.split_whitespace().map(String::from).collect::<Vec<_>>())
     }

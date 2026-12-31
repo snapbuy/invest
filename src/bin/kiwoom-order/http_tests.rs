@@ -237,3 +237,15 @@ async fn us_lookup_crosses_midnight_and_is_never_complete() {
     assert!(lookup(&t, &r, sent + 86_400).await.is_err());
     assert_eq!(s.count("ust21510"), 2);
 }
+
+// ───────────────────────── 응답 형식 ─────────────────────────
+
+#[tokio::test]
+async fn order_result_when_the_response_changes() {
+    crate::responses::check("kiwoom/kt10000", "kiwoom/kt10000", async |v| {
+        let (s, t) = server().await;
+        s.on(BUY, [Reply::json(200, v.clone())]);
+        buy(&t).await.map_or_else(|e| e, |no| format!("주문번호 {no}"))
+    })
+    .await;
+}

@@ -1,0 +1,50 @@
+# 정상
+Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+
+# 필드가 빠지거나 null이면
+/output1
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: None, change: None, rate: None, open: None, high: None, low: None, volume: None, last_qty: None, time: "", open_interest: None, iv: None, delta: None }
+/output1/acml_vol
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: None, last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+/output1/delta_val
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: None }
+/output1/futs_hgpr
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: None, low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+/output1/futs_lwpr
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: None, volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+/output1/futs_oprc
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: None, high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+/output1/futs_prdy_ctrt
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(-0.25), rate: None, open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+/output1/futs_prdy_vrss
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: None, rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+/output1/futs_prpr
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: None, change: None, rate: None, open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+/output1/hts_ints_vltl
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: None, delta: Some(0.51) }
+/output1/hts_otst_stpl_qty
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: None, iv: Some(18.2), delta: Some(0.51) }
+/output1/prdy_vrss_sign
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(0.25), rate: Some(7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+
+# 빠져도 결과가 같은 필드
+/msg1
+/msg_cd
+/rt_cd
+
+# 문자열이 숫자로 바뀌면
+/output1/prdy_vrss_sign
+  - Quote { price: Some(3.15), change: Some(-0.25), rate: Some(-7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }
+  + Quote { price: Some(3.15), change: Some(0.25), rate: Some(7.35), open: Some(3.3), high: Some(3.45), low: Some(3.05), volume: Some(120.0), last_qty: None, time: "", open_interest: Some(2500.0), iv: Some(18.2), delta: Some(0.51) }

@@ -253,7 +253,7 @@ impl Kis {
 }
 
 /// `output`은 객체이거나 한 칸짜리 배열
-fn output(v: &Value) -> &Value {
+pub(crate) fn output(v: &Value) -> &Value {
     let o = &v["output"];
     o.get(0).unwrap_or(o)
 }
@@ -272,7 +272,7 @@ fn hms(v: &Value) -> String {
     }
 }
 
-fn parse_book(o: &Value) -> BondBook {
+pub(crate) fn parse_book(o: &Value) -> BondBook {
     let side = |price: &str, qty: &str, yld: &str| -> Vec<BondLevel> {
         (1..=5)
             .filter_map(|i| {
@@ -293,7 +293,7 @@ fn parse_book(o: &Value) -> BondBook {
     }
 }
 
-fn parse_price(o: &Value) -> BondPrice {
+pub(crate) fn parse_price(o: &Value) -> BondPrice {
     BondPrice {
         name: o["hts_kor_isnm"].as_str().unwrap_or("").trim().into(),
         price: positive(&o["bond_prpr"]),
@@ -388,15 +388,15 @@ fn parse_master(raw: &[u8]) -> Vec<Bond> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::mock_http::{MockServer, Reply};
     use std::io::Write;
 
-    pub(super) const TOKEN: &str = "POST /oauth2/tokenP";
-    const BOOK: &str = "GET /uapi/domestic-bond/v1/quotations/inquire-asking-price";
+    pub(crate) const TOKEN: &str = "POST /oauth2/tokenP";
+    pub(crate) const BOOK: &str = "GET /uapi/domestic-bond/v1/quotations/inquire-asking-price";
 
-    pub(super) fn kis(s: &MockServer, name: &str) -> Kis {
+    pub(crate) fn kis(s: &MockServer, name: &str) -> Kis {
         let dir = std::env::temp_dir().join(format!("kis-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let http = tossinvest_core::http::client(Duration::from_secs(5)).unwrap();
@@ -405,7 +405,7 @@ mod tests {
         k
     }
 
-    pub(super) fn issued(token: &str) -> Reply {
+    pub(crate) fn issued(token: &str) -> Reply {
         Reply::json(200, json!({"access_token": token, "expires_in": 86400}))
     }
 

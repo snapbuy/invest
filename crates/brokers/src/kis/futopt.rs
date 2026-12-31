@@ -38,7 +38,7 @@ impl Kis {
 }
 
 /// 객체이거나 한 칸짜리 배열
-fn one(v: &Value) -> &Value {
+pub(crate) fn one(v: &Value) -> &Value {
     v.get(0).unwrap_or(v)
 }
 
@@ -57,7 +57,7 @@ pub(super) fn delta(raw: Option<f64>) -> Option<f64> {
     raw.filter(|x| (0.0001..0.9999).contains(&x.abs()))
 }
 
-fn parse_book(o: &Value) -> Book {
+pub(crate) fn parse_book(o: &Value) -> Book {
     let side = |price: &str, qty: &str| -> Vec<Level> {
         (1..=5)
             .filter_map(|i| {
@@ -75,7 +75,7 @@ fn parse_book(o: &Value) -> Book {
     }
 }
 
-fn parse_quote(o: &Value, kind: Kind) -> Quote {
+pub(crate) fn parse_quote(o: &Value, kind: Kind) -> Quote {
     let price = positive(&o["futs_prpr"]);
     let sign = o["prdy_vrss_sign"].as_str().unwrap_or("");
     let greek = |k: &str| num(&o[k]).filter(|_| kind != Kind::Future);

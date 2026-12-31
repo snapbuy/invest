@@ -134,3 +134,6 @@ fn show(a: Account) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod response_tests;

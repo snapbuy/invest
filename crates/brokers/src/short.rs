@@ -13,7 +13,7 @@ use crate::toss::api_get_token;
 pub const MAX_DAYS: usize = 100;
 
 /// 응답 `result.records` → 날짜별 공매도 (최신이 먼저). 날짜나 수량이 없는 줄은 건너뜀
-fn parse_days(result: &Value) -> Vec<ShortDay> {
+pub(crate) fn parse_days(result: &Value) -> Vec<ShortDay> {
     let mut days: Vec<ShortDay> = result["records"]
         .as_array()
         .into_iter()

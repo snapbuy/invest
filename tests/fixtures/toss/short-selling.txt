@@ -1,0 +1,26 @@
+# 정상
+ShortDay { date: "2026-12-17", volume: 512300.0, amount: Some(41250000000.0), rate: Some(0.03215) }
+
+# 필드가 빠지거나 null이면
+/result
+  - ShortDay { date: "2026-12-17", volume: 512300.0, amount: Some(41250000000.0), rate: Some(0.03215) }
+/result/records
+  - ShortDay { date: "2026-12-17", volume: 512300.0, amount: Some(41250000000.0), rate: Some(0.03215) }
+/result/records/0/date
+  - ShortDay { date: "2026-12-17", volume: 512300.0, amount: Some(41250000000.0), rate: Some(0.03215) }
+/result/records/0/shortSellingAmount
+  - ShortDay { date: "2026-12-17", volume: 512300.0, amount: Some(41250000000.0), rate: Some(0.03215) }
+  + ShortDay { date: "2026-12-17", volume: 512300.0, amount: None, rate: Some(0.03215) }
+/result/records/0/shortSellingVolume
+  - ShortDay { date: "2026-12-17", volume: 512300.0, amount: Some(41250000000.0), rate: Some(0.03215) }
+/result/records/0/shortSellingVolumeRate
+  - ShortDay { date: "2026-12-17", volume: 512300.0, amount: Some(41250000000.0), rate: Some(0.03215) }
+  + ShortDay { date: "2026-12-17", volume: 512300.0, amount: Some(41250000000.0), rate: None }
+
+# 빠져도 결과가 같은 필드
+/result/nextUntil
+/result/records/0/shortSellingAmountRate
+/result/records/0/updatedAt
+
+# 문자열이 숫자로 바뀌면
+(없음)

@@ -54,6 +54,25 @@
 - `status` 화면의 키 입력은 `status/input.rs`가 할 일(`Key`)로만 바꿉니다. 취소를 보내는 곳은 `status.rs` 하나입니다.
 - `toss-order`의 `order.rs`와 `cond.rs`는 아직 나누지 않았습니다. 그 기능을 고칠 때 같은 모양으로 나눕니다.
 
+## 키움 모듈
+
+`brokers::kiwoom`은 책임마다 파일 하나이고, 밖에서는 계속 `kiwoom::…`으로만 부릅니다.
+
+| 모듈 | 맡는 일 |
+|---|---|
+| `kiwoom/config.rs` | 환경변수의 앱키, 실전·모의투자 서버 주소 |
+| `kiwoom/token.rs` | 토큰 발급, 만료 전 갱신, 무효 처리, 폐기 |
+| `kiwoom/request.rs` | REST 요청 한 번(연속조회 포함), 응답 코드와 거절 해석. 조회 재시도는 `kiwoom_rest` |
+| `kiwoom/realtime.rs` | 실시간 핸들(`Realtime`)과 이벤트(`Event`) |
+| `kiwoom/realtime/message.rs` | 등록 상태, 등록·수신 메시지 모양 (네트워크 없음) |
+| `kiwoom/realtime/session.rs` | 연결 하나: 접속, 로그인, 등록 복구, 수신. 다시 접속하지 않음 |
+| `kiwoom/realtime/reconnect.rs` | 연결 복구: 백오프, 밀려났을 때 멈춤, 쉬기 |
+| `kiwoom/seat.rs` | 같은 앱키의 웹소켓을 서로 끊지 않게 하는 잠금 파일 |
+| `kiwoom/symbol.rs` | 국내·미국 종목코드 구분 |
+
+`kiwoom-ticker`의 `main.rs`는 명령만 고르고, 명령마다 파일 하나(`prob`, `sd`, `ma`, `sml`)를 둡니다.
+호가 화면은 `args`(옵션), `fetch`(REST 조회), `book`(종목 상태, 네트워크 없음), `live`(실행 흐름)로 나눴습니다.
+
 ## 먼저 푼 것
 
 크레이트끼리는 서로 의존할 수 없으므로, 파일을 옮기기 전에 지금 모듈 안에서 물린 곳을 끊었습니다.

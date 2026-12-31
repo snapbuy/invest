@@ -7,6 +7,7 @@
 ```bash
 cp .env.example .env            # TOSS_CLIENT_ID / TOSS_CLIENT_SECRET 입력 (git·이미지에 안 들어감)
 docker compose build
+docker compose run --rm toss doctor toss         # 키와 연결 확인 (조회만 함)
 docker compose run --rm toss 005930 AAPL         # 실시간 시세
 docker compose run --rm toss watch add 005930    # 관심종목은 toss-data 볼륨(/data/watchlist)에 저장
 docker compose run --rm toss watch               # 관심종목 실시간

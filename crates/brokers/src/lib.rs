@@ -3,6 +3,7 @@
 //! - [`account`]: 토스 계좌의 보유 종목과 현금 조회 (읽기만)
 //! - [`auth`]: 자격증명·토큰 발급·프로세스 간 토큰 공유
 //! - [`candles`]: 토스 일봉·분봉 조회와 디스크 캐시
+//! - [`check`]: 증권사 연결 진단 (키·토큰·시세·계좌·실시간 포트, 읽기만)
 //! - [`flow`]: 토스 투자자별 순매수 조회 (국내)
 //! - [`hub`]: 여러 프로세스가 토스 웹소켓 연결 하나를 나눠 쓰기
 //! - [`kis`]: 한국투자증권 토큰, 장내채권 호가·현재가와 종목 목록 (읽기만)
@@ -19,6 +20,7 @@
 pub mod account;
 pub mod auth;
 pub mod candles;
+pub mod check;
 pub mod flow;
 pub mod hub;
 pub mod kis;

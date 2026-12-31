@@ -45,9 +45,14 @@ fn config_dir() -> Option<PathBuf> {
     tossinvest_core::home::home_dir().map(|h| h.join(".config/kis"))
 }
 
+/// 자격증명 파일 경로
+pub(crate) fn credentials_path() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("credentials"))
+}
+
 /// 앱키와 앱시크릿: `KIS_APP_KEY`·`KIS_APP_SECRET`, 없으면 `~/.config/kis/credentials`
 pub fn load_keys() -> Result<(String, String)> {
-    load_pair("KIS_APP_KEY", "KIS_APP_SECRET", config_dir().map(|d| d.join("credentials"))).context(
+    load_pair("KIS_APP_KEY", "KIS_APP_SECRET", credentials_path()).context(
         "이 시세는 한국투자증권 API로 받으므로 한국투자증권 앱키가 필요합니다 (설정 방법: docs/auth.md의 한국투자증권 키)",
     )
 }
@@ -66,6 +71,11 @@ impl std::fmt::Display for Rejected {
 }
 
 impl std::error::Error for Rejected {}
+
+/// 한국투자증권이 거절한 오류면 그 코드 (`EGW00103` 등)
+pub(crate) fn reject_code(e: &anyhow::Error) -> Option<&str> {
+    e.downcast_ref::<Rejected>().map(|r| r.code.as_str())
+}
 
 pub struct Kis {
     http: reqwest::Client,
@@ -108,7 +118,13 @@ impl Kis {
         Ok(parse_price(output(&v)))
     }
 
-    /// `market`은 시장 분류 코드 (B 채권, F·CM 주간·야간 선물, O·EU 주간·야간 옵션)
+    /// 국내 주식 현재가 (연결 진단용)
+    pub(crate) async fn stock_price(&mut self, code: &str) -> Result<Option<f64>> {
+        let v = self.get("domestic-stock/v1/quotations/inquire-price", "FHKST01010100", "J", code).await?;
+        Ok(positive(&output(&v)["stck_prpr"]))
+    }
+
+    /// `market`은 시장 분류 코드 (J 주식, B 채권, F·CM 주간·야간 선물, O·EU 주간·야간 옵션)
     async fn get(&mut self, path: &str, tr_id: &str, market: &str, code: &str) -> Result<Value> {
         let (mut renewed, mut waited) = (false, false);
         loop {
@@ -462,6 +478,8 @@ mod tests {
         s.on(TOKEN, [Reply::json(403, body)]);
         let e = format!("{:#}", kis(&s, "bad").book("KR2033022D33").await.unwrap_err());
         assert!(e.contains("EGW00103") && !e.contains("app-secret-1234"), "{e}");
+        let e = kis(&s, "bad2").login().await.unwrap_err();
+        assert_eq!(reject_code(&e), Some("EGW00103"));
     }
 
     #[test]

@@ -18,6 +18,7 @@
 | `toss-ticker watch us` | 미국 시가총액 상위 30종목 |
 | `toss-ticker watch add 005930 TSLA` | 관심종목 추가 (`rm` 삭제, `list` 목록, `clear` 비우기, `reset` 기본 목록으로. 미국 목록은 `watch us add`) |
 | `toss-ticker watch pick` | 국내외 증권사 추천 종목으로 관심종목 자동 편집 (`--dry-run` 미리 보기, [자세히](#증권사-추천-종목-자동-반영)) |
+| `toss-ticker doctor` | 증권사 키와 연결 진단, 조회만 함 ([자세히](auth.md#연결-진단-tt-doctor)) |
 | `toss-ticker chart 005930` | 가격 차트 (`-m` 1분봉, 국내·미국. 시각은 한국 시간) |
 | `toss-ticker rank KR --gainers` | 시장 순위 |
 | `toss-ticker map kr` | 시장 지도: 시가총액은 칸 크기, 등락은 색으로 실시간 표시, `--picks`로 증권사 추천 추가 (`map us`는 미국, [자세히](#map-시장-지도)) |

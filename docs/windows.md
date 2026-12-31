@@ -50,7 +50,7 @@ Windows 10·11(x64)의 PowerShell에서 합니다. 화면은 Windows Terminal에
    function ttw { tt watch @args }
    ```
 
-4. 실행 명령은 macOS와 같습니다: `tt 005930 AAPL`
+4. [설치와 연결을 확인](../README.md#설치와-연결-확인)합니다. 실행 명령은 macOS와 같습니다: `tt doctor`, `tt 005930 AAPL`
 
 ## 저장 위치와 다시 빌드하기
 

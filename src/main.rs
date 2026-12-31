@@ -89,6 +89,9 @@
 //! 재무 요약: toss-ticker fds <종목...>
 //!   (위 재무 명령들의 핵심을 한 화면에. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker fds --help)
 //!
+//! 연결 진단: toss-ticker doctor [toss|kiwoom|kis]
+//!   (증권사 키·토큰·시세·계좌 조회·실시간 포트를 차례로 확인. 조회만 함. 자세한 옵션은 toss-ticker doctor --help)
+//!
 //! 명령은 소문자, 종목은 대문자로 구분한다: fds·cash·np·eps 등은 명령, FDS·CASH·NP·EPS는 종목
 //!
 //! 관심종목: toss-ticker watch [kr|us] [add|rm|list|clear|pick] [종목...] [-s rate] [--once]
@@ -101,6 +104,7 @@ mod beta;
 mod bol_toss;
 mod chart;
 mod covcorl_toss;
+mod doctor;
 mod finance;
 mod flow;
 mod histo_toss;
@@ -508,6 +512,13 @@ async fn run_command(args: &[String]) -> Result<bool> {
         return Ok(true);
     }
     match cmd.as_str() {
+        "doctor" | "--doctor" => {
+            let Some(brokers) = doctor::parse_args(rest)? else {
+                println!("{}", doctor::USAGE);
+                return Ok(true);
+            };
+            until_ctrl_c(doctor::run(brokers)).await?;
+        }
         "rank" | "--rank" => {
             let Some(opts) = rank::parse_args(rest)? else {
                 println!("{}", rank::USAGE);
@@ -648,7 +659,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, flow, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, cov, corl, frontier, lasso, vol, wt, stg, map, watch, rank 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, per, eps, ns, cs, flow, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, cov, corl, frontier, lasso, vol, wt, stg, map, watch, rank, doctor 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

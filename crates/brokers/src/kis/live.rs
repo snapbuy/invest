@@ -21,7 +21,7 @@ use super::futopt::{delta, signed, volatility};
 use super::{hms, Kis};
 
 /// 한국투자증권은 웹소켓을 암호화하지 않은 주소로만 안내한다
-const URL: &str = "ws://ops.koreainvestment.com:21000/tryitout";
+pub(crate) const URL: &str = "ws://ops.koreainvestment.com:21000/tryitout";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// 거래가 없어도 PINGPONG이 오므로, 이만큼 조용하면 끊긴 것으로 본다
 const IDLE_TIMEOUT: Duration = Duration::from_secs(90);

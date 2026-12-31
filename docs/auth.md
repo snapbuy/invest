@@ -63,7 +63,7 @@ rm ~/.config/tossinvest/access_token ~/.config/tossinvest/token_meta.json
 
 ## 한국투자증권 키
 
-`hantu-ticker`(채권 호가)가 씁니다. 발급 순서는 [README의 키 발급](../README.md#한국투자증권)에 있습니다. 실전투자용 키를 넣으세요. 모의투자 서버는 지원하지 않습니다.
+`hantu-ticker`(선물·옵션과 채권 호가)가 씁니다. 발급 순서는 [README의 키 발급](../README.md#한국투자증권)에 있습니다. 실전투자용 키를 넣으세요. 모의투자 서버는 지원하지 않습니다.
 
 `~/.zshrc` 대신 파일에 두려면 이렇게 합니다.
 

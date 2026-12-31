@@ -1,10 +1,14 @@
-//! 한국투자증권 Open API: 장내채권(일반채권시장) 호가와 현재가. 조회만 하고 주문은 없다
+//! 한국투자증권 Open API: 장내채권(일반채권시장)과 코스피200 선물·옵션의 호가와 현재가. 조회만 하고 주문은 없다
 //!
-//! 토스와 키움은 채권 호가를 주지 않아 이 화면만 한국투자증권을 쓴다.
+//! 토스와 키움이 주지 않는 호가만 한국투자증권에서 받는다. 이 파일은 인증·요청과 채권,
+//! [`futopt`]는 선물·옵션 조회, [`live`]는 선물·옵션 실시간 호가(웹소켓)를 맡는다.
 //!
 //! - 토큰은 하루 동안 쓰고, 발급할 때마다 고객에게 알림톡이 가며 1분에 한 번만 발급된다.
 //!   그래서 `~/.config/kis`에 저장해 두고 다시 쓴다
 //! - 토큰 만료와 요청 한도 초과도 HTTP 500으로 오므로 상태 코드 대신 본문의 `msg_cd`로 가른다
+
+pub mod futopt;
+pub mod live;
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -20,7 +24,8 @@ use tossinvest_core::value::num;
 use crate::auth::{load_pair, unix_now, TokenStore};
 
 const BASE: &str = "https://openapi.koreainvestment.com:9443";
-const MASTER_URL: &str = "https://new.real.download.dws.co.kr/common/master/bond_code.mst.zip";
+const MASTER_BASE: &str = "https://new.real.download.dws.co.kr/common/master";
+const BOND: &str = "domestic-bond/v1/quotations";
 /// 요청 사이의 최소 간격
 const GAP: Duration = Duration::from_millis(120);
 /// 요청 한도에 걸렸을 때 한 번 쉬었다 다시 묻기까지
@@ -43,7 +48,7 @@ fn config_dir() -> Option<PathBuf> {
 /// 앱키와 앱시크릿: `KIS_APP_KEY`·`KIS_APP_SECRET`, 없으면 `~/.config/kis/credentials`
 pub fn load_keys() -> Result<(String, String)> {
     load_pair("KIS_APP_KEY", "KIS_APP_SECRET", config_dir().map(|d| d.join("credentials"))).context(
-        "채권 호가는 한국투자증권 API로 받으므로 한국투자증권 앱키가 필요합니다 (설정 방법: docs/auth.md의 한국투자증권 키)",
+        "이 시세는 한국투자증권 API로 받으므로 한국투자증권 앱키가 필요합니다 (설정 방법: docs/auth.md의 한국투자증권 키)",
     )
 }
 
@@ -80,21 +85,22 @@ impl Kis {
 
     /// 채권 호가 5단계
     pub async fn book(&mut self, code: &str) -> Result<BondBook> {
-        let v = self.get("inquire-asking-price", "FHKBJ773401C0", code).await?;
+        let v = self.get(&format!("{BOND}/inquire-asking-price"), "FHKBJ773401C0", "B", code).await?;
         Ok(parse_book(output(&v)))
     }
 
     /// 채권 현재가
     pub async fn price(&mut self, code: &str) -> Result<BondPrice> {
-        let v = self.get("inquire-price", "FHKBJ773400C0", code).await?;
+        let v = self.get(&format!("{BOND}/inquire-price"), "FHKBJ773400C0", "B", code).await?;
         Ok(parse_price(output(&v)))
     }
 
-    async fn get(&mut self, path: &str, tr_id: &str, code: &str) -> Result<Value> {
+    /// `market`은 시장 분류 코드 (B 채권, F·CM 주간·야간 선물, O·EU 주간·야간 옵션)
+    async fn get(&mut self, path: &str, tr_id: &str, market: &str, code: &str) -> Result<Value> {
         let (mut renewed, mut waited) = (false, false);
         loop {
             let token = self.token().await?;
-            let e = match self.request(path, tr_id, code, &token).await {
+            let e = match self.request(path, tr_id, market, code, &token).await {
                 Ok(v) => return Ok(v),
                 Err(e) => e,
             };
@@ -112,12 +118,12 @@ impl Kis {
         }
     }
 
-    async fn request(&self, path: &str, tr_id: &str, code: &str, token: &str) -> Result<Value> {
+    async fn request(&self, path: &str, tr_id: &str, market: &str, code: &str, token: &str) -> Result<Value> {
         self.pacer.wait().await;
         let resp = self
             .http
-            .get(format!("{}/uapi/domestic-bond/v1/quotations/{path}", self.base))
-            .query(&[("FID_COND_MRKT_DIV_CODE", "B"), ("FID_INPUT_ISCD", code)])
+            .get(format!("{}/uapi/{path}", self.base))
+            .query(&[("FID_COND_MRKT_DIV_CODE", market), ("FID_INPUT_ISCD", code)])
             .bearer_auth(token)
             .header("appkey", &self.key)
             .header("appsecret", &self.secret)
@@ -149,6 +155,11 @@ impl Kis {
             bail!("한국투자증권 응답을 읽지 못했습니다 ({path})");
         }
         Ok(v)
+    }
+
+    /// 키가 맞는지 먼저 확인한다 (저장된 토큰이 없으면 발급)
+    pub async fn login(&mut self) -> Result<()> {
+        self.token().await.map(drop)
     }
 
     async fn token(&mut self) -> Result<String> {
@@ -193,6 +204,22 @@ impl Kis {
         }
         self.token = Some((token.clone(), now + ttl));
         Ok(token)
+    }
+}
+
+impl Kis {
+    /// 웹소켓 접속키. 조회용 토큰과 따로 발급되고 저장하지 않는다
+    async fn approval(&self) -> Result<String> {
+        let body = json!({"grant_type": "client_credentials", "appkey": self.key, "secretkey": self.secret});
+        let resp = self
+            .http
+            .post(format!("{}/oauth2/Approval", self.base))
+            .json(&body)
+            .send()
+            .await
+            .context("한국투자증권 웹소켓 접속키 요청 실패")?;
+        let v = self.check("oauth2/Approval", resp, &[]).await.context("한국투자증권 웹소켓 접속키 발급 실패")?;
+        Ok(v["approval_key"].as_str().context("한국투자증권 응답에 approval_key가 없습니다")?.to_string())
     }
 }
 
@@ -252,37 +279,50 @@ fn parse_price(o: &Value) -> BondPrice {
 
 // ───────────────────────── 종목 목록 ─────────────────────────
 
-/// 상장 채권 전체. 하루에 한 번만 받고 `~/.cache/tossinvest/kis-bonds.mst`에 둔다. 새로 받지 못하면 옛 목록을 쓴다.
-/// 키 없이 받는 공개 파일이다
+/// 상장 채권 전체 (`~/.cache/tossinvest/kis-bonds.mst`)
 pub async fn fetch_bonds(http: &reqwest::Client) -> Result<Vec<Bond>> {
-    let cache = tossinvest_core::home::home_dir().map(|h| h.join(".cache/tossinvest/kis-bonds.mst"));
+    master(http, "bond_code", "kis-bonds.mst", "채권 종목 목록", parse_master).await
+}
+
+/// 종목 목록 파일. 하루에 한 번만 받고 `~/.cache/tossinvest`에 둔다. 새로 받지 못하면 옛 목록을 쓴다.
+/// 키 없이 받는 공개 파일이다
+async fn master<T>(
+    http: &reqwest::Client,
+    file: &str,
+    cache: &str,
+    label: &str,
+    parse: fn(&[u8]) -> Vec<T>,
+) -> Result<Vec<T>> {
+    let cache = tossinvest_core::home::home_dir().map(|h| h.join(".cache/tossinvest").join(cache));
     let saved = cache.as_ref().and_then(|p| std::fs::read(p).ok());
     let age = cache.as_ref().and_then(|p| p.metadata().ok()?.modified().ok()?.elapsed().ok());
     if let Some(raw) = saved.as_ref().filter(|_| age.is_some_and(|a| a < MASTER_TTL)) {
-        return Ok(parse_master(raw));
+        return Ok(parse(raw));
     }
     let got = async {
-        let resp = http.get(MASTER_URL).send().await.context("채권 종목 목록을 받지 못했습니다")?;
+        let failed = || format!("{label}을 받지 못했습니다");
+        let resp = http.get(format!("{MASTER_BASE}/{file}.mst.zip")).send().await.with_context(failed)?;
         if !resp.status().is_success() {
-            bail!("채권 종목 목록을 받지 못했습니다: HTTP {}", resp.status());
+            bail!("{}: HTTP {}", failed(), resp.status());
         }
-        let raw = unzip(&resp.bytes().await.context("채권 종목 목록을 받다가 끊겼습니다")?)?;
-        let bonds = parse_master(&raw);
-        if bonds.is_empty() {
-            bail!("채권 종목 목록의 형식이 바뀌어 읽지 못했습니다");
+        let raw =
+            unzip(&resp.bytes().await.with_context(failed)?).with_context(|| format!("{label}을 읽지 못했습니다"))?;
+        let items = parse(&raw);
+        if items.is_empty() {
+            bail!("{label}의 형식이 바뀌어 읽지 못했습니다");
         }
-        anyhow::Ok((raw, bonds))
+        anyhow::Ok((raw, items))
     }
     .await;
     match (got, saved) {
-        (Ok((raw, bonds)), _) => {
+        (Ok((raw, items)), _) => {
             if let Some(p) = cache {
                 let _ = p.parent().map(std::fs::create_dir_all);
                 let _ = atomic_write(&p, raw, Kind::Cache);
             }
-            Ok(bonds)
+            Ok(items)
         }
-        (Err(_), Some(old)) => Ok(parse_master(&old)),
+        (Err(_), Some(old)) => Ok(parse(&old)),
         (Err(e), None) => Err(e),
     }
 }
@@ -292,12 +332,9 @@ fn unzip(zip: &[u8]) -> Result<Vec<u8>> {
     let u16_at = |i: usize| Some(usize::from(u16::from_le_bytes([*zip.get(i)?, *zip.get(i + 1)?])));
     let start = || Some(30 + u16_at(26)? + u16_at(28)?);
     let body = start().and_then(|s| zip.get(s..)).filter(|_| zip.starts_with(b"PK\x03\x04") && u16_at(8) == Some(8));
-    let body = body.context("채권 종목 목록이 zip 파일이 아닙니다")?;
+    let body = body.context("zip 파일이 아닙니다")?;
     let mut raw = Vec::new();
-    flate2::read::DeflateDecoder::new(body)
-        .take(MASTER_MAX)
-        .read_to_end(&mut raw)
-        .context("채권 종목 목록의 압축을 풀지 못했습니다")?;
+    flate2::read::DeflateDecoder::new(body).take(MASTER_MAX).read_to_end(&mut raw).context("압축을 풀지 못했습니다")?;
     Ok(raw)
 }
 
@@ -327,10 +364,10 @@ mod tests {
     use crate::mock_http::{MockServer, Reply};
     use std::io::Write;
 
-    const TOKEN: &str = "POST /oauth2/tokenP";
+    pub(super) const TOKEN: &str = "POST /oauth2/tokenP";
     const BOOK: &str = "GET /uapi/domestic-bond/v1/quotations/inquire-asking-price";
 
-    fn kis(s: &MockServer, name: &str) -> Kis {
+    pub(super) fn kis(s: &MockServer, name: &str) -> Kis {
         let dir = std::env::temp_dir().join(format!("kis-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let http = tossinvest_core::http::client(Duration::from_secs(5)).unwrap();
@@ -339,7 +376,7 @@ mod tests {
         k
     }
 
-    fn issued(token: &str) -> Reply {
+    pub(super) fn issued(token: &str) -> Reply {
         Reply::json(200, json!({"access_token": token, "expires_in": 86400}))
     }
 

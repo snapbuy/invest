@@ -351,7 +351,7 @@ impl TokenCache {
 #[derive(Debug)]
 pub(crate) struct TokenRejected {
     pub status: reqwest::StatusCode,
-    body: String,
+    pub(crate) body: String,
 }
 
 impl std::fmt::Display for TokenRejected {

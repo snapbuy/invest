@@ -123,6 +123,7 @@ fn advice(p: Provider, c: Cause) -> Option<&'static str> {
         (Cause::IpNotAllowed, _) => {
             "키움 REST API 사이트의 계좌 App Key 관리에 지금 공인 IP를 등록하세요. VPN을 쓰면 IP가 바뀝니다"
         }
+        (Cause::AccessDenied, _) => "허용 IP가 아닌 다른 이유로 막혔습니다. 위에 적힌 이유를 확인하세요",
         (Cause::WrongServer, _) => {
             "키의 종류(실전/모의)가 다릅니다. 실계좌에는 실전투자 키를 KIWOOM_REAL_*로 넣고, 시세용이면 KIWOOM_MOCK을 지우세요"
         }

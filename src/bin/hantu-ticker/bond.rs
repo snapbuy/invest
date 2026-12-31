@@ -37,7 +37,7 @@ pub async fn run(o: Opts, keys: (String, String)) -> Result<()> {
     if !is_live(&o) {
         let text = screen(&views, &header(None), &kst_ymd(0), book_box::term_size().0);
         let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-        print!("{}", if color { text } else { plain(&text) });
+        print!("{}", if color { text } else { super::plain(&text) });
         return Ok(());
     }
 
@@ -112,18 +112,6 @@ fn choose(all: &[Bond], words: &[String], today: &str) -> Result<Vec<Bond>> {
     Ok(out)
 }
 
-/// 색 코드를 뺀 글자
-fn plain(s: &str) -> String {
-    let mut esc = false;
-    s.chars()
-        .filter(|c| {
-            let skip = esc || *c == '\x1b';
-            esc = if esc { !c.is_ascii_alphabetic() } else { *c == '\x1b' };
-            !skip
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,10 +136,5 @@ mod tests {
         let many = go(&["국고"]).unwrap_err().to_string();
         assert!(many.contains("2개") && many.contains("KR103502GG96"), "{many}");
         assert!(go(&["없는채권"]).is_err());
-    }
-
-    #[test]
-    fn plain_drops_colors() {
-        assert_eq!(plain("\x1b[31m가\x1b[0m 1"), "가 1");
     }
 }

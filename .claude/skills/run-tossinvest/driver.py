@@ -28,6 +28,7 @@ URLS = [("https://openapi.tossinvest.com", "http://127.0.0.1:18480"),
         ("https://api.kiwoom.com", "http://127.0.0.1:18481"),
         ("https://mockapi.kiwoom.com", "http://127.0.0.1:18481"),
         ("https://openapi.koreainvestment.com:9443", "http://127.0.0.1:18480"),
+        ("ws://ops.koreainvestment.com:21000", "ws://127.0.0.1:18480"),
         ("https://new.real.download.dws.co.kr", "http://127.0.0.1:18480")]
 DOMAIN = re.compile(rb"\.(?:(?:tossinvest|kiwoom|koreainvestment)\.com|dws\.co\.kr)")
 WEBSITE = {b"openapi.kiwoom.com"}  # kiwoom-order 오류 문구에만 나오고 접속하지 않는 주소

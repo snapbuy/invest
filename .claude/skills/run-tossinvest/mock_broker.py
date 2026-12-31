@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """실제 CLI를 오프라인으로 조작하기 위한 가짜 토스(18480)·키움(18481) 서버. driver.py가 켠다.
-한국투자증권의 채권 시세(`h2 bond`)도 토스 포트에서 답한다.
+한국투자증권의 채권(`h2 bond`)과 선물·옵션(`h2 fu`, `h2 op`) 시세도 토스 포트에서 답한다.
 
 증권사마다 REST와 웹소켓이 한 포트를 쓴다. 가격은 무작위, 일봉은 종목 이름으로 만든 값, 주문은 메모리에만 있다.
 응답 모양은 src/·crates/가 읽는 필드와 http_tests.rs의 예시를 따랐을 뿐 실제 응답을 녹화한 것이 아니다.
@@ -170,10 +170,12 @@ def toss(method, path, q, body):
     ok = lambda v: (200, {"result": v})
     miss = (404, {"error": {"code": "not-found", "message": "mock: not found"}})
     p = path.removeprefix("/api/v1")
-    if path == "/oauth2/tokenP" or path.startswith("/uapi/domestic-bond/"):
+    if path in ("/oauth2/tokenP", "/oauth2/Approval") or path.startswith("/uapi/domestic-"):
         return 200, kis(path, get("FID_INPUT_ISCD"))
     if path == "/common/master/bond_code.mst.zip":
         return 200, bond_master()
+    if path == "/common/master/fo_idx_code_mts.mst.zip":
+        return 200, futopt_master()
     if path == "/oauth2/token":
         return 200, {"access_token": "mock-toss-token", "expires_in": 86400}
     syms = [s for s in get("symbols").split(",") if s]
@@ -292,25 +294,100 @@ def toss(method, path, q, body):
 
 def bonds():
     """만기별 국고채와 회사채 (코드, 이름, 발행일, 상환일)"""
-    y = datetime.now(KST).year
+    y = (datetime.now(KST) - timedelta(days=10)).year  # 1월 초에는 1월 6일 발행분이 아직 없다
     out = [(f"KR10350{i}GG9{i}", f"국고03{i}00-{(y + t) % 100}06(26-{i})", f"{y}0106", f"{y + t}0106")
            for i, t in enumerate((3, 5, 10, 30), 1)]
     return out + [(f"KR600593{i}G11", f"삼성전자{i}", f"{y}0106", f"{y + i}0601") for i in (1, 2)]
+
+
+def zipped(name, data):
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
+        f.writestr(name, data)
+    return z.getvalue()
+
+
+def futopt_master():
+    """코스피200 선물 4개 월물과 옵션 3개 월물 (이번 달은 만기가 지났을 수 있어 다음 달부터)"""
+    d = datetime.now(KST)
+    yms = [((d.month + i) // 12 + d.year, (d.month + i) % 12 + 1) for i in range(12)]
+    rows = [f"1|A01{y % 10}{m:02}|KR4|F {y}{m:02}| |00000.00|1|2001|KOSPI200" for y, m in yms if m % 3 == 0]
+    for y, m in yms[:3]:
+        for kind, head, name in (("5", "B", "C"), ("6", "C", "P")):
+            for k in (780 + 2.5 * i for i in range(17)):
+                atm = 1 if k == 800 else 2
+                rows.append(f"{kind}|{head}01{y % 10}{m:02}{int(k)}|KR4|{name} {y}{m:02}   {k:.1f}|{atm}|{k:08.2f}| |2001|KOSPI200")
+    return zipped("fo_idx_code_mts.mst", "\n".join(rows).encode("cp949"))
+
+
+def futopt(code):
+    """(현재가, 기준가, 매도 5단계, 매수 5단계). 1초마다 바뀐다"""
+    fut = code[0] == "A"
+    base, step = (800.0, 0.05) if fut else (12.0, 0.05)
+    mid = round(base + random.Random(f"{code}{int(time.time())}").randint(-20, 20) * step, 2)
+    r = random.Random(f"{code}{time.time()}")
+    side = lambda sign, first: [(round(mid + sign * (i + first) * step, 2), r.randint(1, 300)) for i in range(5)]
+    return mid, base, side(1, 1), side(-1, 0)
+
+
+def futopt_rest(path, code):
+    p, base, asks, bids = futopt(code)
+    head = {"futs_prpr": f"{p:.2f}", "futs_prdy_vrss": f"{p - base:.2f}", "prdy_vrss_sign": "2" if p > base else "5" if p < base else "3",
+            "futs_prdy_ctrt": f"{(p / base - 1) * 100:.2f}", "acml_vol": "123456"}
+    if path.endswith("/inquire-price"):
+        return {"rt_cd": "0", "output1": head | {"futs_oprc": f"{base:.2f}", "futs_hgpr": f"{base + 1:.2f}", "futs_lwpr": f"{base - 1:.2f}",
+                                               "hts_otst_stpl_qty": "250000", "hts_ints_vltl": "18.25", "delta_val": "0.5100"}}
+    o = {"aspr_acpt_hour": datetime.now(KST).strftime("%H%M%S"), "total_askp_rsqn": str(sum(q for _, q in asks)),
+         "total_bidp_rsqn": str(sum(q for _, q in bids))}
+    for side, rows in (("askp", asks), ("bidp", bids)):
+        for i, (x, q) in enumerate(rows, 1):
+            o |= {f"futs_{side}{i}": f"{x:.2f}", f"{side}_rsqn{i}": str(q)}
+    return {"rt_cd": "0", "output1": head, "output2": o}
+
+
+def futopt_frame(tr, code):
+    """웹소켓 한 건: `0|TR|건수|값^값^…`"""
+    p, base, asks, bids = futopt(code)
+    hms, sign = datetime.now(KST).strftime("%H%M%S"), "2" if p > base else "5" if p < base else "3"
+    if tr.endswith("ASP0"):
+        lv = lambda i: [f"{x[i]:.2f}" if i == 0 else str(x[i]) for x in asks + bids]
+        f = [code, hms, *lv(0), *["1"] * 10, *lv(1), "5", "5", str(sum(q for _, q in asks)), str(sum(q for _, q in bids)), "0", "0"]
+    else:
+        diff, rate, ohl = f"{p - base:.2f}", f"{(p / base - 1) * 100:.2f}", [f"{base + x:.2f}" for x in (0, 1, -1)]
+        if code[0] == "A":
+            f = [code, hms, diff, sign, rate, f"{p:.2f}", *ohl, "3", "123456"] + ["0"] * 39
+            f[18] = "250000"
+        else:
+            f = [code, hms, f"{p:.2f}", sign, diff, rate, *ohl, "3", "123456"] + ["0"] * 47
+            f[13], f[28], f[33] = "250000", "0.51", "18.25"
+    return f"0|{tr}|001|{'^'.join(f)}".encode()
+
+
+def futopt_push(sock):
+    while sock in sockets:
+        try:
+            for tr, code in sorted(sock.topics):
+                sock.send(futopt_frame(tr, code))
+            sock.send({"header": {"tr_id": "PINGPONG", "datetime": now()}})
+        except OSError:
+            return
+        time.sleep(0.5)
 
 
 def bond_master():
     cell = lambda s, n: s.encode("cp949").ljust(n)  # 실제 파일처럼 107바이트 고정폭
     rows = [b"F902" + c.encode() + cell(n, 40) + f"13{i}{i}{m}{'':24}N".encode() for c, n, i, m in bonds()]
     rows.append(cell("F9MML11         서울도철등당월물", 107))
-    z = io.BytesIO()
-    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
-        f.writestr("bond_code.mst", b"".join(r + b"\n" for r in rows))
-    return z.getvalue()
+    return zipped("bond_code.mst", b"".join(r + b"\n" for r in rows))
 
 
 def kis(path, code):
     if path.endswith("/tokenP"):
         return {"access_token": "mock-kis-token", "expires_in": 86400, "token_type": "Bearer"}
+    if path.endswith("/Approval"):
+        return {"approval_key": "mock-kis-approval"}
+    if "/domestic-futureoption/" in path:
+        return futopt_rest(path, code)
     base = 9800 + int(hashlib.md5(code.encode()).hexdigest(), 16) % 400
     r, mid = random.Random(f"{code}{int(time.time())}"), base + random.Random(f"{code}{int(time.time()) // 4}").randint(-3, 3)
     yld = lambda p: f"{3.5 - (p - base) / 800:.3f}"
@@ -467,6 +544,16 @@ class Socket:
                 self.send({"type": "pong"})
                 continue
             m = json.loads(text)
+            if self.broker == "kis":
+                if m["header"].get("tr_id") != "PINGPONG":
+                    i = m["body"]["input"]
+                    full = len(self.topics) >= 3  # 실제 서버에서 잰 한도 (2027-01-01)
+                    if not full:
+                        self.topics = self.topics | {(i["tr_id"], i["tr_key"])}
+                    self.send({"header": {"tr_id": i["tr_id"], "tr_key": i["tr_key"], "encrypt": "N"},
+                               "body": {"rt_cd": "1", "msg_cd": "OPSP0008", "msg1": "MAX SUBSCRIBE OVER"} if full else
+                                       {"rt_cd": "0", "msg_cd": "OPSP0000", "msg1": "SUBSCRIBE SUCCESS"}})
+                continue
             if self.broker == "toss":  # 마지막 선언이 곧 구독 전체
                 self.topics = {f"{x['type']}:{c}" for x in m for c in x.get("codes", [])}
                 self.send({"type": "subscriptions", "rejected": []})
@@ -515,7 +602,7 @@ def ticker():
     """구독 중인 종목의 가격을 움직이고, 체결될 수 있는 주문을 접수 1초 뒤에 체결시킨다."""
     while True:
         time.sleep(0.5)
-        for s in {t.rsplit(":", 1)[1] for w in list(sockets) for t in w.topics if "order:" not in t and not t.endswith(":")}:
+        for s in {t.rsplit(":", 1)[1] for w in list(sockets) if w.broker != "kis" for t in w.topics if "order:" not in t and not t.endswith(":")}:
             with lock:
                 if s not in pinned:
                     prices[s] = snap(s, price(s) + random.choice((-1, 0, 1)) * tick(s))
@@ -553,7 +640,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path.startswith("/_mock/"):
             return self.reply(200, control(u.path[7:], json.loads(raw or b"{}")))
         if self.headers.get("Upgrade", "").lower() == "websocket":
-            return self.websocket(broker)
+            return self.websocket("kis" if u.path == "/tryitout" else broker)
         key = tr or f"{self.command} {u.path}"
         try:
             body = json.loads(raw or b"{}")
@@ -595,6 +682,8 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         s = Socket(self.connection, broker)
         sockets.append(s)
+        if broker == "kis":
+            threading.Thread(target=futopt_push, args=(s,), daemon=True).start()
         try:
             s.serve(self.rfile)
         except OSError:

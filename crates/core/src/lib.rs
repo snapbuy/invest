@@ -7,6 +7,7 @@
 //! - [`file`]: 임시 파일에 쓰고 바꿔 넣는 파일 저장
 //! - [`finance`]: 재무 자료형 (현금흐름표, 종목 정보, EPS)
 //! - [`flow`]: 투자자별 순매수 자료형
+//! - [`futopt`]: 코스피200 선물·옵션 자료형, 주간·야간 장 구분, 월물·행사가 고르기
 //! - [`home`]: 설정·캐시를 두는 홈 폴더
 //! - [`http`]: 모든 제공자의 HTTP 공통 계층 (시간 제한, 오류 분류, 조회 재시도, 요청 간격)
 //! - [`order_lookup`]: 불명 주문을 풀기 전에 증권사 주문 내역과 견주기
@@ -26,6 +27,7 @@ pub mod dividend;
 pub mod file;
 pub mod finance;
 pub mod flow;
+pub mod futopt;
 pub mod home;
 pub mod http;
 pub mod order_lookup;

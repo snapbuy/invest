@@ -3,14 +3,14 @@
 //! 토스 서버가 가격을 감시하다가 조건이 맞으면 주문을 낸다 (POST /api/v1/conditional-orders).
 //! 감시가는 절대 가격만 받으므로 수익률(%)은 여기서 계산해 호가 단위로 올림한다 ([`crate::price`]).
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use reqwest::Method;
 use serde_json::{json, Value};
 use tossinvest_core::order_safety::{warnings, Action, Intent, PreCheck};
 use tossinvest_core::symbol::{is_kr, normalize_code};
 
 use crate::{
-    api::{client_order_id, Api, COND_PATH},
+    api::{client_order_id, rows, Api, COND_PATH},
     cli::{check_id, confirm, decimal, expire_date, is_all, today_kst, Args, USAGE},
     price::{fmt_price, take_profit_price},
     sigma::{fee_pct, fetch_sigma, parse_tp, sigma_days, SigmaTp, TpSpec},
@@ -265,9 +265,10 @@ pub async fn take_profit_with(api: &mut Api, a: &Args, ask: impl Fn(&str) -> Res
         api.journal.check(Some(account), &symbol, &[Action::Sell])?;
     }
     let h = api.get("/api/v1/holdings", &[("symbol", &symbol)], Some(account)).await?;
-    let item = h["items"]
-        .as_array()
-        .and_then(|v| v.iter().find(|i| i["symbol"].as_str() == Some(symbol.as_str())))
+    let item = rows(&h, "items")
+        .context("보유수량을 읽지 못했습니다")?
+        .iter()
+        .find(|i| i["symbol"].as_str() == Some(symbol.as_str()))
         .cloned()
         .unwrap_or(Value::Null);
     let held = item["quantity"].as_str().unwrap_or("0").replace(',', "");
@@ -346,7 +347,11 @@ pub fn cond_line(o: &Value) -> String {
         if c.is_null() {
             return String::new();
         }
-        let side = if c["orderSide"] == "BUY" { "매수" } else { "매도" };
+        let side = match c["orderSide"].as_str() {
+            Some("BUY") => "매수",
+            Some("SELL") => "매도",
+            _ => "방향모름",
+        };
         let when = match c["targetProfitRate"].as_str() {
             Some(r) => format!("+{r}%"),
             None => format!("@{}", s(&c["triggerPrice"])),
@@ -380,9 +385,9 @@ pub async fn list_cond(api: &mut Api, a: &Args) -> Result<()> {
         q.push(("symbol", s));
     }
     let r = api.get(COND_PATH, &q, Some(account)).await?;
-    let orders = r["conditionalOrders"].as_array().cloned().unwrap_or_default();
+    let orders = rows(&r, "conditionalOrders")?;
     println!("{} 조건주문 {}건 (accountSeq {account})", if a.closed { "종료된" } else { "진행 중" }, orders.len());
-    for o in &orders {
+    for o in orders {
         println!("  {}", cond_line(o));
     }
     if r["hasNext"].as_bool() == Some(true) {

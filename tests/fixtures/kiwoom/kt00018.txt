@@ -5,6 +5,8 @@ Position { symbol: "005930", name: "삼성전자", usd: false, value: 177000.0 }
 # 필드가 빠지거나 null이면
 /acnt_evlt_remn_indv_tot
   - Position { symbol: "005930", name: "삼성전자", usd: false, value: 177000.0 }
+  - 신용 false
+  + 오류 Other: 응답에 acnt_evlt_remn_indv_tot 목록이 없어 읽지 못했습니다
 /acnt_evlt_remn_indv_tot/0/stk_cd
   - Position { symbol: "005930", name: "삼성전자", usd: false, value: 177000.0 }
 /acnt_evlt_remn_indv_tot/0/stk_nm

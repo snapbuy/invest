@@ -10,6 +10,7 @@
 # 허용하지 않은 IP (HTTP 403)
 오류: HTTP 403 Forbidden [ip-not-allowed] 허용되지 않은 IP입니다.
   requestId: mock-request-1
+  허용 IP 미등록일 수 있음 (WTS > Open API > 허용 IP 관리)
 
 # 주문 제한 (HTTP 403)
 오류: HTTP 403 Forbidden [order-blocked] 주문이 제한된 계좌입니다.

@@ -8,7 +8,7 @@ use tossinvest_analytics::sigma::SDMA_FILL_WAIT;
 use tossinvest_brokers::kiwoom::TokenManager;
 use tossinvest_brokers::kiwoom_rest::Quote;
 
-use crate::api::{kr_code, kr_holdings, kr_orders, num, query, text, us_holdings, us_orders, KR_ACNT};
+use crate::api::{holding_rows, kr_code, kr_holdings, kr_orders, num, query, text, us_holdings, us_orders, KR_ACNT};
 use crate::order::same_no;
 
 /// 미수 없이 살 수 있는 (금액, 수량). 증거금률이 낮은 종목에서 빌려 사지 않도록 '미수불가' 값만 쓴다
@@ -38,28 +38,24 @@ pub struct Held {
     pub avg: Option<f64>,
 }
 
-fn held(v: &Value, us: bool, symbol: &str) -> Held {
-    let (list, qty, avg) = if us {
-        ("result_list", "sell_alowq", "frgn_stk_book_uv")
-    } else {
-        ("acnt_evlt_remn_indv_tot", "trde_able_qty", "pur_pric")
-    };
-    let row = v[list].as_array().into_iter().flatten().find(|r| {
+fn held(v: &Value, us: bool, symbol: &str) -> Result<Held> {
+    let (qty, avg) = if us { ("sell_alowq", "frgn_stk_book_uv") } else { ("trde_able_qty", "pur_pric") };
+    let row = holding_rows(v, us)?.iter().find(|r| {
         if us {
             text(r, "stk_cd") == symbol
         } else {
             kr_code(text(r, "stk_cd")) == symbol && matches!(text(r, "crd_tp"), "" | "00")
         }
     });
-    row.map_or(Held::default(), |r| Held {
+    Ok(row.map_or(Held::default(), |r| Held {
         sellable: num(&r[qty]).unwrap_or(0.0),
         avg: num(&r[avg]).map(f64::abs).filter(|p| *p > 0.0),
-    })
+    }))
 }
 
 pub async fn fetch_held(t: &TokenManager, us: bool, symbol: &str) -> Result<Held> {
     let v = if us { us_holdings(t).await? } else { kr_holdings(t).await? };
-    Ok(held(&v, us, symbol))
+    held(&v, us, symbol)
 }
 
 /// 주문 하나의 (체결수량, 취소·거부로 끝났는지). 목록에 아직 없으면 (0, false)

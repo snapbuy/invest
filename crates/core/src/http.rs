@@ -171,7 +171,16 @@ impl ApiError {
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match (self.provider, self.status) {
-            (Provider::Toss, 403) => write!(f, "403: 허용 IP 미등록 (WTS > Open API > 허용 IP 관리 확인)"),
+            (Provider::Toss, 403) => {
+                let v = strip_control(serde_json::from_str(&self.body).unwrap_or_default());
+                match (v["error"]["code"].as_str(), v["error"]["message"].as_str().unwrap_or("접근 거부")) {
+                    // 이유를 알려 주지 않는 403은 허용 IP 문제인 경우가 많다
+                    (None | Some("" | "ip-not-allowed"), _) => {
+                        write!(f, "403: 허용 IP 미등록 (WTS > Open API > 허용 IP 관리 확인)")
+                    }
+                    (Some(code), msg) => write!(f, "403: {msg} [{code}]"),
+                }
+            }
             (Provider::Toss, 429) => write!(f, "429: 요청 한도 초과 (갱신 간격을 늘리거나 잠시 뒤 다시 시도)"),
             (Provider::Toss, s) => write!(f, "{}: HTTP {s} {}", self.path, self.body),
             (Provider::Kiwoom, s) => write!(f, "키움 {} 실패: HTTP {s} {}", self.path, self.body),
@@ -189,7 +198,7 @@ impl std::error::Error for ApiError {}
 pub enum ErrorKind {
     /// 토큰 만료·무효 (HTTP 401, 키움 8005)
     Unauthorized,
-    /// 403. 토스는 허용 IP 미등록이라 다시 시도해도 소용없다
+    /// 403. 토스는 허용 IP 미등록이나 권한 문제라 다시 시도해도 소용없다
     Forbidden,
     /// 없는 자원 (404)
     NotFound,
@@ -540,6 +549,11 @@ mod retry_tests {
     fn toss_ip_hint_is_only_for_toss() {
         assert!(err(Provider::Toss, 403, None).to_string().contains("허용 IP"));
         assert_eq!(err(Provider::Naver, 403, None).to_string(), "네이버 HTTP 403");
+        let toss = |body: &str| ApiError::toss(403, "/api/v1/prices", body).to_string();
+        assert!(toss(r#"{"error":{"code":"ip-not-allowed","message":"x"}}"#).contains("허용 IP"));
+        assert!(toss("<html>").contains("허용 IP"));
+        assert_eq!(toss(r#"{"error":{"code":"forbidden","message":"권한 없음"}}"#), "403: 권한 없음 [forbidden]");
+        assert_eq!(toss(r#"{"error":{"code":"edge-blocked"}}"#), "403: 접근 거부 [edge-blocked]");
         assert!(err(Provider::Yahoo, 429, None).to_string().starts_with("야후 429"));
     }
 

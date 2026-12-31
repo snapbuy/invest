@@ -42,6 +42,9 @@ pub async fn lookup(t: &TokenManager, r: &Record, now: i64) -> Result<Lookup> {
     let rows = lists.iter().filter_map(|l| v[*l].as_array()).flatten();
     let candidates = rows.filter(|o| wanted(o, r)).map(|o| candidate(o, r, us.is_some())).collect();
     let mut gaps = Vec::new();
+    if !lists.iter().any(|l| v[*l].is_array()) {
+        gaps.push("응답에 주문 목록이 없어 내역을 읽지 못했습니다".to_string());
+    }
     if us.is_some() {
         gaps.push("미국은 키움이 정한 '오늘' 주문만 조회됩니다".to_string());
     }

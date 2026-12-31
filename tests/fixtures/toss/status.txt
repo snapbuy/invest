@@ -43,7 +43,8 @@
   + 평가금액                       -                   -
   + 투자원금                       -                   -
   + 평가손익                       -                   -
-  + 보유 종목 0
+  + 보유 종목 -
+  + 목록을 읽지 못했습니다
   + REST 조회 실패: HTTP 200 OK 응답을 해석하지 못했습니다: null
 /holdings/result
   - 평가금액              ₩1,100,000             $950.00
@@ -56,16 +57,21 @@
   + 평가금액                       -                   -
   + 투자원금                       -                   -
   + 평가손익                       -                   -
-  + 보유 종목 0
+  + 보유 종목 -
+  + 목록을 읽지 못했습니다
 /holdings/result/items
   - 보유 종목 2
   - 종목     이름                   수량       평균가       현재가         평가금액                     손익
   - 005930   삼성전자                 10     ₩100,000     ₩110,000       ₩1,100,000      +₩100,000 (+10.00%)
   - AAPL     애플                      5       200.00       190.00          $950.00         -$50.00 (-5.00%)
-  + 보유 종목 0
+  + 보유 종목 -
+  + 목록을 읽지 못했습니다
 /holdings/result/items/0/averagePurchasePrice
   - 005930   삼성전자                 10     ₩100,000     ₩110,000       ₩1,100,000      +₩100,000 (+10.00%)
   + 005930   삼성전자                 10            -     ₩110,000       ₩1,100,000      +₩100,000 (+10.00%)
+/holdings/result/items/0/currency
+  - 005930   삼성전자                 10     ₩100,000     ₩110,000       ₩1,100,000      +₩100,000 (+10.00%)
+  + 005930   삼성전자                 10    100000.00    110000.00     1,100,000.00    +100,000.00 (+10.00%)  통화 모름
 /holdings/result/items/0/lastPrice
   - 005930   삼성전자                 10     ₩100,000     ₩110,000       ₩1,100,000      +₩100,000 (+10.00%)
   + 005930   삼성전자                 10     ₩100,000            -       ₩1,100,000      +₩100,000 (+10.00%)
@@ -98,7 +104,7 @@
   + AAPL     애플                      5            -       190.00          $950.00         -$50.00 (-5.00%)
 /holdings/result/items/1/currency
   - AAPL     애플                      5       200.00       190.00          $950.00         -$50.00 (-5.00%)
-  + AAPL     애플                      5         ₩200         ₩190             ₩950            -₩50 (-5.00%)
+  + AAPL     애플                      5       200.00       190.00           950.00          -50.00 (-5.00%)  통화 모름
 /holdings/result/items/1/lastPrice
   - AAPL     애플                      5       200.00       190.00          $950.00         -$50.00 (-5.00%)
   + AAPL     애플                      5       200.00            -          $950.00         -$50.00 (-5.00%)
@@ -176,8 +182,8 @@
   - 미체결 주문 2 (100건 넘음, 일부만 표시)
   - 1  12-18 23:40  매수  AAPL     10 × 190.5             PARTIAL_FILLED 체결 4 @ 189.9     mock-order-2
   - 2  12-18 10:00  매도  005930   3 × 시장가                PENDING                     mock-order-1
-  + 미체결 주문 0
-  + 없음
+  + 미체결 주문 -
+  + 목록을 읽지 못했습니다
 /orders/result/hasNext
   - 미체결 주문 2 (100건 넘음, 일부만 표시)
   + 미체결 주문 2
@@ -185,8 +191,8 @@
   - 미체결 주문 2 (100건 넘음, 일부만 표시)
   - 1  12-18 23:40  매수  AAPL     10 × 190.5             PARTIAL_FILLED 체결 4 @ 189.9     mock-order-2
   - 2  12-18 10:00  매도  005930   3 × 시장가                PENDING                     mock-order-1
-  + 미체결 주문 0 (100건 넘음, 일부만 표시)
-  + 없음
+  + 미체결 주문 -
+  + 목록을 읽지 못했습니다
 /orders/result/orders/0/execution
   - 1  12-18 23:40  매수  AAPL     10 × 190.5             PARTIAL_FILLED 체결 4 @ 189.9     mock-order-2
   + 1  12-18 23:40  매수  AAPL     10 × 190.5             PARTIAL_FILLED                  mock-order-2
@@ -252,7 +258,6 @@
 /holdings/result/items/0/cost
 /holdings/result/items/0/cost/commission
 /holdings/result/items/0/cost/tax
-/holdings/result/items/0/currency
 /holdings/result/items/0/dailyProfitLoss
 /holdings/result/items/0/dailyProfitLoss/amount
 /holdings/result/items/0/dailyProfitLoss/rate

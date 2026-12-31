@@ -23,7 +23,7 @@
   + 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→시장가[WATCHING] ⇒ 매도+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
 /result/conditionalOrders/0/first/orderSide
   - 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→190[WATCHING] ⇒ 매도+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
-  + 12-18 22:10  OTO    WATCHING  AAPL     3주  매도@190→190[WATCHING] ⇒ 매도+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
+  + 12-18 22:10  OTO    WATCHING  AAPL     3주  방향모름@190→190[WATCHING] ⇒ 매도+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
 /result/conditionalOrders/0/first/status
   - 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→190[WATCHING] ⇒ 매도+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
   + 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→190[-] ⇒ 매도+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
@@ -36,6 +36,9 @@
 /result/conditionalOrders/0/second
   - 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→190[WATCHING] ⇒ 매도+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
   + 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→190[WATCHING]  ~2027-01-15  mock-cond-1
+/result/conditionalOrders/0/second/orderSide
+  - 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→190[WATCHING] ⇒ 매도+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
+  + 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→190[WATCHING] ⇒ 방향모름+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
 /result/conditionalOrders/0/second/status
   - 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→190[WATCHING] ⇒ 매도+10.5%→시장가[HOLDING]  ~2027-01-15  mock-cond-1
   + 12-18 22:10  OTO    WATCHING  AAPL     3주  매수@190→190[WATCHING] ⇒ 매도+10.5%→시장가[-]  ~2027-01-15  mock-cond-1
@@ -59,7 +62,6 @@
 /result/conditionalOrders/0/market
 /result/conditionalOrders/0/orderType
 /result/conditionalOrders/0/second/orderPrice
-/result/conditionalOrders/0/second/orderSide
 /result/conditionalOrders/0/second/triggerPrice
 /result/conditionalOrders/0/second/triggeredOrderId
 /result/conditionalOrders/0/second/type

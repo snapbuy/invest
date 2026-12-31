@@ -162,7 +162,9 @@ fn balance(b: &Board, st: Style) -> String {
 fn holdings(b: &Board, st: Style) -> String {
     let Style { color, bold, dim, r } = st;
     let mut out = String::new();
-    let items = b.holdings["items"].as_array().cloned().unwrap_or_default();
+    let Some(items) = b.holdings["items"].as_array() else {
+        return format!("\n{bold}보유 종목 -{r}\n{dim}  목록을 읽지 못했습니다{r}\n");
+    };
     out += &format!("\n{bold}보유 종목 {}{r}\n", items.len());
     if !items.is_empty() {
         out += &format!(
@@ -176,28 +178,38 @@ fn holdings(b: &Board, st: Style) -> String {
             rpad("손익", 24)
         );
     }
-    for it in &items {
-        let usd = it["currency"].as_str() == Some("USD");
+    for it in items {
+        let usd = match it["currency"].as_str() {
+            Some("USD") => Some(true),
+            Some("KRW") => Some(false),
+            _ => None,
+        };
+        // 통화를 모르면 ₩나 $를 붙이지 않는다
+        let money = |x: f64, signed: bool| match usd {
+            Some(usd) => money(x, usd, signed),
+            None => money(x, true, signed).replace('$', ""),
+        };
         let p = |v: &Value| {
-            num(v).map(|x| if usd { format!("{x:.2}") } else { money(x, false, false) }).unwrap_or("-".into())
+            num(v).map(|x| if usd == Some(false) { money(x, false) } else { format!("{x:.2}") }).unwrap_or("-".into())
         };
         let name: String = it["name"].as_str().unwrap_or("-").chars().take(8).collect();
         let pl_amt = num(&it["profitLoss"]["amount"]);
         let pl_rate = num(&it["profitLoss"]["rate"]);
         let pl_s = match (pl_amt, pl_rate) {
-            (Some(a), Some(rt)) => paint(&format!("{} ({:+.2}%)", money(a, usd, true), rt * 100.0), a, color),
-            (Some(a), None) => paint(&money(a, usd, true), a, color),
+            (Some(a), Some(rt)) => paint(&format!("{} ({:+.2}%)", money(a, true), rt * 100.0), a, color),
+            (Some(a), None) => paint(&money(a, true), a, color),
             _ => "-".into(),
         };
         out += &format!(
-            "  {} {} {} {} {} {} {}\n",
+            "  {} {} {} {} {} {} {}{}\n",
             pad(it["symbol"].as_str().unwrap_or("-"), 8),
             pad(&name, 16),
             rpad(it["quantity"].as_str().unwrap_or("-"), 10),
             rpad(&p(&it["averagePurchasePrice"]), 12),
             rpad(&p(&it["lastPrice"]), 12),
-            rpad(&num(&it["marketValue"]["amount"]).map(|x| money(x, usd, false)).unwrap_or("-".into()), 16),
-            rpad(&pl_s, 24)
+            rpad(&num(&it["marketValue"]["amount"]).map(|x| money(x, false)).unwrap_or("-".into()), 16),
+            rpad(&pl_s, 24),
+            if usd.is_none() { "  통화 모름" } else { "" }
         );
     }
     out
@@ -210,10 +222,13 @@ fn open_orders(b: &Board, st: Style) -> String {
     let open = b.open_sorted();
     out += &format!(
         "\n{bold}미체결 주문 {}{r}{}\n",
-        open.len(),
+        if b.open_unread { "-".to_string() } else { open.len().to_string() },
         if b.more_open { " (100건 넘음, 일부만 표시)" } else { "" }
     );
-    if open.is_empty() {
+    if b.open_unread {
+        let old = if open.is_empty() { "" } else { ". 아래는 앞서 확인한 주문입니다" };
+        out += &format!("{dim}  목록을 읽지 못했습니다{old}{r}\n");
+    } else if open.is_empty() {
         out += &format!("{dim}  없음{r}\n");
     }
     for (i, o) in open.iter().enumerate() {

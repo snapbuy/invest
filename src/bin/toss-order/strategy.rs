@@ -22,7 +22,7 @@ use self::{
     report::{backtest_report, bol_report, signal_report},
 };
 use crate::{
-    api::{client_order_id, Api},
+    api::{client_order_id, rows, Api},
     candles::signal_candles,
     cli::Args,
     cond::{place_oto, resolve_oto},
@@ -93,7 +93,7 @@ pub async fn strategy(api: &mut Api, s: &Strat) -> Result<()> {
 
 /// 미체결 주문 목록에서 해당 종목의 매수 주문
 fn open_buys<'a>(orders: &'a Value, symbol: &str) -> Result<Vec<&'a Value>> {
-    let list = orders["orders"].as_array().ok_or_else(|| anyhow!("미체결 주문 응답 형식이 예상과 다릅니다"))?;
+    let list = rows(orders, "orders")?;
     Ok(list
         .iter()
         .filter(|o| o["side"] == "BUY" && o["symbol"].as_str().map(normalize_code).as_deref() == Some(symbol))
@@ -108,7 +108,7 @@ async fn strategy_bol(api: &mut Api, a: &Args, period: usize, k: f64) -> Result<
         .get("/api/v1/holdings", &[("symbol", &symbol)], Some(account))
         .await
         .context("보유수량을 조회하지 못해 중단합니다 (중복 매수를 막기 위해)")?;
-    let held = held_quantity(&held, &symbol).unwrap_or_else(|| "0".into());
+    let held = held_quantity(&held, &symbol).context("보유수량을 읽지 못해 중단합니다 (중복 매수를 막기 위해)")?;
     if held.replace(',', "").parse::<f64>().unwrap_or(0.0) > 0.0 {
         println!("\n이미 {held}주 보유 중이라 홀딩합니다 (추가 매수·매도 없음).");
         return Ok(());
@@ -145,7 +145,8 @@ async fn strategy_ma_cross(api: &mut Api, a: &Args, fast: usize, slow: usize) ->
         .get("/api/v1/holdings", &[("symbol", &symbol)], Some(account))
         .await
         .context("보유수량을 조회하지 못해 중단합니다 (중복 매수·없는 주식 매도를 막기 위해)")?;
-    let held = held_quantity(&held, &symbol).unwrap_or_else(|| "0".into());
+    let held = held_quantity(&held, &symbol)
+        .context("보유수량을 읽지 못해 중단합니다 (중복 매수·없는 주식 매도를 막기 위해)")?;
     let held_n: f64 = held.replace(',', "").parse().unwrap_or(0.0);
 
     if m.signal == Signal::Buy {

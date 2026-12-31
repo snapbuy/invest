@@ -17,6 +17,8 @@ pub struct Board {
     pub holdings: Value,
     pub open: BTreeMap<String, Value>,
     pub more_open: bool,
+    /// 마지막 조회 응답에 주문 목록이 없었음. 0건이 아니라 모르는 것으로 표시한다
+    pub open_unread: bool,
     pub events: VecDeque<(String, String, Value)>,
     pub status: String,
     pub synced_at: String,

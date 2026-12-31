@@ -7,7 +7,7 @@ use tossinvest_core::order_safety::{warnings, Action, Intent, PreCheck};
 use tossinvest_core::symbol::{is_kr, normalize_code};
 
 use crate::{
-    api::Api,
+    api::{rows, Api},
     cli::{check_id, confirm, decimal, is_all, Args, USAGE},
 };
 
@@ -82,13 +82,14 @@ pub fn build_order(side: &str, a: &Args, client_order_id: &str) -> Result<(Value
 }
 
 /// 보유 조회 결과에서 해당 종목의 수량. 첫 항목을 그냥 쓰지 않고 symbol이 같은 항목만 본다
-/// (서버가 필터를 무시하거나 다른 종목을 먼저 돌려줘도 엉뚱한 수량으로 전량 매도하지 않도록)
-pub fn held_quantity(holdings: &Value, symbol: &str) -> Option<String> {
-    holdings["items"]
-        .as_array()?
-        .iter()
-        .find(|i| i["symbol"].as_str().map(normalize_code).as_deref() == Some(symbol))
-        .and_then(|i| i["quantity"].as_str().map(String::from))
+/// (서버가 필터를 무시하거나 다른 종목을 먼저 돌려줘도 엉뚱한 수량으로 전량 매도하지 않도록).
+/// 보유하지 않으면 "0". 목록이나 수량을 읽지 못하면 0으로 보지 않고 에러
+pub fn held_quantity(holdings: &Value, symbol: &str) -> Result<String> {
+    let mut items = rows(holdings, "items")?.iter();
+    let Some(i) = items.find(|i| i["symbol"].as_str().map(normalize_code).as_deref() == Some(symbol)) else {
+        return Ok("0".into());
+    };
+    i["quantity"].as_str().map(String::from).ok_or_else(|| anyhow!("{symbol} 보유수량을 읽지 못했습니다"))
 }
 
 /// --amount all 주문 본문에 실제 금액(매수: 매수가능 달러, 센트 단위 내림) 또는
@@ -169,9 +170,9 @@ pub async fn place_with(
     let held = api
         .get("/api/v1/holdings", &[("symbol", &symbol)], Some(account))
         .await
-        .ok()
         // 조회 실패(None)를 '보유 0'으로 보여 주지 않는다
-        .map(|v| held_quantity(&v, &symbol).unwrap_or_else(|| "0".into()));
+        .and_then(|v| held_quantity(&v, &symbol))
+        .ok();
 
     if a.amount.as_deref().is_some_and(is_all) {
         let what = fill_all(side, &mut body, cash.as_deref(), held.as_deref())?;
@@ -265,9 +266,9 @@ pub async fn list(api: &mut Api, a: &Args) -> Result<()> {
         q.push(("symbol", s));
     }
     let r = api.get("/api/v1/orders", &q, Some(account)).await?;
-    let orders = r["orders"].as_array().cloned().unwrap_or_default();
+    let orders = rows(&r, "orders")?;
     println!("{} 주문 {}건 (accountSeq {account})", if a.closed { "종료된" } else { "미체결" }, orders.len());
-    for o in &orders {
+    for o in orders {
         println!("  {}", order_line(o));
     }
     if r["hasNext"].as_bool() == Some(true) {
@@ -446,14 +447,13 @@ mod tests {
             {"symbol": "TSLA", "quantity": "50"},
             {"symbol": "AAPL", "quantity": "3"},
         ]});
-        assert_eq!(held_quantity(&h, "AAPL").as_deref(), Some("3"));
-        assert_eq!(held_quantity(&h, "NVDA"), None);
-        assert_eq!(held_quantity(&json!({"items": []}), "AAPL"), None);
-        assert_eq!(held_quantity(&Value::Null, "AAPL"), None);
+        assert_eq!(held_quantity(&h, "AAPL").unwrap(), "3");
+        assert_eq!(held_quantity(&h, "NVDA").unwrap(), "0");
+        assert_eq!(held_quantity(&json!({"items": []}), "AAPL").unwrap(), "0");
+        for unreadable in [Value::Null, json!({}), json!({"items": [{"symbol": "AAPL"}]})] {
+            assert!(held_quantity(&unreadable, "AAPL").is_err(), "0주로 보면 안 됨: {unreadable}");
+        }
         // 소문자로 와도 정규화해서 비교
-        assert_eq!(
-            held_quantity(&json!({"items": [{"symbol": "aapl", "quantity": "1"}]}), "AAPL").as_deref(),
-            Some("1")
-        );
+        assert_eq!(held_quantity(&json!({"items": [{"symbol": "aapl", "quantity": "1"}]}), "AAPL").unwrap(), "1");
     }
 }

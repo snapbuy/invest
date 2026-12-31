@@ -176,6 +176,8 @@ def toss(method, path, q, body):
         return 200, bond_master()
     if path == "/common/master/fo_idx_code_mts.mst.zip":
         return 200, futopt_master()
+    if path == "/common/master/fo_stk_code_mts.mst.zip":
+        return 200, futopt_stock_master()
     if path == "/oauth2/token":
         return 200, {"access_token": "mock-toss-token", "expires_in": 86400}
     syms = [s for s in get("symbols").split(",") if s]
@@ -307,23 +309,64 @@ def zipped(name, data):
     return z.getvalue()
 
 
-def futopt_master():
-    """코스피200 선물 4개 월물과 옵션 3개 월물 (이번 달은 만기가 지났을 수 있어 다음 달부터)"""
+def futopt_months():
+    """이번 달은 만기가 지났을 수 있어 다음 달부터"""
     d = datetime.now(KST)
-    yms = [((d.month + i) // 12 + d.year, (d.month + i) % 12 + 1) for i in range(12)]
-    rows = [f"1|A01{y % 10}{m:02}|KR4|F {y}{m:02}| |00000.00|1|2001|KOSPI200" for y, m in yms if m % 3 == 0]
-    for y, m in yms[:3]:
-        for kind, head, name in (("5", "B", "C"), ("6", "C", "P")):
-            for k in (780 + 2.5 * i for i in range(17)):
-                atm = 1 if k == 800 else 2
-                rows.append(f"{kind}|{head}01{y % 10}{m:02}{int(k)}|KR4|{name} {y}{m:02}   {k:.1f}|{atm}|{k:08.2f}| |2001|KOSPI200")
+    return [((d.month + i) // 12 + d.year, (d.month + i) % 12 + 1) for i in range(12)]
+
+
+def futopt_weeks(weekday):
+    """앞으로 세 번 오는 그 요일(월 0, 목 3): (연, 월, 주차)"""
+    d = datetime.now(KST).date()
+    d += timedelta(days=(weekday - d.weekday()) % 7 + 7)
+    return [(x.year, x.month, (x.day - 1) // 7 + 1) for x in (d, d + timedelta(days=7), d + timedelta(days=14))]
+
+
+def futopt_master():
+    """코스피200·미니·코스닥150 선물과 옵션, 위클리 옵션"""
+    yms = futopt_months()
+    k200, kq = "2001|KOSPI200", "3003|KSQ150"
+    rows = [f"1|A01{y % 10}{m:02}|KR4|F {y}{m:02}| |00000.00|1|{k200}" for y, m in yms if m % 3 == 0]
+    rows += [f"3|A06{y % 10}{m:02}|KR4|코스닥150F {y}{m:02}| |00000.00|1|{kq}" for y, m in yms if m % 3 == 0]
+    rows += [f"B|A05{y % 10}{m:02}|KR4|미니F {y}{m:02}| |00000.00|1|{k200}" for y, m in yms[:6]]
+    grid = lambda mid, step: [mid + step * i for i in range(-8, 9)]
+    opt = lambda kind, code, name, k, mid, under: f"{kind}|{code}|KR4|{name}   {k:,.1f}|{1 if k == mid else 2}|{k:08.2f}| |{under}"
+    for i, (y, m) in enumerate(yms[:3]):
+        for c, cp in enumerate("CP"):
+            for k in grid(800, 2.5):
+                rows.append(opt("56"[c], f"{'BC'[c]}01{y % 10}{m:02}{int(k)}", f"{cp} {y}{m:02}", k, 800, k200))
+                rows.append(opt("DE"[c], f"{'BC'[c]}05{y % 10}{m:02}{int(k)}", f"미니{cp} {y}{m:02}", k, 800, k200))
+            for j, k in enumerate(grid(1275, 25)):
+                rows.append(opt("JK"[c], f"{'BC'[c]}06{y % 10}{m:02}{j:03}", f"코스닥150{cp} {y}{m:02}", k, 1275, kq))
+    for day, tag, kinds, kq_kinds, mark in ((3, "09", "LM", "PQ", ""), (0, "AF", "NO", "RS", "M ")):
+        for i, (y, m, w) in enumerate(futopt_weeks(day)):
+            for c, cp in enumerate("CP"):
+                name = f"{mark}{cp} {y % 100}{m:02}W{w}"
+                rows += [opt(kinds[c], f"{'BC'[c]}{tag}{i}W{int(k)}", f"위클리{name}", k, 800, k200) for k in grid(800, 2.5)]
+                rows += [opt(kq_kinds[c], f"{'BC'[c]}{'J' if day else 'K'}6{i}W{j:03}", f"코스닥위클리{name}", k, 1275, kq)
+                         for j, k in enumerate(grid(1275, 25))]
     return zipped("fo_idx_code_mts.mst", "\n".join(rows).encode("cp949"))
+
+
+def futopt_stock_master():
+    """삼성전자 선물과 옵션, 선물만 있는 삼성전기"""
+    yms, rows = futopt_months(), []
+    for y, m in yms[:4]:
+        rows.append(f"1|A11{y % 10}{m:02}|KR4|삼성전자   F {y}{m:02} (  10)| |00000.00|1|005930|삼성전자")
+        rows.append(f"1|AEM{y % 10}{m:02}|KR4|삼성전기   F {y}{m:02} (  10)| |00000.00|1|009150|삼성전기")
+        for c, cp in enumerate("CP"):
+            for j, k in enumerate(range(150000, 205000, 5000)):
+                rows.append(f"{'56'[c]}|{'BC'[c]}11{y % 10}{m:02}{j:03}|KR4|삼성전자   {cp} {y}{m:02}   {k:,}(  10)|{1 if k == 180000 else 2}|{k:08}| |005930|삼성전자")
+    return zipped("fo_stk_code_mts.mst", "\n".join(rows).encode("cp949"))
 
 
 def futopt(code):
     """(현재가, 기준가, 매도 5단계, 매수 5단계). 1초마다 바뀐다"""
-    fut = code[0] == "A"
-    base, step = (800.0, 0.05) if fut else (12.0, 0.05)
+    stock, fut = code[1:3] in ("11", "EM"), code[0] == "A"
+    if stock:
+        base, step = (176000.0, 100) if fut else (5900.0, 50)
+    else:
+        base, step = (1275.0 if code[1:3] == "06" else 800.0, 0.05) if fut else (12.0, 0.05)
     mid = round(base + random.Random(f"{code}{int(time.time())}").randint(-20, 20) * step, 2)
     r = random.Random(f"{code}{time.time()}")
     side = lambda sign, first: [(round(mid + sign * (i + first) * step, 2), r.randint(1, 300)) for i in range(5)]
@@ -336,7 +379,7 @@ def futopt_rest(path, code):
             "futs_prdy_ctrt": f"{(p / base - 1) * 100:.2f}", "acml_vol": "123456"}
     if path.endswith("/inquire-price"):
         return {"rt_cd": "0", "output1": head | {"futs_oprc": f"{base:.2f}", "futs_hgpr": f"{base + 1:.2f}", "futs_lwpr": f"{base - 1:.2f}",
-                                               "hts_otst_stpl_qty": "250000", "hts_ints_vltl": "18.25", "delta_val": "0.5100"}}
+                                               "hts_otst_stpl_qty": "250000", "hts_ints_vltl": "0.4855" if code[1:3] == "11" else "18.25", "delta_val": "0.5100"}}
     o = {"aspr_acpt_hour": datetime.now(KST).strftime("%H%M%S"), "total_askp_rsqn": str(sum(q for _, q in asks)),
          "total_bidp_rsqn": str(sum(q for _, q in bids))}
     for side, rows in (("askp", asks), ("bidp", bids)):
@@ -350,12 +393,16 @@ def futopt_frame(tr, code):
     p, base, asks, bids = futopt(code)
     hms, sign = datetime.now(KST).strftime("%H%M%S"), "2" if p > base else "5" if p < base else "3"
     if tr.endswith("ASP0"):
-        lv = lambda i: [f"{x[i]:.2f}" if i == 0 else str(x[i]) for x in asks + bids]
-        f = [code, hms, *lv(0), *["1"] * 10, *lv(1), "5", "5", str(sum(q for _, q in asks)), str(sum(q for _, q in bids)), "0", "0"]
+        pad = [(0, 0)] * 5 if tr == "H0ZFASP0" else []  # 주식선물은 10호가 (6호가부터는 비움)
+        lv = lambda i: [f"{x[i]:.2f}" if i == 0 else str(x[i]) for x in asks + pad + bids + pad]
+        f = [code, hms, *lv(0), *["1"] * (10 + 2 * len(pad)), *lv(1), "5", "5", str(sum(q for _, q in asks)), str(sum(q for _, q in bids)), "0", "0"]
+        if tr == "H0ZOASP0":
+            f += ["0"] * 30
     else:
         diff, rate, ohl = f"{p - base:.2f}", f"{(p / base - 1) * 100:.2f}", [f"{base + x:.2f}" for x in (0, 1, -1)]
         if code[0] == "A":
-            f = [code, hms, diff, sign, rate, f"{p:.2f}", *ohl, "3", "123456"] + ["0"] * 39
+            head = [f"{p:.2f}", sign, diff, rate] if tr == "H0ZFCNT0" else [diff, sign, rate, f"{p:.2f}"]
+            f = [code, hms, *head, *ohl, "3", "123456"] + ["0"] * 39
             f[18] = "250000"
         else:
             f = [code, hms, f"{p:.2f}", sign, diff, rate, *ohl, "3", "123456"] + ["0"] * 47

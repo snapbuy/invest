@@ -152,6 +152,11 @@ impl Api {
     }
 }
 
+/// 응답의 목록. 목록이 아예 없으면 응답을 읽지 못한 것이라, 0건으로 보지 않고 에러를 낸다
+pub fn rows<'a>(v: &'a Value, key: &str) -> Result<&'a Vec<Value>> {
+    v[key].as_array().ok_or_else(|| anyhow!("응답에 {key} 목록이 없어 읽지 못했습니다"))
+}
+
 /// 에러 응답 → 사람이 읽을 메시지
 fn status_error(status: reqwest::StatusCode, v: &Value, text: &str) -> Error {
     let e = &v["error"];
@@ -173,7 +178,7 @@ fn status_error(status: reqwest::StatusCode, v: &Value, text: &str) -> Error {
     if let Some(r) = e["requestId"].as_str() {
         out += &format!("\n  requestId: {r}");
     }
-    if status.as_u16() == 403 && code.is_empty() {
+    if status.as_u16() == 403 && matches!(code, "" | "ip-not-allowed") {
         out += "\n  허용 IP 미등록일 수 있음 (WTS > Open API > 허용 IP 관리)";
     }
     if code == "confirm-high-value-required" {

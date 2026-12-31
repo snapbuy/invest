@@ -9,7 +9,7 @@ use super::{
     realized::{by_symbol, rate, Realized},
     Account, Today,
 };
-use crate::api::{kr_code, money, num, text};
+use crate::api::{holding_rows, kr_code, money, num, rows, text};
 
 /// 계좌번호 가운데를 가림: "1234567890" → "1234****90"
 fn mask(acct: &str) -> String {
@@ -109,8 +109,13 @@ impl Screen {
         self.line(&format!("  {}{p}", pad("평가손익", 16)));
 
         // 당일 전량 매도한 종목은 수량 0으로 남아 있을 수 있음
-        let rows: Vec<&Value> =
-            v[m.rows].as_array().into_iter().flatten().filter(|r| num(&r[m.cols[0]]) != Some(0.0)).collect();
+        let rows: Vec<&Value> = match holding_rows(v, m.usd) {
+            Ok(rows) => rows.iter().filter(|r| num(&r[m.cols[0]]) != Some(0.0)).collect(),
+            Err(e) => {
+                self.line("");
+                return self.failed(title, &e);
+            }
+        };
         self.line(&format!("\n  {title} {}", rows.len()));
         if rows.is_empty() {
             return;
@@ -212,8 +217,10 @@ impl Screen {
             Err(e) => return self.failed("미체결", e),
         };
         let (list, left) = if usd { ("result_list", "ord_remnq") } else { ("oso", "oso_qty") };
-        let rows: Vec<&Value> =
-            v[list].as_array().into_iter().flatten().filter(|r| num(&r[left]) != Some(0.0)).collect();
+        let rows: Vec<&Value> = match rows(v, list) {
+            Ok(rows) => rows.iter().filter(|r| num(&r[left]) != Some(0.0)).collect(),
+            Err(e) => return self.failed("미체결", &e),
+        };
         self.line(&format!("\n  미체결 주문 {}{}", rows.len(), if usd { " (오늘 주문일자)" } else { "" }));
         for r in rows {
             let (time, side, kind, name, price) = if usd {

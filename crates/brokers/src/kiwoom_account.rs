@@ -92,15 +92,25 @@ pub fn kr_code(s: &str) -> &str {
     }
 }
 
+/// 응답의 목록. 목록이 아예 없으면 응답을 읽지 못한 것이라, 0건으로 보지 않고 에러를 낸다
+pub fn rows<'a>(v: &'a Value, list: &str) -> Result<&'a [Value]> {
+    v[list].as_array().map(Vec::as_slice).ok_or_else(|| anyhow!("응답에 {list} 목록이 없어 읽지 못했습니다"))
+}
+
+/// 잔고(`kt00018`·`ust21070`)의 종목 줄. 목록이 없어도 총평가금액이 0이면 보유 종목이 없는 것으로 본다
+pub fn holding_rows(v: &Value, us: bool) -> Result<&[Value]> {
+    match rows(v, if us { "result_list" } else { "acnt_evlt_remn_indv_tot" }) {
+        Err(_) if num(&v["tot_evlt_amt"]) == Some(0.0) => Ok(&[]),
+        r => r,
+    }
+}
+
 /// 국내(`kt00018`)·미국(`ust21070`) 잔고 → 보유 종목. 수량이 0이거나 코드가 없는 줄은 빼고, 금액을 모르면 에러
 pub fn parse_positions(v: &Value, us: bool) -> Result<Vec<Position>> {
-    let [list, name, qty, price] = if us {
-        ["result_list", "frgn_stk_nm", "poss_qty", "now_pric"]
-    } else {
-        ["acnt_evlt_remn_indv_tot", "stk_nm", "rmnd_qty", "cur_prc"]
-    };
+    let [name, qty, price] =
+        if us { ["frgn_stk_nm", "poss_qty", "now_pric"] } else { ["stk_nm", "rmnd_qty", "cur_prc"] };
     let mut out = Vec::new();
-    for r in v[list].as_array().into_iter().flatten() {
+    for r in holding_rows(v, us)? {
         let symbol = if us { text(r, "stk_cd") } else { kr_code(text(r, "stk_cd")) }.to_string();
         let n = num(&r[qty]);
         if symbol.is_empty() || n == Some(0.0) {

@@ -4,6 +4,7 @@ Position { symbol: "AAPL", name: "애플", usd: true, value: 108719.8 }
 # 필드가 빠지거나 null이면
 /result_list
   - Position { symbol: "AAPL", name: "애플", usd: true, value: 108719.8 }
+  + 오류 Other: 응답에 result_list 목록이 없어 읽지 못했습니다
 /result_list/0/frgn_stk_nm
   - Position { symbol: "AAPL", name: "애플", usd: true, value: 108719.8 }
   + Position { symbol: "AAPL", name: "AAPL", usd: true, value: 108719.8 }

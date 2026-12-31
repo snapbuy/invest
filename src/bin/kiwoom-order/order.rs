@@ -20,24 +20,24 @@ use self::{
     screen::{how, print_cancel, print_order, Shown},
     send::us_cancel_call,
 };
-use crate::api::{kr_cash, kr_code, kr_holdings, kr_open, num, text, us_cash, us_holdings, us_open};
+use crate::api::{
+    holding_rows, kr_cash, kr_code, kr_holdings, kr_open, num, rows, text, us_cash, us_holdings, us_open,
+};
 
 pub use self::{
     args::{check_exchange, check_symbol, parse, parse_cancel, CancelReq, Qty, Req, Side},
     send::{kr_cancel_call, order_call, print_dry_run, send},
 };
 
-/// 매도가능수량. 신용 보유분은 현금 매도 주문으로 팔 수 없어 뺀다. 보유하지 않으면 0
-fn sellable(holdings: &Value, us: bool, symbol: &str) -> f64 {
-    let (list, col) = if us { ("result_list", "sell_alowq") } else { ("acnt_evlt_remn_indv_tot", "trde_able_qty") };
-    holdings[list]
-        .as_array()
-        .into_iter()
-        .flatten()
+/// 매도가능수량. 신용 보유분은 현금 매도 주문으로 팔 수 없어 뺀다. 보유하지 않으면 0, 목록을 읽지 못하면 에러
+fn sellable(holdings: &Value, us: bool, symbol: &str) -> Result<f64> {
+    let col = if us { "sell_alowq" } else { "trde_able_qty" };
+    Ok(holding_rows(holdings, us)?
+        .iter()
         .filter(|r| if us { text(r, "stk_cd") == symbol } else { kr_code(text(r, "stk_cd")) == symbol })
         .filter(|r| us || matches!(text(r, "crd_tp"), "" | "00"))
         .filter_map(|r| num(&r[col]))
-        .sum()
+        .sum())
 }
 
 fn buying_power(v: &Value, us: bool) -> Option<f64> {
@@ -66,8 +66,8 @@ pub async fn order_with(t: &TokenManager, j: &Journal, r: &Req, ask: impl Fn(&st
     let available = match (r.side, usd) {
         (Side::Buy, false) => kr_cash(t).await.map(|v| buying_power(&v, false)),
         (Side::Buy, true) => us_cash(t).await.map(|v| buying_power(&v, true)),
-        (Side::Sell, false) => kr_holdings(t).await.map(|v| Some(sellable(&v, false, symbol))),
-        (Side::Sell, true) => us_holdings(t).await.map(|v| Some(sellable(&v, true, symbol))),
+        (Side::Sell, false) => kr_holdings(t).await.and_then(|v| sellable(&v, false, symbol).map(Some)),
+        (Side::Sell, true) => us_holdings(t).await.and_then(|v| sellable(&v, true, symbol).map(Some)),
     };
     let qty = match r.qty {
         Qty::Shares(n) => n,
@@ -129,8 +129,14 @@ pub async fn cancel_with(
     // 종목을 적었으면 그 시장만 조회
     let kr_wanted = r.symbol.as_deref().map(is_kr_code);
     let empty = || Ok(Value::Null);
-    let kr = if kr_wanted != Some(false) { kr_open(t).await } else { empty() };
-    let us = if kr_wanted != Some(true) { us_open(t).await } else { empty() };
+    // 목록이 없는 응답은 '주문 없음'이 아니라 조회 실패로 본다
+    let listed = |r: Result<Value>, list: &str| -> Result<Value> {
+        let v = r?;
+        rows(&v, list)?;
+        Ok(v)
+    };
+    let kr = if kr_wanted != Some(false) { listed(kr_open(t).await, "oso") } else { empty() };
+    let us = if kr_wanted != Some(true) { listed(us_open(t).await, "result_list") } else { empty() };
     let kr_hits = kr.as_ref().map(|v| find_open(v, false, r)).unwrap_or_default();
     let us_hits = us.as_ref().map(|v| find_open(v, true, r)).unwrap_or_default();
 
@@ -181,8 +187,10 @@ mod tests {
             {"stk_cd": "A005930", "trde_able_qty": "000000000000003", "crd_tp": "00"},
             {"stk_cd": "A005930", "trde_able_qty": "000000000000008", "crd_tp": "03"}
         ]});
-        assert_eq!(sellable(&h, false, "005930"), 3.0);
-        assert_eq!(sellable(&h, false, "035720"), 0.0);
+        assert_eq!(sellable(&h, false, "005930").unwrap(), 3.0);
+        assert_eq!(sellable(&h, false, "035720").unwrap(), 0.0);
+        assert!(sellable(&json!({}), false, "005930").is_err(), "0주로 보면 안 됨");
+        assert_eq!(sellable(&json!({"tot_evlt_amt": "000"}), false, "005930").unwrap(), 0.0);
     }
 
     #[test]

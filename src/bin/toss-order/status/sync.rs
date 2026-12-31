@@ -15,6 +15,10 @@ pub async fn sync_orders(api: &mut Api, b: &mut Board) -> Result<()> {
         q.push(("symbol", s));
     }
     let r = api.get("/api/v1/orders", &q, Some(b.account)).await?;
+    b.open_unread = !r["orders"].is_array();
+    if b.open_unread {
+        return Ok(()); // 앞서 받은 주문은 남겨 두고 화면에 읽지 못했다고 표시한다
+    }
     b.open = r["orders"]
         .as_array()
         .into_iter()

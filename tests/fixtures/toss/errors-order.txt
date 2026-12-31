@@ -13,6 +13,7 @@
 기록 Rejected
 증권사가 주문을 거절했습니다: HTTP 403 Forbidden [ip-not-allowed] 허용되지 않은 IP입니다.
   requestId: mock-request-1
+  허용 IP 미등록일 수 있음 (WTS > Open API > 허용 IP 관리)
 
 # 주문 제한 (HTTP 403)
 기록 Rejected

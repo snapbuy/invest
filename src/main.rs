@@ -682,7 +682,7 @@ async fn main() -> Result<()> {
         loop {
             match live.ensure(&mut auth).await {
                 Some(Err(e)) if tossinvest_core::http::kind(&e) == tossinvest_core::http::ErrorKind::Forbidden => {
-                    return Err(e); // 허용 IP 미등록: 재시도해도 소용없음
+                    return Err(e); // 허용 IP 미등록·권한 없음: 재시도해도 소용없음
                 }
                 Some(_) => dirty = true,
                 None => {}

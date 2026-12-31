@@ -2,12 +2,16 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
 use tossinvest_core::symbol::normalize_code;
 use tossinvest_core::value::num;
 
-use crate::{api::Api, cli::check_id, order::held_quantity};
+use crate::{
+    api::{rows, Api},
+    cli::check_id,
+    order::held_quantity,
+};
 
 /// 매수 전에 본 시세와 계좌
 pub struct Before {
@@ -41,11 +45,10 @@ pub async fn before_buy(api: &mut Api, account: i64, symbol: &str, currency: &st
     let held: f64 = api
         .get("/api/v1/holdings", &[("symbol", symbol)], Some(account))
         .await
+        .and_then(|v| held_quantity(&v, symbol))
+        .and_then(|q| q.replace(',', "").parse().map_err(|_| anyhow!("수량이 숫자가 아닙니다: {q}")))
         // 체결 뒤 보유수량이 늘었는지로 확인하므로, 지금 수량을 모르면 주문하지 않는다
-        .map_err(|e| e.context("보유수량 조회 실패"))
-        .map(|v| held_quantity(&v, symbol))?
-        .and_then(|q| q.replace(',', "").parse().ok())
-        .unwrap_or(0.0);
+        .context("보유수량 조회 실패")?;
     Ok(Before { last, cash, held })
 }
 
@@ -79,9 +82,9 @@ pub async fn wait_done(api: &mut Api, account: i64, order_id: &str, wait: Durati
 /// 지금 (보유수량, 평균단가)
 pub async fn position(api: &mut Api, account: i64, symbol: &str) -> Result<(f64, Option<f64>)> {
     let h = api.get("/api/v1/holdings", &[("symbol", symbol)], Some(account)).await?;
-    let item = h["items"]
-        .as_array()
-        .and_then(|v| v.iter().find(|i| i["symbol"].as_str().map(normalize_code).as_deref() == Some(symbol)))
+    let item = rows(&h, "items")?
+        .iter()
+        .find(|i| i["symbol"].as_str().map(normalize_code).as_deref() == Some(symbol))
         .cloned()
         .unwrap_or(Value::Null);
     let held = num(&item["quantity"]).unwrap_or(0.0);

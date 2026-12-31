@@ -25,7 +25,27 @@ pub const LONG_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// 요청 하나(연결부터 본문 수신까지)에 시간 제한을 둔 클라이언트
 pub fn client(timeout: Duration) -> Result<reqwest::Client> {
-    reqwest::Client::builder().timeout(timeout).build().context("HTTP 클라이언트를 만들지 못함")
+    let redirect = reqwest::redirect::Policy::custom(follow_public_only);
+    reqwest::Client::builder().timeout(timeout).redirect(redirect).build().context("HTTP 클라이언트를 만들지 못함")
+}
+
+/// 키 없이 읽는 공개 자료의 주소. 리다이렉트는 여기서 여기로만 따라간다
+const PUBLIC_DOMAINS: [&str; 3] = ["naver.com", "yahoo.com", "dws.co.kr"];
+
+/// 증권사 요청은 리다이렉트를 따라가지 않고 3xx 응답을 그대로 돌려준다. reqwest는 다른 주소로 갈 때
+/// `Authorization`만 떼고 `appkey`·`appsecret` 헤더와 본문은 그대로 보내며, 307·308이면 주문도 다시 보내기 때문이다
+fn follow_public_only(a: reqwest::redirect::Attempt) -> reqwest::redirect::Action {
+    if a.previous().len() <= 5 && a.previous().iter().chain([a.url()]).all(is_public) {
+        a.follow()
+    } else {
+        a.stop()
+    }
+}
+
+fn is_public(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or("");
+    url.scheme() == "https"
+        && PUBLIC_DOMAINS.iter().any(|d| host.strip_suffix(d).is_some_and(|sub| sub.is_empty() || sub.ends_with('.')))
 }
 
 // ───────────────────────── 응답 본문 ─────────────────────────
@@ -56,7 +76,7 @@ pub fn decode_body(bytes: &[u8], content_type: Option<&str>, content_encoding: O
         bytes
     };
     match std::str::from_utf8(bytes) {
-        Ok(t) if !t.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) => t.to_string(),
+        Ok(t) if !t.contains(is_unsafe_control) => t.to_string(),
         _ => format!(
             "(텍스트가 아닌 응답 {}바이트, Content-Type: {}, Content-Encoding: {})",
             bytes.len(),
@@ -64,6 +84,25 @@ pub fn decode_body(bytes: &[u8], content_type: Option<&str>, content_encoding: O
             content_encoding.unwrap_or("-")
         ),
     }
+}
+
+/// 응답 속 문자열의 제어문자를 공백으로 바꾼다. [`decode_body`]는 JSON에 `\\u001b`로 적힌 제어문자를 보지 못하는데,
+/// 종목명이나 리포트 제목에 섞여 화면에 그대로 찍히면 앞에 나온 글을 지우거나 고쳐 쓸 수 있다
+pub fn strip_control(mut v: Value) -> Value {
+    fn walk(v: &mut Value) {
+        match v {
+            Value::String(s) if s.contains(is_unsafe_control) => *s = s.replace(is_unsafe_control, " "),
+            Value::Array(a) => a.iter_mut().for_each(walk),
+            Value::Object(o) => o.values_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    walk(&mut v);
+    v
+}
+
+fn is_unsafe_control(c: char) -> bool {
+    c.is_control() && !matches!(c, '\n' | '\r' | '\t')
 }
 
 /// 화면·로그에 내보낼 글에서 비밀값(시크릿 키, 토큰)을 `***`로 가린다.
@@ -359,7 +398,8 @@ pub async fn get_public(
         if !resp.status().is_success() {
             return Err(ApiError::from_response(provider, url, resp).await.into());
         }
-        resp.json().await.with_context(|| format!("{} 응답 해석 실패", provider.name()))
+        let v = resp.json().await.with_context(|| format!("{} 응답 해석 실패", provider.name()))?;
+        Ok(strip_control(v))
     })
     .await
 }
@@ -392,6 +432,18 @@ mod body_tests {
         assert!(out.contains("Content-Encoding: br"));
         // 텍스트처럼 보여도 터미널 제어문자(ESC)가 섞이면 그대로 찍지 않는다
         assert!(decode_body(b"ok\x1b[2J", None, None).starts_with("(텍스트가 아닌"));
+    }
+}
+
+#[cfg(test)]
+mod control_tests {
+    use super::strip_control;
+    use serde_json::json;
+
+    #[test]
+    fn escaped_control_characters_do_not_reach_the_terminal() {
+        let v = serde_json::from_str(r#"{"a":[{"title":"매수\u001b[2J\u009b1A"}],"b":"두\n줄","n":1}"#).unwrap();
+        assert_eq!(strip_control(v), json!({"a": [{"title": "매수 [2J 1A"}], "b": "두\n줄", "n": 1}));
     }
 }
 
@@ -535,6 +587,27 @@ mod retry_tests {
     const OK: &str = "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\n{\"a\":1}";
     const UNAVAILABLE: &str = "HTTP/1.1 503 x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     const HTML: &str = "HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\n<html>";
+
+    #[tokio::test]
+    async fn broker_requests_never_follow_redirects() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let (other, second) = serve(vec![OK]).await;
+        let moved = format!("HTTP/1.1 307 x\r\nLocation: {other}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let (url, _first) = serve(vec![moved.leak()]).await;
+        let req = client(READ_TIMEOUT).unwrap().post(&url).header("appsecret", "s").body("order");
+        assert_eq!(req.send().await.unwrap().status(), 307);
+        assert!(!second.is_finished(), "앱시크릿과 주문이 다른 주소로 나감");
+        second.abort();
+    }
+
+    #[test]
+    fn only_public_https_hosts_may_redirect() {
+        let ok = |u: &str| is_public(&u.parse().unwrap());
+        assert!(ok("https://m.stock.naver.com/a") && ok("https://yahoo.com/"));
+        for u in ["http://m.stock.naver.com/", "https://evilnaver.com/", "https://openapi.tossinvest.com/"] {
+            assert!(!ok(u), "{u}");
+        }
+    }
 
     #[tokio::test]
     async fn public_get_retries_and_sends_provider_user_agent() {

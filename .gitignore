@@ -11,6 +11,8 @@ credentials
 access_token
 token_meta.json
 ws_hub.json
+toss-order.jsonl
+kiwoom-order.jsonl
 *.lock
 !Cargo.lock
 *.pem

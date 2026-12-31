@@ -41,7 +41,7 @@ use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 pub use crate::auth::unix_now;
 use tossinvest_core::date::days_from_civil;
-use tossinvest_core::http::{read_body, redact, ApiError, ErrorKind, Pacer, Provider};
+use tossinvest_core::http::{read_body, redact, strip_control, ApiError, ErrorKind, Pacer, Provider};
 
 pub use tossinvest_core::http::Rejected;
 
@@ -530,7 +530,7 @@ impl TokenManager {
             let more = header("cont-yn").is_some_and(|v| v.eq_ignore_ascii_case("Y"));
             let next_key = header("next-key").filter(|k| more && !k.is_empty());
             let text = redact(&read_body(resp).await, &[&self.cfg.app_key, &self.cfg.secret_key, &t.token]);
-            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            let v = strip_control(serde_json::from_str(&text).unwrap_or(Value::Null));
             let rc = return_code(&v);
             if token_invalid(&v) && attempt == 0 {
                 self.invalidate(&t.token).await;

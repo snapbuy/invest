@@ -6,7 +6,9 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 
 use crate::auth::TokenCache;
-use tossinvest_core::http::{is_unauthorized, read_body, redact, with_retry, ApiError, Pacer, Provider, Retry};
+use tossinvest_core::http::{
+    is_unauthorized, read_body, redact, strip_control, with_retry, ApiError, Pacer, Provider, Retry,
+};
 
 pub const API_BASE: &str = "https://openapi.tossinvest.com";
 
@@ -69,7 +71,7 @@ pub async fn api_get_token_with(
         }
         let v: Value =
             serde_json::from_str(&read_body(resp).await).with_context(|| format!("{path} 응답 파싱 실패"))?;
-        Ok(v["result"].clone())
+        Ok(strip_control(v)["result"].take())
     })
     .await
 }

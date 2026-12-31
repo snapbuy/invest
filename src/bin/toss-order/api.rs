@@ -10,7 +10,7 @@ use reqwest::Method;
 use serde_json::Value;
 use tossinvest_brokers::auth::TokenCache;
 use tossinvest_brokers::toss::API_BASE;
-use tossinvest_core::http::{client, read_body, redact, retry_after, LONG_TIMEOUT, MAX_429_RETRIES};
+use tossinvest_core::http::{client, read_body, redact, retry_after, strip_control, LONG_TIMEOUT, MAX_429_RETRIES};
 use tossinvest_core::order_safety::{from_status, from_transport, submit, Action, Intent, Journal, Outcome};
 
 pub const COND_PATH: &str = "/api/v1/conditional-orders";
@@ -100,7 +100,7 @@ impl Api {
                 continue;
             }
             let text = redact(&read_body(resp).await, &[&tok]);
-            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            let v: Value = strip_control(serde_json::from_str(&text).unwrap_or(Value::Null));
             if !status.is_success() {
                 let code = v["error"]["code"].as_str().unwrap_or("").to_string();
                 return Err(Fail::Status(status.as_u16(), code, status_error(status, &v, &text)));

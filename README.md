@@ -2,7 +2,7 @@
 
 토스증권·키움증권·한국투자증권 Open API로 시장을 모니터링하고 주문하는 Rust 터미널 프로그램 모음입니다.
 
-[빠른 시작](#빠른-시작) · [키 발급](#키-발급) · [처음 써 보기](#처음-써-보기) · [명령 찾기](#명령-찾기) · [문제 해결](#문제-해결) · [문서](#문서) · [개발](#개발)
+[빠른 시작](#빠른-시작) · [키 발급](#키-발급) · [설치와 연결 확인](#설치와-연결-확인) · [처음 써 보기](#처음-써-보기) · [명령 찾기](#명령-찾기) · [문제 해결](#문제-해결) · [문서](#문서) · [개발](#개발)
 
 <img width="100%" alt="tossinvest 실행 화면 1" src="https://github.com/user-attachments/assets/bb607e88-385d-485e-b5c1-b23438569bce" />
 <img width="2032" height="1192" alt="Screenshot 2026-12-27 at 17 43 03" src="https://github.com/user-attachments/assets/027b5f21-c3d3-4cd1-bddd-cf0adc229854" />
@@ -63,7 +63,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
    alias h2="$TOSSINVEST/hantu-ticker"
    ```
 
-설치가 끝났고 키도 넣었으면 [처음 써 보기](#처음-써-보기) 순서로 하나씩 써 보세요.
+4. [설치 확인](#1단계-설치-확인)과 [증권사 연결 확인](#2단계-증권사-연결-확인)을 차례로 한 뒤 [처음 써 보기](#처음-써-보기)로 넘어갑니다.
 
 ## 키 발급
 
@@ -105,6 +105,51 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 키는 1년 동안 쓸 수 있습니다. 만료 전에 같은 화면에서 갱신하고, 새로 나온 키로 바꿔 넣으세요.
 
 키를 `~/.zshrc` 대신 파일에 두는 방법과 토큰 관리는 [인증과 토큰](docs/auth.md)에 있습니다.
+
+## 설치와 연결 확인
+
+두 단계로 나눠 확인하면 문제가 설치에 있는지, 키나 연결에 있는지 바로 알 수 있습니다.
+
+### 1단계: 설치 확인
+
+키도 인터넷도 필요 없습니다. 아래 명령이 각각 사용법을 출력하면 설치는 끝난 것입니다.
+
+```bash
+tt doctor --help
+to
+kt --help
+ko --help
+h2 --help
+```
+
+| 증상 | 확인할 것 |
+|---|---|
+| `command not found` | 새 터미널인지, 단축 명령의 폴더가 맞는지 |
+| 빌드 오류 | `cargo --version`이 1.89 이상인지 |
+| macOS가 실행을 막음 | [받은 파일의 격리 풀기](docs/release.md#받은-뒤-확인하기) |
+
+### 2단계: 증권사 연결 확인
+
+키를 넣은 뒤 실행합니다. **조회만 하고 주문은 보내지 않습니다.**
+
+```bash
+tt doctor            # 키를 넣은 증권사 모두
+tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
+```
+
+키, 토큰, 시세, 계좌, 실시간 포트를 차례로 확인하고, 실패한 항목 아래의 `→`에 할 일을 알려 줍니다.
+
+```
+토스증권 (toss-ticker, toss-order, toss-mcp)
+  ✓ 키: 환경변수
+  ✓ 토큰: 정상
+  ✓ 시세: 삼성전자 70000원
+  ✗ 계좌: 403: 허용 IP 미등록 (WTS > Open API > 허용 IP 관리 확인)
+    → 토스증권 PC 웹의 설정 > Open API > 허용 IP 관리에 지금 공인 IP를 등록하세요. VPN을 쓰면 IP가 바뀝니다
+  ✓ 실시간 포트: openapi-ws.tossinvest.com:443 연결됨
+```
+
+항목별 뜻은 [연결 진단](docs/auth.md#연결-진단-tt-doctor)에 있습니다.
 
 ## 처음 써 보기
 
@@ -157,6 +202,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 | [키움 계좌와 주문](docs/kiwoom-order.md) | `ko status`, `balance`, `frac`, `buy`, `sell`, `cancel`, `log`, `sdma` |
 | [선물·옵션 호가](docs/hantu-ticker.md#선물옵션-호가-fu-op) | `h2 fu`, `h2 op` |
 | [채권 호가](docs/hantu-ticker.md#채권-호가-bond) | `h2 bond` |
+| [증권사 연결 진단](docs/auth.md#연결-진단-tt-doctor) | `tt doctor` |
 | [결과를 모르는 주문 풀기](docs/order-recovery.md) | `to resolve`, `ko resolve` |
 
 `tt map kr`과 `tt map us`는 시가총액 상위 30종목을 크기와 색(상승 빨강, 하락 파랑)으로 실시간 표시합니다. `tt map kr --picks`처럼 `--picks`를 붙이면 지도 아래에 증권사 추천 10종목이 등락률·목표가 여력과 함께 나오고, 지도 안의 추천 종목에는 ★가 붙습니다. 개수는 `--picks 20`처럼 정합니다. `tt map us`도 같습니다. 관심종목까지 추천대로 바꾸려면 `tt watch pick`을 쓰세요.
@@ -240,7 +286,7 @@ Claude Desktop 등 MCP 클라이언트 설정에 stdio 서버로 등록합니다
 | 상황 | 볼 문서 |
 |---|---|
 | 주문 응답이 끊겼거나 접수됐는지 모를 때 | **다시 보내기 전에** [주문 확인과 복구](docs/order-recovery.md) |
-| 로그인·토큰·허용 IP 오류 | [인증과 토큰](docs/auth.md) |
+| 로그인·토큰·허용 IP 오류 | `tt doctor` 실행 후 [인증과 토큰](docs/auth.md#연결-진단-tt-doctor) |
 | 시세가 끊기거나 "허브" 안내가 뜰 때 | [웹소켓 허브와 장애 대응](docs/websocket.md) |
 
 ## 문서

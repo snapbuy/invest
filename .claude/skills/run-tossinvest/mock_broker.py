@@ -435,6 +435,8 @@ def kis(path, code):
         return {"approval_key": "mock-kis-approval"}
     if "/domestic-futureoption/" in path:
         return futopt_rest(path, code)
+    if "/domestic-stock/" in path:
+        return {"rt_cd": "0", "msg_cd": "MCA00000", "msg1": "정상처리 되었습니다.", "output": {"stck_prpr": fmt(code, price(code))}}
     base = 9800 + int(hashlib.md5(code.encode()).hexdigest(), 16) % 400
     r, mid = random.Random(f"{code}{int(time.time())}"), base + random.Random(f"{code}{int(time.time()) // 4}").randint(-3, 3)
     yld = lambda p: f"{3.5 - (p - base) / 800:.3f}"

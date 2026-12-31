@@ -347,6 +347,21 @@ impl TokenCache {
     }
 }
 
+/// 서버가 토큰 발급을 거절함. 진단([`crate::check`])이 상태 코드로 원인을 가른다
+#[derive(Debug)]
+pub(crate) struct TokenRejected {
+    pub status: reqwest::StatusCode,
+    body: String,
+}
+
+impl std::fmt::Display for TokenRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "토큰 발급 실패: {} {}", self.status, self.body)
+    }
+}
+
+impl std::error::Error for TokenRejected {}
+
 async fn request_token(http: &reqwest::Client, url: &str, id: &str, secret: &str) -> Result<TokenResp> {
     let resp = http
         .post(url)
@@ -357,7 +372,7 @@ async fn request_token(http: &reqwest::Client, url: &str, id: &str, secret: &str
     if !resp.status().is_success() {
         let status = resp.status();
         let body = redact(&read_body(resp).await, &[id, secret]);
-        bail!("토큰 발급 실패: {status} {body}");
+        return Err(TokenRejected { status, body }.into());
     }
     resp.json().await.context("토큰 응답 파싱 실패")
 }

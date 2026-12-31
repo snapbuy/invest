@@ -14,7 +14,16 @@ macOS만 `The job was not acquired by Runner`로 실패했다면 코드 문제�
 태그와 `Cargo.toml` 버전이 다르거나, 변경 기록이 없거나, `main`에 없는 커밋이면 배포하지 않고 멈춥니다.
 통과하면 Linux(x86_64)와 macOS(Apple Silicon·Intel) 압축 파일과 `SHA256SUMS`가 GitHub 릴리스에 올라갑니다.
 
-받은 파일은 같은 폴더에서 확인합니다:
+배포 전 자동 실행 확인(`.github/scripts/smoke.sh`)은 키 없이 각 프로그램의 도움말과 `toss-mcp`의 첫 응답만 봅니다.
+실제 키로 연결되는지는 확인하지 않으니, 릴리스 뒤에는 아래 순서로 직접 확인하세요.
+
+## 받은 뒤 확인하기
+
+1. **파일**: 같은 폴더에서 체크섬을 확인합니다.
+2. **설치**: 키 없이 실행되는지 봅니다. [README의 설치 확인](../README.md#1단계-설치-확인)
+3. **증권사 연결**: 키를 넣고 `toss-ticker doctor`를 실행합니다. 조회만 합니다. [README의 증권사 연결 확인](../README.md#2단계-증권사-연결-확인)
+
+체크섬 확인:
 
 ```bash
 shasum -a 256 --ignore-missing -c SHA256SUMS     # Linux는 sha256sum --ignore-missing -c SHA256SUMS

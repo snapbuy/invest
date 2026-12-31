@@ -222,7 +222,7 @@ async fn connection(
         if body["rt_cd"].as_str().is_some_and(|c| c != "0") {
             let (code, msg) = (body["msg_cd"].as_str().unwrap_or(""), body["msg1"].as_str().unwrap_or("").trim());
             let why = if code == IN_USE {
-                format!("같은 앱키로 실시간 시세를 받는 프로그램이 이미 있습니다 [{code}]")
+                format!("다른 창에서 같은 앱키 사용 중 [{code}]")
             } else {
                 format!("한국투자증권: {} [{code}]", msg.replace(&key, "***"))
             };
@@ -494,6 +494,6 @@ mod tests {
         let mut live = Live::start_at(&kis(&http, "in-use"), url, &[], Session::Day);
         assert_eq!(live.next().await, Some(Event::Connected));
         assert!(matches!(live.next().await, Some(Event::Notice(m)) if m.contains("A01703") && m.contains("OPSP0002")));
-        assert!(matches!(live.next().await, Some(Event::Down(m, w)) if m.contains("이미 있습니다") && w == MAX_WAIT));
+        assert!(matches!(live.next().await, Some(Event::Down(m, w)) if m.contains("다른 창") && w == MAX_WAIT));
     }
 }

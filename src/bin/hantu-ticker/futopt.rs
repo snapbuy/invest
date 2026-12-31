@@ -96,9 +96,9 @@ async fn watch(o: &Opts, kis: &Kis, views: &mut [View], session: Session) {
                     status = "실시간 연결됨".into();
                     notice.clear();
                 }
-                Some(Event::Down(why, wait)) => {
+                Some(Event::Down(why, _)) => {
                     notice.clear();
-                    status = format!("실시간 끊김, 조회로 갱신 중 ({}초 뒤 다시 연결): {why}", wait.as_secs());
+                    status = format!("실시간 끊김, 2초마다 조회: {why}");
                 }
                 Some(Event::Notice(m)) => notice = m,
                 Some(Event::Polling(n)) => notice = format!("한투 실시간 한도를 넘은 {n}건은 2초마다 조회"),

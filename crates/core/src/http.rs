@@ -171,16 +171,10 @@ impl ApiError {
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match (self.provider, self.status) {
-            (Provider::Toss, 403) => {
-                let v = strip_control(serde_json::from_str(&self.body).unwrap_or_default());
-                match (v["error"]["code"].as_str(), v["error"]["message"].as_str().unwrap_or("접근 거부")) {
-                    // 이유를 알려 주지 않는 403은 허용 IP 문제인 경우가 많다
-                    (None | Some("" | "ip-not-allowed"), _) => {
-                        write!(f, "403: 허용 IP 미등록 (WTS > Open API > 허용 IP 관리 확인)")
-                    }
-                    (Some(code), msg) => write!(f, "403: {msg} [{code}]"),
-                }
-            }
+            (Provider::Toss, 403) => match toss_denied(&self.body) {
+                None => write!(f, "403: 허용 IP 미등록 (WTS > Open API > 허용 IP 관리 확인)"),
+                Some(why) => write!(f, "403: {why}"),
+            },
             (Provider::Toss, 429) => write!(f, "429: 요청 한도 초과 (갱신 간격을 늘리거나 잠시 뒤 다시 시도)"),
             (Provider::Toss, s) => write!(f, "{}: HTTP {s} {}", self.path, self.body),
             (Provider::Kiwoom, s) => write!(f, "키움 {} 실패: HTTP {s} {}", self.path, self.body),
@@ -192,6 +186,14 @@ impl std::fmt::Display for ApiError {
 }
 
 impl std::error::Error for ApiError {}
+
+/// 토스 403 본문이 허용 IP가 아닌 다른 이유를 알려 주면 그 이유.
+/// 이유를 알려 주지 않는 403은 허용 IP 문제인 경우가 많아 None으로 둔다
+pub fn toss_denied(body: &str) -> Option<String> {
+    let v = strip_control(serde_json::from_str(body).ok()?);
+    let code = v["error"]["code"].as_str().filter(|c| !matches!(*c, "" | "ip-not-allowed"))?;
+    Some(format!("{} [{code}]", v["error"]["message"].as_str().unwrap_or("접근 거부")))
+}
 
 /// 제공자와 상관없는 실패 종류
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

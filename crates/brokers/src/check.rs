@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{anyhow, bail, Context, Error, Result};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
-use tossinvest_core::http::{kind, ApiError, ErrorKind, Provider};
+use tossinvest_core::http::{kind, toss_denied, ApiError, ErrorKind, Provider};
 use tossinvest_core::value::num;
 
 use crate::auth::{credentials_path, load_credentials, TokenCache, TokenRejected};
@@ -29,6 +29,8 @@ pub enum Cause {
     WrongKey,
     /// 허용 IP 미등록
     IpNotAllowed,
+    /// 허용 IP가 아닌 다른 이유로 막음 (이유는 오류 문구에 있음)
+    AccessDenied,
     /// 키의 투자구분(실전/모의)과 서버가 다름
     WrongServer,
     /// 새로 받아도 토큰이 무효
@@ -273,7 +275,7 @@ fn cause(p: Provider, e: &Error) -> Cause {
     if let Some(t) = e.downcast_ref::<TokenRejected>() {
         return match t.status.as_u16() {
             400 | 401 => Cause::WrongKey,
-            403 => Cause::IpNotAllowed,
+            403 => toss_403(&t.body),
             429 => Cause::RateLimited,
             500.. => Cause::ServerError,
             _ => Cause::Unknown,
@@ -289,13 +291,19 @@ fn cause(p: Provider, e: &Error) -> Cause {
     }
     match kind(e) {
         ErrorKind::Unauthorized => Cause::TokenInvalid,
-        ErrorKind::Forbidden if p == Provider::Toss => Cause::IpNotAllowed,
+        ErrorKind::Forbidden if p == Provider::Toss => {
+            toss_403(e.downcast_ref::<ApiError>().map_or("", |a| a.body.as_str()))
+        }
         ErrorKind::RateLimited => Cause::RateLimited,
         ErrorKind::Unavailable => Cause::ServerError,
         ErrorKind::Timeout | ErrorKind::Network => Cause::Network,
         _ if e.downcast_ref::<ApiError>().is_some_and(|a| a.status >= 500) => Cause::ServerError,
         _ => Cause::Unknown,
     }
+}
+
+fn toss_403(body: &str) -> Cause {
+    toss_denied(body).map_or(Cause::IpNotAllowed, |_| Cause::AccessDenied)
 }
 
 fn kis_cause(code: &str) -> Option<Cause> {
@@ -343,6 +351,7 @@ mod tests {
         for (reply, want) in [
             (Reply::json(401, json!({"error": "invalid_client"})), Cause::WrongKey),
             (Reply::json(403, json!({"error": "access_denied"})), Cause::IpNotAllowed),
+            (Reply::json(403, json!({"error": {"code": "edge-blocked"}})), Cause::AccessDenied),
             (Reply::json(503, json!({})), Cause::ServerError),
             (Reply::disconnect(), Cause::Network),
         ] {
@@ -352,8 +361,14 @@ mod tests {
             let e = auth.get().await.unwrap_err();
             assert_eq!(cause(Provider::Toss, &e), want, "{e:#}");
         }
-        let e = ApiError::toss(403, "/api/v1/accounts", "").into();
-        assert_eq!(cause(Provider::Toss, &e), Cause::IpNotAllowed);
+        for (body, want) in [
+            ("", Cause::IpNotAllowed),
+            (r#"{"error":{"code":"ip-not-allowed"}}"#, Cause::IpNotAllowed),
+            (r#"{"error":{"code":"forbidden","message":"권한 없음"}}"#, Cause::AccessDenied),
+        ] {
+            let e = Error::from(ApiError::toss(403, "/api/v1/accounts", body)).context("계좌 조회");
+            assert_eq!(cause(Provider::Toss, &e), want, "{body}");
+        }
     }
 
     #[tokio::test]

@@ -255,7 +255,7 @@ mod tests {
         }
         assert!(!s.contains('\x1b'));
         assert!(s.lines().take(20).all(|l| l.chars().count() <= 80), "{s}");
-        assert!(render(&codes, &names, &noise(3, 60), 3.6, 80, None, true).contains(GREEN));
+        assert!(render(&codes, &names, &noise(3, 60), 3.6, 80, Some(16), true).contains(GREEN));
         // 샤프 색은 수익률이 아니라 샤프의 부호를 따른다: 하루 평균 +0.01%(연 +2.5%)도 rf보다 낮으면 파랑
         let up = [[0.51, -0.49].repeat(30), [1.5, -0.5].repeat(30)];
         let s = render(&codes[..2], &names, &up, 3.6, 80, Some(16), true);

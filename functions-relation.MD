@@ -71,12 +71,12 @@ flowchart TD
         B --> RESP
         RESP --> OUT[stdout writer]
     end
-    subgraph Kiwoom[ kiwoom-ticker · src/bin/kiwoom-ticker/main.rs ]
+    subgraph Kiwoom[ kiwoom-ticker · src/bin/kiwoom-ticker/ ]
         KM[main] --> KD{명령}
-        KD -->|호가 시세| KR[run]
-        KD -->|prob| KP[parse_prob_args → run_prob]
-        KD -->|sd| KSD[parse_sd_args → run_sd]
-        KD -->|ma| KMA[parse_ma_args → run_ma]
+        KD -->|호가 시세| KR[args::parse_args → live::run: fetch → book → book::screen]
+        KD -->|prob| KP[prob::parse_args → prob::run]
+        KD -->|sd| KSD[sd::parse_args → sd::run]
+        KD -->|ma| KMA[ma::parse_args → ma::run]
         KD -->|sml| KSM[sml::parse_args → sml::run: load → tossinvest_tui::sml::screen, 0B·FE·0J 실시간]
     end
     subgraph KiwoomOrder[ kiwoom-order · src/bin/kiwoom-order/ ]

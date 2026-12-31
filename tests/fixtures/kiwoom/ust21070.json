@@ -1,0 +1,20 @@
+{
+  "tot_evlt_amt": "156464.6701",
+  "tot_prch_amt": "157279.9717",
+  "tot_pl_amt": "-1599.6616",
+  "tot_pl_rt": "-1.01",
+  "result_list": [
+    {
+      "stk_cd": "AAPL",
+      "frgn_stk_nm": "애플",
+      "poss_qty": "000000000395",
+      "frgn_stk_book_uv": "282.1603",
+      "now_pric": "275.2400",
+      "evlt_amt": "108719.8000",
+      "pl_amt": "-3283.9512",
+      "pl_rt": "-2.94"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "정상적으로 처리되었습니다"
+}

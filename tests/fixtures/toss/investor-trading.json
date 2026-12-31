@@ -1,0 +1,25 @@
+{
+  "result": {
+    "records": [
+      {
+        "date": "2026-12-17",
+        "updatedAt": "2026-12-17T18:10:00+09:00",
+        "individual": {"buyVolume": "5000", "sellVolume": "5500", "netBuyVolume": "-500"},
+        "foreigner": {"buyVolume": "3000", "sellVolume": "2800", "netBuyVolume": "200"},
+        "institution": {
+          "buyVolume": "2000",
+          "sellVolume": "1700",
+          "netBuyVolume": "300",
+          "breakdown": {
+            "pensionFund": {"buyVolume": "900", "sellVolume": "500", "netBuyVolume": "400"},
+            "insurance": {"buyVolume": "100", "sellVolume": "200", "netBuyVolume": "-100"}
+          }
+        },
+        "otherCorporation": {"buyVolume": "0", "sellVolume": "0", "netBuyVolume": "0"},
+        "foreignerHolding": {"holdingQuantity": "3012456789", "limitQuantity": "5919637922", "holdingRate": "0.5089"},
+        "cfd": null
+      }
+    ],
+    "nextUntil": "2026-12-16"
+  }
+}

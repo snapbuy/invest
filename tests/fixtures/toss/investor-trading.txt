@@ -1,0 +1,69 @@
+# 정상
+FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+
+# 필드가 빠지거나 null이면
+/result
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+/result/records
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+/result/records/0/date
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+/result/records/0/foreigner
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+/result/records/0/foreigner/netBuyVolume
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+/result/records/0/foreignerHolding
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+  + FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: None, detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+/result/records/0/foreignerHolding/holdingRate
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+  + FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: None, detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+/result/records/0/individual
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+  + FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: None, foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: true }
+/result/records/0/individual/netBuyVolume
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+  + FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: None, foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: true }
+/result/records/0/institution
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+/result/records/0/institution/breakdown
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+  + FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [], interim: false }
+/result/records/0/institution/breakdown/insurance
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+  + FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0)], interim: false }
+/result/records/0/institution/breakdown/insurance/netBuyVolume
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+  + FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0)], interim: false }
+/result/records/0/institution/breakdown/pensionFund
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+  + FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("보험", -100.0)], interim: false }
+/result/records/0/institution/breakdown/pensionFund/netBuyVolume
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+  + FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("보험", -100.0)], interim: false }
+/result/records/0/institution/netBuyVolume
+  - FlowDay { date: "2026-12-17", foreigner: 200.0, institution: 300.0, individual: Some(-500.0), foreign_rate: Some(0.5089), detail: [("연기금", 400.0), ("보험", -100.0)], interim: false }
+
+# 빠져도 결과가 같은 필드
+/result/nextUntil
+/result/records/0/cfd
+/result/records/0/foreigner/buyVolume
+/result/records/0/foreigner/sellVolume
+/result/records/0/foreignerHolding/holdingQuantity
+/result/records/0/foreignerHolding/limitQuantity
+/result/records/0/individual/buyVolume
+/result/records/0/individual/sellVolume
+/result/records/0/institution/breakdown/insurance/buyVolume
+/result/records/0/institution/breakdown/insurance/sellVolume
+/result/records/0/institution/breakdown/pensionFund/buyVolume
+/result/records/0/institution/breakdown/pensionFund/sellVolume
+/result/records/0/institution/buyVolume
+/result/records/0/institution/sellVolume
+/result/records/0/otherCorporation
+/result/records/0/otherCorporation/buyVolume
+/result/records/0/otherCorporation/netBuyVolume
+/result/records/0/otherCorporation/sellVolume
+/result/records/0/updatedAt
+
+# 문자열이 숫자로 바뀌면
+(없음)

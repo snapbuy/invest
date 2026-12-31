@@ -1,0 +1,26 @@
+# 정상
+Some(18039493.57)
+
+# 필드가 빠지거나 null이면
+/result_list
+  - Some(18039493.57)
+  + None
+/result_list/1/crnc_code
+  - Some(18039493.57)
+  + Some(0.0)
+/result_list/1/fc_entra
+  - Some(18039493.57)
+  + None
+
+# 빠져도 결과가 같은 필드
+/result_list/0/crnc_code
+/result_list/0/fc_entra
+/result_list/1/fc_ord_alowa
+/result_list/1/fc_pymn_alowa
+/return_code
+/return_msg
+
+# 문자열이 숫자로 바뀌면
+/result_list/1/fc_entra
+  - Some(18039493.57)
+  + None

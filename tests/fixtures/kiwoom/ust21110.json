@@ -1,0 +1,16 @@
+{
+  "result_list": [
+    {
+      "crnc_code": "GBP",
+      "fc_entra": "1.00"
+    },
+    {
+      "crnc_code": "USD",
+      "fc_entra": "18039493.57",
+      "fc_pymn_alowa": "18039493.57",
+      "fc_ord_alowa": "18613792.11"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "정상적으로 처리되었습니다"
+}

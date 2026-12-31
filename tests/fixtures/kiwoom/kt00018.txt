@@ -1,0 +1,40 @@
+# 정상
+Position { symbol: "005930", name: "삼성전자", usd: false, value: 177000.0 }
+신용 false
+
+# 필드가 빠지거나 null이면
+/acnt_evlt_remn_indv_tot
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 177000.0 }
+/acnt_evlt_remn_indv_tot/0/stk_cd
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 177000.0 }
+/acnt_evlt_remn_indv_tot/0/stk_nm
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 177000.0 }
+  + Position { symbol: "005930", name: "005930", usd: false, value: 177000.0 }
+/acnt_evlt_remn_indv_tot/1/rmnd_qty
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 177000.0 }
+  - 신용 false
+  + 오류 Other: 키움 000660 평가금액을 읽지 못했습니다
+
+# 빠져도 결과가 같은 필드
+/acnt_evlt_remn_indv_tot/0/crd_tp
+/acnt_evlt_remn_indv_tot/0/cur_prc
+/acnt_evlt_remn_indv_tot/0/evlt_amt
+/acnt_evlt_remn_indv_tot/0/evltv_prft
+/acnt_evlt_remn_indv_tot/0/prft_rt
+/acnt_evlt_remn_indv_tot/0/pur_amt
+/acnt_evlt_remn_indv_tot/0/pur_pric
+/acnt_evlt_remn_indv_tot/0/rmnd_qty
+/acnt_evlt_remn_indv_tot/1/stk_cd
+/acnt_evlt_remn_indv_tot/1/stk_nm
+/return_code
+/return_msg
+/tot_evlt_amt
+/tot_evlt_pl
+/tot_prft_rt
+/tot_pur_amt
+
+# 문자열이 숫자로 바뀌면
+/acnt_evlt_remn_indv_tot/1/rmnd_qty
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 177000.0 }
+  - 신용 false
+  + 오류 Other: 키움 000660 평가금액을 읽지 못했습니다

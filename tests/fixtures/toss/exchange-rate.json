@@ -1,0 +1,12 @@
+{
+  "result": {
+    "baseCurrency": "USD",
+    "quoteCurrency": "KRW",
+    "rate": "1405.5",
+    "midRate": "1400.2",
+    "basisPoint": "50",
+    "rateChangeType": "UP",
+    "validFrom": "2026-12-18T14:30:00+09:00",
+    "validUntil": "2026-12-18T14:31:00+09:00"
+  }
+}

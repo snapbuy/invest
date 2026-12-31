@@ -43,6 +43,9 @@ mod mock_http;
 #[path = "../../../tests/support/order_rules.rs"]
 mod order_rules;
 #[cfg(test)]
+#[path = "../../../tests/support/responses.rs"]
+mod responses;
+#[cfg(test)]
 mod rule_tests;
 
 use std::time::{SystemTime, UNIX_EPOCH};

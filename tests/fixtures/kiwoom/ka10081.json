@@ -1,0 +1,23 @@
+{
+  "stk_cd": "005930",
+  "stk_dt_pole_chart_qry": [
+    {
+      "cur_prc": "+70100",
+      "trde_qty": "9263135",
+      "dt": "20261218",
+      "open_pric": "+69800",
+      "high_pric": "+70500",
+      "low_pric": "-69600"
+    },
+    {
+      "cur_prc": "69500",
+      "trde_qty": "11526724",
+      "dt": "20261217",
+      "open_pric": "70300",
+      "high_pric": "70400",
+      "low_pric": "69500"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "정상적으로 처리되었습니다"
+}

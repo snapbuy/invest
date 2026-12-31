@@ -1,0 +1,19 @@
+# 정상
+Some(-12550.0)
+
+# 필드가 빠지거나 null이면
+/d2_entra
+  - Some(-12550.0)
+  + Some(17534.0)
+
+# 빠져도 결과가 같은 필드
+/entr
+/ord_alow_amt
+/pymn_alow_amt
+/return_code
+/return_msg
+
+# 문자열이 숫자로 바뀌면
+/d2_entra
+  - Some(-12550.0)
+  + Some(17534.0)

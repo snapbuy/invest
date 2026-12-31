@@ -1,0 +1,39 @@
+# 정상
+BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+
+# 필드가 빠지거나 null이면
+/output
+  - BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+  + BondPrice { name: "", price: None, prev_close: None, open: None, high: None, low: None, yld: None, volume: None }
+/output/acml_vol
+  - BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+  + BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: None }
+/output/bond_hgpr
+  - BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+  + BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: None, low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+/output/bond_lwpr
+  - BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+  + BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: None, yld: Some(3.66), volume: Some(125000.0) }
+/output/bond_oprc
+  - BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+  + BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: None, high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+/output/bond_prdy_clpr
+  - BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+  + BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: None, open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+/output/bond_prpr
+  - BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+  + BondPrice { name: "국고03250-3606(26-5)", price: None, prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+/output/ernn_rate
+  - BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+  + BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: None, volume: Some(125000.0) }
+/output/hts_kor_isnm
+  - BondPrice { name: "국고03250-3606(26-5)", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+  + BondPrice { name: "", price: Some(10012.0), prev_close: Some(10005.0), open: Some(10008.0), high: Some(10020.0), low: Some(10001.5), yld: Some(3.66), volume: Some(125000.0) }
+
+# 빠져도 결과가 같은 필드
+/msg1
+/msg_cd
+/rt_cd
+
+# 문자열이 숫자로 바뀌면
+(없음)

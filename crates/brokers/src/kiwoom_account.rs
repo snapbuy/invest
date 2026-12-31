@@ -115,12 +115,12 @@ pub fn parse_positions(v: &Value, us: bool) -> Result<Vec<Position>> {
 }
 
 /// 원화 예수금. 이미 체결된 매매 대금까지 반영한 D+2 추정예수금을 쓴다 (잔고에는 체결이 바로 반영되므로)
-fn krw_cash(v: &Value) -> Option<f64> {
+pub(crate) fn krw_cash(v: &Value) -> Option<f64> {
     num(&v["d2_entra"]).or_else(|| num(&v["entr"]))
 }
 
 /// 달러 예수금. 달러 줄이 없으면 0
-fn usd_cash(v: &Value) -> Option<f64> {
+pub(crate) fn usd_cash(v: &Value) -> Option<f64> {
     let rows = v["result_list"].as_array()?;
     match rows.iter().find(|r| text(r, "crnc_code") == "USD") {
         Some(r) => num(&r["fc_entra"]),
@@ -129,7 +129,7 @@ fn usd_cash(v: &Value) -> Option<f64> {
 }
 
 /// 신용으로 산 종목이 있는지
-fn has_credit(v: &Value) -> bool {
+pub(crate) fn has_credit(v: &Value) -> bool {
     let rows = v["acnt_evlt_remn_indv_tot"].as_array().into_iter().flatten();
     rows.into_iter().any(|r| !matches!(text(r, "crd_tp"), "" | "00"))
 }

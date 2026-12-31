@@ -80,6 +80,11 @@ mod mock_http;
 #[path = "../../../tests/support/order_rules.rs"]
 mod order_rules;
 #[cfg(test)]
+mod response_tests;
+#[cfg(test)]
+#[path = "../../../tests/support/responses.rs"]
+mod responses;
+#[cfg(test)]
 mod rule_tests;
 
 use anyhow::Result;

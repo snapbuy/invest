@@ -1,0 +1,18 @@
+{
+  "result_list": [
+    {
+      "ord_no": "000000282",
+      "stk_cd": "NVDA",
+      "frgn_stk_nm": "엔비디아",
+      "frgn_trde_nm": "지정가",
+      "slby_tp_nm": "매수",
+      "ord_qty": "000000000005",
+      "ord_uv": "200.0000",
+      "ord_remnq": "000000000005",
+      "ord_time": "21:46:06",
+      "ord_stat": "접수"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "정상적으로 처리되었습니다"
+}

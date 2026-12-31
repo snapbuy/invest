@@ -1,0 +1,64 @@
+# 정상
+Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+
+# 필드가 빠지거나 null이면
+/stk_dt_pole_chart_qry
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+  - Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+/stk_dt_pole_chart_qry/0/cur_prc
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/0/dt
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/0/high_pric
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+  + Candle { ts: "2026-12-18", o: 69800.0, h: 70100.0, l: 69600.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/0/low_pric
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+  + Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 70100.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/0/open_pric
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+  + Candle { ts: "2026-12-18", o: 70100.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/1/cur_prc
+  - Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+/stk_dt_pole_chart_qry/1/dt
+  - Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+/stk_dt_pole_chart_qry/1/high_pric
+  - Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+  + Candle { ts: "2026-12-17", o: 70300.0, h: 69500.0, l: 69500.0, c: 69500.0, v: 0.0 }
+/stk_dt_pole_chart_qry/1/open_pric
+  - Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+  + Candle { ts: "2026-12-17", o: 69500.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+
+# 빠져도 결과가 같은 필드
+/return_code
+/return_msg
+/stk_cd
+/stk_dt_pole_chart_qry/0/trde_qty
+/stk_dt_pole_chart_qry/1/low_pric
+/stk_dt_pole_chart_qry/1/trde_qty
+
+# 문자열이 숫자로 바뀌면
+/stk_dt_pole_chart_qry/0/cur_prc
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/0/dt
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/0/high_pric
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+  + Candle { ts: "2026-12-18", o: 69800.0, h: 70100.0, l: 69600.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/0/low_pric
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+  + Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 70100.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/0/open_pric
+  - Candle { ts: "2026-12-18", o: 69800.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+  + Candle { ts: "2026-12-18", o: 70100.0, h: 70500.0, l: 69600.0, c: 70100.0, v: 0.0 }
+/stk_dt_pole_chart_qry/1/cur_prc
+  - Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+/stk_dt_pole_chart_qry/1/dt
+  - Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+/stk_dt_pole_chart_qry/1/high_pric
+  - Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+  + Candle { ts: "2026-12-17", o: 70300.0, h: 69500.0, l: 69500.0, c: 69500.0, v: 0.0 }
+/stk_dt_pole_chart_qry/1/open_pric
+  - Candle { ts: "2026-12-17", o: 70300.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }
+  + Candle { ts: "2026-12-17", o: 69500.0, h: 70400.0, l: 69500.0, c: 69500.0, v: 0.0 }

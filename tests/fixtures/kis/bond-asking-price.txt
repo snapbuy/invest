@@ -1,0 +1,47 @@
+# 정상
+BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+
+# 필드가 빠지거나 null이면
+/output
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [], bids: [], ask_total: None, bid_total: None, time: "" }
+/output/askp_rsqn1
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [BondLevel { price: 10020.0, qty: 0.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+/output/aspr_acpt_hour
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "" }
+/output/bidp_rsqn1
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 0.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+/output/bond_askp1
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+/output/bond_bidp1
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+/output/seln_ernn_rate1
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: None }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+/output/shnu_ernn_rate1
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: None }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+/output/total_askp_rsqn
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: None, bid_total: Some(300.0), time: "10:15:30" }
+/output/total_bidp_rsqn
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: None, time: "10:15:30" }
+
+# 빠져도 결과가 같은 필드
+/msg1
+/msg_cd
+/output/askp_rsqn2
+/output/bond_askp2
+/output/seln_ernn_rate2
+/rt_cd
+
+# 문자열이 숫자로 바뀌면
+/output/aspr_acpt_hour
+  - BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "10:15:30" }
+  + BondBook { asks: [BondLevel { price: 10020.0, qty: 5000.0, yld: Some(3.65) }], bids: [BondLevel { price: 10010.5, qty: 300.0, yld: Some(3.67) }], ask_total: Some(5000.0), bid_total: Some(300.0), time: "" }

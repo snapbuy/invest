@@ -24,7 +24,7 @@ const DETAIL: [(&str, &str); 7] = [
 ];
 
 /// 응답 `result.records` → 날짜별 순매수 (최신이 먼저). 날짜나 외국인·기관 값이 없는 줄은 건너뜀
-fn parse_days(result: &Value) -> Vec<FlowDay> {
+pub(crate) fn parse_days(result: &Value) -> Vec<FlowDay> {
     let net = |v: &Value| num(&v["netBuyVolume"]);
     let mut days: Vec<FlowDay> = result["records"]
         .as_array()

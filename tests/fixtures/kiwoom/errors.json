@@ -1,0 +1,16 @@
+[
+  {"name": "토큰 무효", "status": 200, "body": {"return_code": 3, "return_msg": "인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}},
+  {"name": "요청 한도 초과", "status": 200, "body": {"return_code": 5, "return_msg": "[1700:허용된 요청 개수를 초과하였습니다]"}},
+  {"name": "HTTP 429로 온 한도 초과", "status": 429, "body": "Too Many Requests"},
+  {"name": "내역 없음", "status": 200, "body": {"return_code": 20, "return_msg": "[2000](571758:조회내역이 없습니다.)"}},
+  {"name": "해외주식 미신청", "status": 200, "body": {"return_code": 20, "return_msg": "해외주식 미신청"}},
+  {"name": "예기치 못한 오류", "status": 200, "body": {"return_code": 1, "return_msg": "[1999:예기치 못한 에러가 발생하였습니다]"}},
+  {"name": "return_code가 문자열", "status": 200, "body": {"return_code": "20", "return_msg": "주문가능금액이 부족합니다"}},
+  {"name": "return_code를 읽을 수 없음", "status": 200, "body": {"return_code": "E20", "return_msg": "주문가능금액이 부족합니다"}},
+  {"name": "return_msg가 없음", "status": 200, "body": {"return_code": 20}},
+  {"name": "거절 필드 이름이 바뀜", "status": 200, "body": {"code": 20, "message": "주문가능금액이 부족합니다"}},
+  {"name": "서버 오류", "status": 500, "body": {"return_code": 1, "return_msg": "처리 중 오류"}},
+  {"name": "HTML 오류 페이지", "status": 502, "body": "<html><body>Bad Gateway</body></html>"},
+  {"name": "성공인데 HTML", "status": 200, "body": "<html><body>점검 중</body></html>"},
+  {"name": "성공인데 빈 본문", "status": 200, "body": ""}
+]

@@ -725,6 +725,9 @@ async fn main() -> Result<()> {
 }
 
 #[cfg(test)]
+#[path = "../tests/support/responses.rs"]
+mod responses;
+#[cfg(test)]
 mod tests {
     use super::*;
 

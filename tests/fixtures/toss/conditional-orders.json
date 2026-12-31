@@ -1,0 +1,37 @@
+{
+  "result": {
+    "conditionalOrders": [
+      {
+        "conditionalOrderId": "mock-cond-1",
+        "type": "OTO",
+        "status": "WATCHING",
+        "symbol": "AAPL",
+        "market": "US",
+        "quantity": "3",
+        "orderType": "LIMIT",
+        "expireDate": "2027-01-15",
+        "first": {
+          "type": "STOP",
+          "status": "WATCHING",
+          "orderSide": "BUY",
+          "triggerPrice": "190",
+          "targetProfitRate": null,
+          "orderPrice": "190",
+          "triggeredOrderId": null
+        },
+        "second": {
+          "type": "PROFIT_RATE",
+          "status": "HOLDING",
+          "orderSide": "SELL",
+          "triggerPrice": null,
+          "targetProfitRate": "10.5",
+          "orderPrice": null,
+          "triggeredOrderId": null
+        },
+        "createdAt": "2026-12-18T22:10:00+09:00"
+      }
+    ],
+    "nextCursor": null,
+    "hasNext": false
+  }
+}

@@ -1,0 +1,105 @@
+# 정상
+Position { symbol: "005930", name: "삼성전자", usd: false, value: 1100000.0 }
+Position { symbol: "AAPL", name: "애플", usd: true, value: 950.0 }
+
+# 필드가 빠지거나 null이면
+/result
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 1100000.0 }
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 950.0 }
+  + 오류 Other: 보유종목 응답에 items가 없습니다
+/result/items
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 1100000.0 }
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 950.0 }
+  + 오류 Other: 보유종목 응답에 items가 없습니다
+/result/items/0/currency
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 1100000.0 }
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 950.0 }
+  + 오류 Other: 005930의 통화를 알 수 없습니다: None
+/result/items/0/name
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 1100000.0 }
+  + Position { symbol: "005930", name: "005930", usd: false, value: 1100000.0 }
+/result/items/0/symbol
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 1100000.0 }
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 950.0 }
+  + 오류 Other: 종목코드 없는 보유종목
+/result/items/1/currency
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 1100000.0 }
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 950.0 }
+  + 오류 Other: AAPL의 통화를 알 수 없습니다: None
+/result/items/1/name
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 950.0 }
+  + Position { symbol: "AAPL", name: "AAPL", usd: true, value: 950.0 }
+/result/items/1/symbol
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 1100000.0 }
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 950.0 }
+  + 오류 Other: 종목코드 없는 보유종목
+
+# 빠져도 결과가 같은 필드
+/result/dailyProfitLoss
+/result/dailyProfitLoss/amount
+/result/dailyProfitLoss/amount/krw
+/result/dailyProfitLoss/amount/usd
+/result/dailyProfitLoss/rate
+/result/items/0/averagePurchasePrice
+/result/items/0/cost
+/result/items/0/cost/commission
+/result/items/0/cost/tax
+/result/items/0/dailyProfitLoss
+/result/items/0/dailyProfitLoss/amount
+/result/items/0/dailyProfitLoss/rate
+/result/items/0/lastPrice
+/result/items/0/marketCountry
+/result/items/0/marketValue
+/result/items/0/marketValue/amount
+/result/items/0/marketValue/amountAfterCost
+/result/items/0/marketValue/purchaseAmount
+/result/items/0/profitLoss
+/result/items/0/profitLoss/amount
+/result/items/0/profitLoss/amountAfterCost
+/result/items/0/profitLoss/rate
+/result/items/0/profitLoss/rateAfterCost
+/result/items/0/quantity
+/result/items/1/averagePurchasePrice
+/result/items/1/cost
+/result/items/1/cost/commission
+/result/items/1/cost/tax
+/result/items/1/dailyProfitLoss
+/result/items/1/dailyProfitLoss/amount
+/result/items/1/dailyProfitLoss/rate
+/result/items/1/lastPrice
+/result/items/1/marketCountry
+/result/items/1/marketValue
+/result/items/1/marketValue/amount
+/result/items/1/marketValue/amountAfterCost
+/result/items/1/marketValue/purchaseAmount
+/result/items/1/profitLoss
+/result/items/1/profitLoss/amount
+/result/items/1/profitLoss/amountAfterCost
+/result/items/1/profitLoss/rate
+/result/items/1/profitLoss/rateAfterCost
+/result/items/1/quantity
+/result/marketValue
+/result/marketValue/amount
+/result/marketValue/amount/krw
+/result/marketValue/amount/usd
+/result/marketValue/amountAfterCost
+/result/marketValue/amountAfterCost/krw
+/result/marketValue/amountAfterCost/usd
+/result/profitLoss
+/result/profitLoss/amount
+/result/profitLoss/amount/krw
+/result/profitLoss/amount/usd
+/result/profitLoss/amountAfterCost
+/result/profitLoss/amountAfterCost/krw
+/result/profitLoss/amountAfterCost/usd
+/result/profitLoss/rate
+/result/profitLoss/rateAfterCost
+/result/totalPurchaseAmount
+/result/totalPurchaseAmount/krw
+/result/totalPurchaseAmount/usd
+
+# 문자열이 숫자로 바뀌면
+/result/items/0/symbol
+  - Position { symbol: "005930", name: "삼성전자", usd: false, value: 1100000.0 }
+  - Position { symbol: "AAPL", name: "애플", usd: true, value: 950.0 }
+  + 오류 Other: 종목코드 없는 보유종목

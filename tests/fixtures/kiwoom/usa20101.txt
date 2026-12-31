@@ -1,0 +1,20 @@
+# 정상
+Quote { name: "애플", last: Some(201.3612), upper: None, us: Some(("ND", "AAPL")) }
+
+# 필드가 빠지거나 null이면
+/cur_prc
+  - Quote { name: "애플", last: Some(201.3612), upper: None, us: Some(("ND", "AAPL")) }
+  + Quote { name: "애플", last: None, upper: None, us: Some(("ND", "AAPL")) }
+/stk_nm
+  - Quote { name: "애플", last: Some(201.3612), upper: None, us: Some(("ND", "AAPL")) }
+  + Quote { name: "", last: Some(201.3612), upper: None, us: Some(("ND", "AAPL")) }
+
+# 빠져도 결과가 같은 필드
+/return_code
+/return_msg
+/stk_cd
+
+# 문자열이 숫자로 바뀌면
+/cur_prc
+  - Quote { name: "애플", last: Some(201.3612), upper: None, us: Some(("ND", "AAPL")) }
+  + Quote { name: "애플", last: None, upper: None, us: Some(("ND", "AAPL")) }

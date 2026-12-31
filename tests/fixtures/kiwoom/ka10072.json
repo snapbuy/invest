@@ -1,0 +1,27 @@
+{
+  "dt_stk_div_rlzt_pl": [
+    {
+      "stk_nm": "삼성전자",
+      "cntr_qty": "1",
+      "buy_uv": "97602.96",
+      "tdy_sel_pl": "59813.04",
+      "stk_cd": "A005930"
+    },
+    {
+      "stk_nm": "SK하이닉스",
+      "cntr_qty": "2",
+      "buy_uv": "1000",
+      "tdy_sel_pl": "-100",
+      "stk_cd": "A000660"
+    },
+    {
+      "stk_nm": "삼성전자",
+      "cntr_qty": "1",
+      "buy_uv": "97602.96",
+      "tdy_sel_pl": "59813.04",
+      "stk_cd": "A005930"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "정상적으로 처리되었습니다"
+}

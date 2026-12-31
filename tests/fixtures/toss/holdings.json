@@ -1,0 +1,44 @@
+{
+  "result": {
+    "totalPurchaseAmount": {"krw": "1000000", "usd": "1000"},
+    "marketValue": {
+      "amount": {"krw": "1100000", "usd": "950"},
+      "amountAfterCost": {"krw": "1097800", "usd": "949.05"}
+    },
+    "profitLoss": {
+      "amount": {"krw": "100000", "usd": "-50"},
+      "amountAfterCost": {"krw": "97800", "usd": "-50.95"},
+      "rate": "0.0125",
+      "rateAfterCost": "0.0112"
+    },
+    "dailyProfitLoss": {"amount": {"krw": "20000", "usd": "5"}, "rate": "0.0112"},
+    "items": [
+      {
+        "symbol": "005930",
+        "name": "삼성전자",
+        "marketCountry": "KR",
+        "currency": "KRW",
+        "quantity": "10",
+        "lastPrice": "110000",
+        "averagePurchasePrice": "100000",
+        "marketValue": {"purchaseAmount": "1000000", "amount": "1100000", "amountAfterCost": "1097800"},
+        "profitLoss": {"amount": "100000", "amountAfterCost": "97800", "rate": "0.1", "rateAfterCost": "0.0978"},
+        "dailyProfitLoss": {"amount": "20000", "rate": "0.0185"},
+        "cost": {"commission": "165", "tax": "2035"}
+      },
+      {
+        "symbol": "AAPL",
+        "name": "애플",
+        "marketCountry": "US",
+        "currency": "USD",
+        "quantity": "5",
+        "lastPrice": "190",
+        "averagePurchasePrice": "200",
+        "marketValue": {"purchaseAmount": "1000", "amount": "950", "amountAfterCost": "949.05"},
+        "profitLoss": {"amount": "-50", "amountAfterCost": "-50.95", "rate": "-0.05", "rateAfterCost": "-0.05095"},
+        "dailyProfitLoss": {"amount": "5", "rate": "0.0053"},
+        "cost": {"commission": "0.95", "tax": null}
+      }
+    ]
+  }
+}

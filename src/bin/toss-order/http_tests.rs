@@ -22,13 +22,13 @@ use crate::{
     sdma::sdma_with,
 };
 
-const TOKEN: &str = "POST /oauth2/token";
+pub(crate) const TOKEN: &str = "POST /oauth2/token";
 const ORDERS: &str = "POST /api/v1/orders";
 const HOLDINGS: &str = "GET /api/v1/holdings";
 const ORDER_1: &str = "GET /api/v1/orders/ord-1";
 const TIMEOUT: Duration = Duration::from_millis(400);
 
-fn token(t: &str) -> Reply {
+pub(crate) fn token(t: &str) -> Reply {
     Reply::json(200, json!({"access_token": t, "expires_in": 3600}))
 }
 
@@ -54,8 +54,8 @@ async fn server() -> MockServer {
 }
 
 /// 테스트 하나가 쓰는 Api. 주문 기록은 테스트마다 빈 폴더에 남긴다
-struct Client {
-    api: Api,
+pub(crate) struct Client {
+    pub api: Api,
     _dir: TempDir,
 }
 
@@ -67,7 +67,7 @@ fn client_with(s: &MockServer, store: Option<TokenStore>) -> Client {
     Client { api: Api::with_base(&s.base, auth, journal, TIMEOUT).unwrap(), _dir: dir }
 }
 
-fn client(s: &MockServer) -> Client {
+pub(crate) fn client(s: &MockServer) -> Client {
     client_with(s, None)
 }
 

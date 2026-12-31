@@ -1,0 +1,28 @@
+# 정상
+Some(Fx { mid: 1400.2, buy: 1405.5, dir: 1, at: "2026-12-18T14:30:00+09:00" })
+
+# 필드가 빠지거나 null이면
+/result
+  - Some(Fx { mid: 1400.2, buy: 1405.5, dir: 1, at: "2026-12-18T14:30:00+09:00" })
+  + None
+/result/midRate
+  - Some(Fx { mid: 1400.2, buy: 1405.5, dir: 1, at: "2026-12-18T14:30:00+09:00" })
+  + Some(Fx { mid: 1405.5, buy: 1405.5, dir: 1, at: "2026-12-18T14:30:00+09:00" })
+/result/rate
+  - Some(Fx { mid: 1400.2, buy: 1405.5, dir: 1, at: "2026-12-18T14:30:00+09:00" })
+  + Some(Fx { mid: 1400.2, buy: 1400.2, dir: 1, at: "2026-12-18T14:30:00+09:00" })
+/result/rateChangeType
+  - Some(Fx { mid: 1400.2, buy: 1405.5, dir: 1, at: "2026-12-18T14:30:00+09:00" })
+  + Some(Fx { mid: 1400.2, buy: 1405.5, dir: 0, at: "2026-12-18T14:30:00+09:00" })
+/result/validFrom
+  - Some(Fx { mid: 1400.2, buy: 1405.5, dir: 1, at: "2026-12-18T14:30:00+09:00" })
+  + Some(Fx { mid: 1400.2, buy: 1405.5, dir: 1, at: "" })
+
+# 빠져도 결과가 같은 필드
+/result/baseCurrency
+/result/basisPoint
+/result/quoteCurrency
+/result/validUntil
+
+# 문자열이 숫자로 바뀌면
+(없음)

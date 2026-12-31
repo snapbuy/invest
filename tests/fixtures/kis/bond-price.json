@@ -1,0 +1,15 @@
+{
+  "rt_cd": "0",
+  "msg_cd": "MCA00000",
+  "msg1": "정상처리 되었습니다.",
+  "output": {
+    "hts_kor_isnm": "국고03250-3606(26-5)",
+    "bond_prpr": "10012.0",
+    "bond_prdy_clpr": "10005.0",
+    "bond_oprc": "10008.0",
+    "bond_hgpr": "10020.0",
+    "bond_lwpr": "10001.5",
+    "ernn_rate": "3.660",
+    "acml_vol": "125000"
+  }
+}

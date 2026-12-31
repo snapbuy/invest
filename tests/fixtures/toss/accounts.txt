@@ -1,0 +1,17 @@
+# 정상
+accountSeq 7
+
+# 필드가 빠지거나 null이면
+/result
+  - accountSeq 7
+  + 오류: 주문 가능한 계좌가 없습니다
+/result/0/accountSeq
+  - accountSeq 7
+  + 오류: 주문 가능한 계좌가 없습니다
+
+# 빠져도 결과가 같은 필드
+/result/0/accountNo
+/result/0/accountType
+
+# 문자열이 숫자로 바뀌면
+(없음)

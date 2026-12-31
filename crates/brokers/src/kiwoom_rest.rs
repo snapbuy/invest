@@ -106,7 +106,7 @@ async fn us_daily(tokens: &TokenManager, exchange: &str, sym: &str, count: usize
 
 /// 키움 일봉 목록 (`ka10081`의 stk_dt_pole_chart_qry, `usa06012`의 result_list) → 봉 (응답 순서 그대로).
 /// 가격 앞의 +/- 부호는 등락 표시라 떼어 낸다
-fn kiwoom_candles(rows: &Value) -> Vec<Candle> {
+pub(crate) fn kiwoom_candles(rows: &Value) -> Vec<Candle> {
     let f = |r: &Value, k: &str| r[k].as_str().and_then(num).map(f64::abs).filter(|v| *v > 0.0);
     rows.as_array()
         .into_iter()

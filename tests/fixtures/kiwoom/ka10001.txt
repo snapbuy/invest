@@ -1,0 +1,26 @@
+# 정상
+Quote { name: "삼성전자", last: Some(70100.0), upper: Some(91600.0), us: None }
+
+# 필드가 빠지거나 null이면
+/cur_prc
+  - Quote { name: "삼성전자", last: Some(70100.0), upper: Some(91600.0), us: None }
+  + Quote { name: "삼성전자", last: None, upper: Some(91600.0), us: None }
+/stk_nm
+  - Quote { name: "삼성전자", last: Some(70100.0), upper: Some(91600.0), us: None }
+  + 오류 Other: 종목을 찾지 못했습니다: 005930
+/upl_pric
+  - Quote { name: "삼성전자", last: Some(70100.0), upper: Some(91600.0), us: None }
+  + Quote { name: "삼성전자", last: Some(70100.0), upper: None, us: None }
+
+# 빠져도 결과가 같은 필드
+/return_code
+/return_msg
+/stk_cd
+
+# 문자열이 숫자로 바뀌면
+/cur_prc
+  - Quote { name: "삼성전자", last: Some(70100.0), upper: Some(91600.0), us: None }
+  + Quote { name: "삼성전자", last: None, upper: Some(91600.0), us: None }
+/upl_pric
+  - Quote { name: "삼성전자", last: Some(70100.0), upper: Some(91600.0), us: None }
+  + Quote { name: "삼성전자", last: Some(70100.0), upper: None, us: None }

@@ -1,0 +1,54 @@
+{
+  "result": {
+    "orders": [
+      {
+        "orderId": "mock-order-2",
+        "symbol": "AAPL",
+        "side": "BUY",
+        "orderType": "LIMIT",
+        "timeInForce": "DAY",
+        "status": "PARTIAL_FILLED",
+        "price": "190.5",
+        "quantity": "10",
+        "orderAmount": null,
+        "currency": "USD",
+        "orderedAt": "2026-12-18T23:40:00+09:00",
+        "canceledAt": null,
+        "execution": {
+          "filledQuantity": "4",
+          "averageFilledPrice": "189.9",
+          "filledAmount": "759.6",
+          "commission": "0.76",
+          "tax": "0",
+          "filledAt": "2026-12-18T23:41:10+09:00",
+          "settlementDate": "2026-12-22"
+        }
+      },
+      {
+        "orderId": "mock-order-1",
+        "symbol": "005930",
+        "side": "SELL",
+        "orderType": "MARKET",
+        "timeInForce": "DAY",
+        "status": "PENDING",
+        "price": null,
+        "quantity": "3",
+        "orderAmount": null,
+        "currency": "KRW",
+        "orderedAt": "2026-12-18T10:00:00+09:00",
+        "canceledAt": null,
+        "execution": {
+          "filledQuantity": "0",
+          "averageFilledPrice": null,
+          "filledAmount": null,
+          "commission": null,
+          "tax": null,
+          "filledAt": null,
+          "settlementDate": null
+        }
+      }
+    ],
+    "nextCursor": "mock-cursor",
+    "hasNext": true
+  }
+}

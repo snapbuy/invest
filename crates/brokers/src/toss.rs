@@ -59,21 +59,32 @@ pub async fn api_get_token_with(
 ) -> Result<Value> {
     with_retry(Retry { not_found: opts.retry_404, ..Retry::READ }, || async {
         pace(path).await;
-        let mut req = http.get(format!("{API_BASE}{path}")).query(query).bearer_auth(token);
-        if let Some(seq) = opts.account {
-            req = req.header("X-Tossinvest-Account", seq.to_string());
-        }
-        let resp = req.send().await.with_context(|| format!("{path} 요청 실패"))?;
-        if !resp.status().is_success() {
-            let mut e = ApiError::from_response(Provider::Toss, path, resp).await;
-            e.body = redact(&e.body, &[token]);
-            return Err(e.into());
-        }
-        let v: Value =
-            serde_json::from_str(&read_body(resp).await).with_context(|| format!("{path} 응답 파싱 실패"))?;
-        Ok(strip_control(v)["result"].take())
+        get_once(http, API_BASE, token, path, query, opts.account).await
     })
     .await
+}
+
+/// GET 한 번 (재시도 없음). 성공하면 본문의 `result`
+pub(crate) async fn get_once(
+    http: &reqwest::Client,
+    base: &str,
+    token: &str,
+    path: &str,
+    query: &[(&str, &str)],
+    account: Option<i64>,
+) -> Result<Value> {
+    let mut req = http.get(format!("{base}{path}")).query(query).bearer_auth(token);
+    if let Some(seq) = account {
+        req = req.header("X-Tossinvest-Account", seq.to_string());
+    }
+    let resp = req.send().await.with_context(|| format!("{path} 요청 실패"))?;
+    if !resp.status().is_success() {
+        let mut e = ApiError::from_response(Provider::Toss, path, resp).await;
+        e.body = redact(&e.body, &[token]);
+        return Err(e.into());
+    }
+    let v: Value = serde_json::from_str(&read_body(resp).await).with_context(|| format!("{path} 응답 파싱 실패"))?;
+    Ok(strip_control(v)["result"].take())
 }
 
 /// 유효한 토큰으로 `f`를 실행한다. 401이면 토큰을 새로 받아 한 번 더 실행한다.

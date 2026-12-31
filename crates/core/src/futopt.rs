@@ -1,4 +1,4 @@
-//! 코스피200 선물·옵션 자료형, 주간·야간 장 구분, 종목 고르기 규칙
+//! 국내 선물·옵션 자료형, 주간·야간 장 구분, 종목 고르기 규칙
 
 use crate::date::{civil, days_from_civil};
 
@@ -10,13 +10,56 @@ pub enum Kind {
     Put,
 }
 
+/// 상품. 위클리는 옵션만, 주식(ETF 포함)은 주간장만 있다
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Product {
+    #[default]
+    Kospi200,
+    Mini,
+    Weekly,
+    Kosdaq150,
+    KosdaqWeekly,
+    Stock,
+}
+
+impl Product {
+    /// 화면에 적는 이름. 주식은 종목마다 다르다
+    pub fn name(self) -> &'static str {
+        match self {
+            Product::Kospi200 => "코스피200",
+            Product::Mini => "코스피200 미니",
+            Product::Weekly => "코스피200 위클리",
+            Product::Kosdaq150 => "코스닥150",
+            Product::KosdaqWeekly => "코스닥150 위클리",
+            Product::Stock => "주식",
+        }
+    }
+
+    pub fn is_weekly(self) -> bool {
+        matches!(self, Product::Weekly | Product::KosdaqWeekly)
+    }
+
+    /// 옵션 행사가를 현재가에 맞출 때 보는 선물
+    pub fn reference(self) -> Product {
+        match self {
+            Product::Mini | Product::Weekly => Product::Kospi200,
+            Product::KosdaqWeekly => Product::Kosdaq150,
+            p => p,
+        }
+    }
+}
+
 /// 선물·옵션 한 종목. 주간과 야간의 종목코드는 같다
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Contract {
     /// 단축코드 (A01703, B01701800)
     pub code: String,
     pub kind: Kind,
-    /// 만기 연월 "202703"
+    pub product: Product,
+    /// 기초자산 코드와 이름 (005930, 삼성전자)
+    pub under: String,
+    pub under_name: String,
+    /// 만기 연월 "202703". 위클리는 주차와 요일(월 M, 목 T)을 붙인 "202701W1M"
     pub month: String,
     /// 옵션 행사가. 선물은 0
     pub strike: f64,
@@ -134,11 +177,22 @@ pub fn trade_day(now: i64) -> i64 {
 
 // ───────────────────────── 종목 고르기 ─────────────────────────
 
-/// 만기일: 그 달의 둘째 목요일. 휴일이라 앞당겨지는 달은 모른다
+/// 만기일: 그 달의 둘째 목요일, 위클리는 적힌 주차의 월요일이나 목요일. 휴일이라 앞당겨지는 때는 모른다
 fn expiry(month: &str) -> Option<i64> {
     let first = days_from_civil(month.get(..4)?.parse().ok()?, month.get(4..6)?.parse().ok()?, 1);
+    let (week, want) = match week(month) {
+        Some((n, monday)) => (n, if monday { 1 } else { 4 }),
+        None => (2, 4),
+    };
     let dow = (first + 4).rem_euclid(7);
-    Some(first + (4 - dow).rem_euclid(7) + 7)
+    Some(first + (want - dow).rem_euclid(7) + 7 * (i64::from(week) - 1))
+}
+
+/// 위클리 월물의 주차와 월요일 만기인지
+pub fn week(month: &str) -> Option<(u32, bool)> {
+    let w = month.get(6..)?.strip_prefix('W')?;
+    let (n, day) = w.split_at_checked(1)?;
+    Some((n.parse().ok().filter(|n| (1..=5).contains(n))?, day == "M"))
 }
 
 /// 만기가 지나지 않은 월물, 가까운 순
@@ -148,7 +202,7 @@ pub fn months(all: &[Contract], option: bool, day: i64) -> Vec<String> {
         .filter(|c| (c.kind != Kind::Future) == option && expiry(&c.month).is_some_and(|e| e >= day))
         .map(|c| c.month.clone())
         .collect();
-    v.sort();
+    v.sort_by_cached_key(|m| (expiry(m), m.clone()));
     v.dedup();
     v
 }
@@ -160,10 +214,24 @@ pub enum MonthWord {
     Exact(i64, u32),
     /// "3", "3월": 다음에 오는 그 달
     Next(u32),
+    /// "W2", "2주", "2701W2": 위클리의 주차. 연월이 없으면 가장 가까운 것
+    Week(Option<(i64, u32)>, u32),
 }
 
 /// 월물이 아니면 None. 네 자리는 앞 두 자리가 24~49(연도)일 때만 월물로 본다
 pub fn month_word(w: &str) -> Option<MonthWord> {
+    let week = |s: &str| s.parse::<u32>().ok().filter(|n| s.len() == 1 && (1..=5).contains(n));
+    if let Some(n) = w.strip_suffix('주') {
+        return Some(MonthWord::Week(None, week(n)?));
+    }
+    if let Some((ym, n)) = w.split_once(['W', 'w']) {
+        let ym = match (ym, month_word(ym)) {
+            ("", _) => None,
+            (_, Some(MonthWord::Exact(y, m))) => Some((y, m)),
+            _ => return None,
+        };
+        return Some(MonthWord::Week(ym, week(n)?));
+    }
     let n: i64 = w.strip_suffix('월').unwrap_or(w).parse().ok()?;
     let (y, m) = match w.len() {
         6 if (2024..2050).contains(&(n / 100)) => (n / 100, n % 100),
@@ -176,9 +244,11 @@ pub fn month_word(w: &str) -> Option<MonthWord> {
 
 /// `months`(가까운 순)에서 그 월물
 pub fn find_month(months: &[String], w: MonthWord) -> Option<&String> {
+    let exact = |m: &str, y: i64, n: u32| m.starts_with(&format!("{y:04}{n:02}"));
     months.iter().find(|m| match w {
-        MonthWord::Exact(y, n) => **m == format!("{y:04}{n:02}"),
-        MonthWord::Next(n) => m.ends_with(&format!("{n:02}")),
+        MonthWord::Exact(y, n) => exact(m, y, n),
+        MonthWord::Next(n) => m.get(4..6) == Some(&format!("{n:02}")),
+        MonthWord::Week(ym, n) => week(m).is_some_and(|(k, _)| k == n) && ym.is_none_or(|(y, mo)| exact(m, y, mo)),
     })
 }
 
@@ -201,6 +271,23 @@ pub fn nearest(strikes: &[f64], price: f64) -> Option<f64> {
 pub fn find_strike(strikes: &[f64], want: f64) -> Option<f64> {
     let exact = strikes.iter().find(|s| (**s - want).abs() < 0.001);
     exact.or_else(|| strikes.iter().find(|s| want.fract() == 0.0 && s.trunc() == want)).copied()
+}
+
+/// 적은 말에 맞는 기초자산의 코드: 종목코드나 이름(띄어쓰기와 대소문자는 보지 않음)이 같은 것, 없으면 이름에 그 말이 든 것 하나.
+/// 고르지 못하면 맞는 후보의 (코드, 이름)
+pub fn find_under(all: &[Contract], word: &str) -> Result<String, Vec<(String, String)>> {
+    let key = |s: &str| s.split_whitespace().collect::<String>().to_uppercase();
+    let want = key(word);
+    let mut unders: Vec<(&str, &str)> = all.iter().map(|c| (c.under.as_str(), c.under_name.as_str())).collect();
+    unders.sort_unstable();
+    unders.dedup();
+    if let Some((code, _)) = unders.iter().find(|(code, name)| *code == want || key(name) == want) {
+        return Ok(code.to_string());
+    }
+    match unders.iter().filter(|(_, name)| key(name).contains(&want)).collect::<Vec<_>>()[..] {
+        [(code, _)] => Ok(code.to_string()),
+        ref many => Err(many.iter().map(|(c, n)| (c.to_string(), n.to_string())).collect()),
+    }
 }
 
 /// 유닉스 일수 → "20270114"
@@ -264,6 +351,39 @@ mod tests {
         for strike in ["800", "1205", "802.5", "13", "0", "2713", "월", "-3"] {
             assert_eq!(month_word(strike), None, "{strike}");
         }
+    }
+
+    #[test]
+    fn weeklies_sort_by_expiry_and_answer_to_weeks() {
+        let of = |m: &str| c(Kind::Call, m, 800.0);
+        // 2027년 1월의 첫 월요일은 4일, 첫 목요일은 7일
+        let all = [of("202701W1T"), of("202701W1M"), of("202612W5T"), of("202701W3M")];
+        let day = |d| days_from_civil(2027, 1, d);
+        assert_eq!(expiry("202612W5T"), Some(days_from_civil(2026, 12, 31)));
+        let ms = months(&all, true, day(4));
+        assert_eq!(ms, ["202701W1M", "202701W1T", "202701W3M"]);
+        assert_eq!(months(&all, true, day(5))[0], "202701W1T");
+        let go = |w| month_word(w).and_then(|w| find_month(&ms, w)).map(String::as_str);
+        assert_eq!([go("w1"), go("3주"), go("2701W3")], [Some("202701W1M"), Some("202701W3M"), Some("202701W3M")]);
+        assert_eq!([go("1월"), go("W5"), go("2702W1")], [Some("202701W1M"), None, None]);
+        for bad in ["W", "W0", "W12", "13W1", "주", "3W1"] {
+            assert_eq!(month_word(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn stocks_are_found_by_code_or_name() {
+        let of =
+            |code: &str, name: &str| Contract { under: code.into(), under_name: name.into(), ..Default::default() };
+        let all =
+            [of("005930", "삼성전자"), of("009150", "삼성전기"), of("000660", "SK하이닉스"), of("005930", "삼성전자")];
+        let ok = |w: &str| find_under(&all, w).ok();
+        assert_eq!(
+            [ok("005930"), ok("sk 하이닉스"), ok("하이닉스")].map(|x| x.unwrap()),
+            ["005930", "000660", "000660"]
+        );
+        assert_eq!(find_under(&all, "삼성").unwrap_err().len(), 2);
+        assert_eq!(find_under(&all, "없음"), Err(vec![]));
     }
 
     #[test]

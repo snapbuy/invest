@@ -1,10 +1,11 @@
-//! 코스피200 선물·옵션 실시간 호가와 체결 (웹소켓)
+//! 국내 선물·옵션 실시간 호가와 체결 (웹소켓)
 //!
 //! - 접속할 때마다 접속키를 새로 받는다. 새 키를 받으면 앞서 받은 키로는 접속할 수 없기 때문이다
 //! - 등록 한도가 작아(2027-01-01에 재 보니 앱키 하나에 3건) 한도를 넘은 호가와 체결은 조회로 채운다
+//! - 없는 종목코드를 등록해도 성공이라고 답하므로, 첫 자료가 올 때까지는 등록된 것도 가끔 조회한다
 //! - 시세는 `0|TR|건수|값^값^…`으로, 등록 결과와 연결 확인(PINGPONG)은 JSON으로 온다
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -14,9 +15,9 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
-use tossinvest_core::futopt::{Book, Contract, Kind, Level, Quote, Session};
+use tossinvest_core::futopt::{Book, Contract, Kind, Level, Product, Quote, Session};
 
-use super::futopt::signed;
+use super::futopt::{delta, signed, volatility};
 use super::{hms, Kis};
 
 /// 한국투자증권은 웹소켓을 암호화하지 않은 주소로만 안내한다
@@ -29,6 +30,8 @@ const MAX_WAIT: Duration = Duration::from_secs(30);
 const STABLE: Duration = Duration::from_secs(60);
 /// 실시간으로 받지 못하는 값을 조회하는 간격
 const POLL: Duration = Duration::from_secs(2);
+/// 등록은 됐지만 자료가 아직 오지 않은 것은 이 횟수마다 한 번만 조회한다
+const SILENT_ROUNDS: usize = 5;
 /// 등록 한도 초과
 const OVER_LIMIT: &str = "OPSP0008";
 /// 같은 앱키가 이미 접속 중
@@ -62,8 +65,8 @@ impl Drop for Live {
     }
 }
 
-/// 등록된 (TR, 종목코드). 여기 없는 것은 조회로 채운다
-type Accepted = Mutex<HashSet<(String, String)>>;
+/// 등록된 (TR, 종목코드)와 자료가 온 적이 있는지. 여기 없는 것은 조회로 채운다
+type Accepted = Mutex<HashMap<(String, String), bool>>;
 
 /// 등록할 한 건
 #[derive(Clone)]
@@ -80,7 +83,7 @@ impl Live {
 
     fn start_at(kis: &Kis, url: String, contracts: &[Contract], session: Session) -> Self {
         // 한도를 넘으면 뒤에 보낸 것이 거절되므로 호가를 모두 먼저 등록한다
-        let sub = |c: &Contract, i: usize| Sub { tr: trs(c.kind, session)[i], contract: c.clone(), book: i == 0 };
+        let sub = |c: &Contract, i: usize| Sub { tr: trs(c, session)[i], contract: c.clone(), book: i == 0 };
         let subs: Vec<Sub> =
             [0, 1].iter().flat_map(|i| contracts.iter().map(move |c| (c, *i))).map(|(c, i)| sub(c, i)).collect();
         let (tx, rx) = mpsc::unbounded_channel();
@@ -102,7 +105,7 @@ impl Live {
     }
 }
 
-fn lock(a: &Accepted) -> std::sync::MutexGuard<'_, HashSet<(String, String)>> {
+fn lock(a: &Accepted) -> std::sync::MutexGuard<'_, HashMap<(String, String), bool>> {
     a.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -129,12 +132,14 @@ async fn stay_connected(kis: &Kis, url: &str, subs: &[Sub], accepted: &Accepted,
 
 /// 실시간으로 등록되지 않은 호가와 현재가를 되풀이해 조회한다. 등록 한도를 넘은 종목과 연결이 끊긴 동안을 채운다
 async fn poll(mut kis: Kis, subs: &[Sub], session: Session, accepted: &Accepted, tx: &mpsc::UnboundedSender<Event>) {
-    loop {
+    for round in 1.. {
         tokio::time::sleep(POLL).await;
         for s in subs {
-            let live = |a: &Accepted| lock(a).contains(&(s.tr.to_string(), s.contract.code.clone()));
-            if live(accepted) {
-                continue;
+            let state = || lock(accepted).get(&(s.tr.to_string(), s.contract.code.clone())).copied();
+            match state() {
+                Some(true) => continue,
+                Some(false) if round % SILENT_ROUNDS != 0 => continue,
+                _ => {}
             }
             let code = s.contract.code.clone();
             let got = if s.book {
@@ -142,8 +147,8 @@ async fn poll(mut kis: Kis, subs: &[Sub], session: Session, accepted: &Accepted,
             } else {
                 kis.fo_quote(&s.contract, session).await.map(|q| Event::Trade(code.clone(), q))
             };
-            // 조회하는 사이에 등록됐으면 실시간 값이 더 새것이다
-            if live(accepted) {
+            // 조회하는 사이에 실시간 자료가 왔으면 그 값이 더 새것이다
+            if state() == Some(true) {
                 continue;
             }
             if tx.send(got.unwrap_or_else(|e| Event::Failed(code, format!("{e:#}")))).is_err() {
@@ -154,12 +159,14 @@ async fn poll(mut kis: Kis, subs: &[Sub], session: Session, accepted: &Accepted,
 }
 
 /// 호가와 체결의 TR
-fn trs(kind: Kind, session: Session) -> [&'static str; 2] {
-    match (kind == Kind::Future, session) {
-        (true, Session::Day) => ["H0IFASP0", "H0IFCNT0"],
-        (true, Session::Night) => ["H0MFASP0", "H0MFCNT0"],
-        (false, Session::Day) => ["H0IOASP0", "H0IOCNT0"],
-        (false, Session::Night) => ["H0EUASP0", "H0EUCNT0"],
+fn trs(c: &Contract, session: Session) -> [&'static str; 2] {
+    match (c.product == Product::Stock, c.kind == Kind::Future, session) {
+        (true, true, _) => ["H0ZFASP0", "H0ZFCNT0"],
+        (true, false, _) => ["H0ZOASP0", "H0ZOCNT0"],
+        (false, true, Session::Day) => ["H0IFASP0", "H0IFCNT0"],
+        (false, true, Session::Night) => ["H0MFASP0", "H0MFCNT0"],
+        (false, false, Session::Day) => ["H0IOASP0", "H0IOCNT0"],
+        (false, false, Session::Night) => ["H0EUASP0", "H0EUCNT0"],
     }
 }
 
@@ -196,7 +203,11 @@ async fn connection(
             Ok(Some(Ok(_))) => continue,
         };
         if text.starts_with(['0', '1']) {
+            let tr = text.split('|').nth(1).unwrap_or("");
             for e in parse_real(&text) {
+                if let Event::Book(code, _) | Event::Trade(code, _) = &e {
+                    lock(accepted).insert((tr.to_string(), code.clone()), true);
+                }
                 if tx.send(e).is_err() {
                     return Ok(());
                 }
@@ -210,7 +221,7 @@ async fn connection(
         }
         let (body, name) = (&v["body"], |k: &str| v["header"][k].as_str().unwrap_or("").to_string());
         if body["rt_cd"] == "0" {
-            lock(accepted).insert((name("tr_id"), name("tr_key")));
+            lock(accepted).entry((name("tr_id"), name("tr_key"))).or_insert(false);
         }
         if body["msg_cd"] == OVER_LIMIT {
             over += 1;
@@ -246,9 +257,11 @@ fn parse_real(text: &str) -> Vec<Event> {
     let f: Vec<&str> = data.split('^').collect();
     let size = f.len() / n.parse::<usize>().unwrap_or(1).max(1);
     let parse: fn(&[&str]) -> Option<Event> = match tr {
-        "H0IFASP0" | "H0MFASP0" | "H0IOASP0" | "H0EUASP0" => book,
+        "H0IFASP0" | "H0MFASP0" | "H0IOASP0" | "H0EUASP0" | "H0ZOASP0" => index_book,
+        "H0ZFASP0" => stock_future_book,
         "H0IFCNT0" | "H0MFCNT0" => future_trade,
-        "H0IOCNT0" | "H0EUCNT0" => option_trade,
+        "H0ZFCNT0" => stock_future_trade,
+        "H0IOCNT0" | "H0EUCNT0" | "H0ZOCNT0" => option_trade,
         _ => return Vec::new(),
     };
     f.chunks_exact(size.max(1)).filter_map(parse).collect()
@@ -266,9 +279,21 @@ fn time(s: &str) -> String {
     hms(&Value::from(s))
 }
 
-/// 코드, 시각, 매도가 5, 매수가 5, 매도 건수 5, 매수 건수 5, 매도 잔량 5, 매수 잔량 5, 총건수 2, 총잔량 2, 증감 2
-fn book(f: &[&str]) -> Option<Event> {
-    if f.len() < 36 {
+/// 코드, 시각, 매도가 5, 매수가 5, 매도 건수 5, 매수 건수 5, 매도 잔량 5, 매수 잔량 5, 총건수 2, 총잔량 2, 증감 2.
+/// 주식옵션은 이 뒤에 6~10호가가 더 온다
+fn index_book(f: &[&str]) -> Option<Event> {
+    book(f, [2, 7, 22, 27, 34])
+}
+
+/// 코드, 시각, 매도가 10, 매수가 10, 매도 건수 10, 매수 건수 10, 매도 잔량 10, 매수 잔량 10, 총건수 2, 총잔량 2, 증감 2.
+/// 조회로는 5호가까지만 와서 화면이 오락가락하지 않게 5호가만 쓴다
+fn stock_future_book(f: &[&str]) -> Option<Event> {
+    book(f, [2, 12, 42, 52, 64])
+}
+
+/// 매도가, 매수가, 매도 잔량, 매수 잔량, 총잔량이 시작하는 칸
+fn book(f: &[&str], [ask, bid, ask_qty, bid_qty, total]: [usize; 5]) -> Option<Event> {
+    if f.len() < total + 2 {
         return None;
     }
     let side = |price: usize, qty: usize| {
@@ -276,7 +301,13 @@ fn book(f: &[&str]) -> Option<Event> {
             .filter_map(|i| Some(Level { price: positive(f[price + i])?, qty: n(f[qty + i]).unwrap_or(0.0) }))
             .collect()
     };
-    let b = Book { asks: side(2, 22), bids: side(7, 27), ask_total: n(f[34]), bid_total: n(f[35]), time: time(f[1]) };
+    let b = Book {
+        asks: side(ask, ask_qty),
+        bids: side(bid, bid_qty),
+        ask_total: n(f[total]),
+        bid_total: n(f[total + 1]),
+        time: time(f[1]),
+    };
     Some(Event::Book(f[0].trim().into(), b))
 }
 
@@ -286,6 +317,14 @@ fn future_trade(f: &[&str]) -> Option<Event> {
         return None;
     }
     trade(f, [5, 2, 3, 4], 18, None)
+}
+
+/// 코드, 시각, 현재가, 부호, 대비, 등락률, 시, 고, 저, 체결량, 거래량, …, 18 미결제약정
+fn stock_future_trade(f: &[&str]) -> Option<Event> {
+    if f.len() < 19 {
+        return None;
+    }
+    trade(f, [2, 4, 3, 5], 18, None)
 }
 
 /// 코드, 시각, 현재가, 부호, 대비, 등락률, 시, 고, 저, 체결량, 거래량, …, 13 미결제약정, 28 델타, 33 내재변동성
@@ -302,7 +341,6 @@ fn trade(
     oi: usize,
     greeks: Option<(usize, usize)>,
 ) -> Option<Event> {
-    let greek = |i: usize| n(f[i]).filter(|x| *x != 0.0);
     let q = Quote {
         price: Some(positive(f[price])?),
         change: signed(n(f[change]), f[sign]),
@@ -314,8 +352,8 @@ fn trade(
         last_qty: positive(f[9]),
         time: time(f[1]),
         open_interest: n(f[oi]),
-        delta: greeks.and_then(|(d, _)| greek(d)),
-        iv: greeks.and_then(|(_, v)| greek(v)),
+        delta: delta(greeks.and_then(|(d, _)| n(f[d]))),
+        iv: volatility(greeks.and_then(|(_, v)| n(f[v]))),
     };
     Some(Event::Trade(f[0].trim().into(), q))
 }
@@ -392,6 +430,36 @@ mod tests {
         let q = one("H0EUCNT0", &opt);
         assert_eq!((q.price, q.change, q.open_interest), (Some(3.15), Some(0.25), Some(900.0)));
         assert_eq!((q.delta, q.iv), (Some(0.51), Some(18.2)));
+    }
+
+    #[test]
+    fn stock_products_have_their_own_layout() {
+        let real = |tr: &str, r: String| parse_real(&format!("0|{tr}|001|{r}")).pop();
+        let at = [
+            (0, "A11701"),
+            (1, "101530"),
+            (2, "176100"),
+            (12, "176000"),
+            (42, "11"),
+            (52, "9"),
+            (64, "90"),
+            (65, "80"),
+        ];
+        let Some(Event::Book(_, b)) = real("H0ZFASP0", row(68, &at)) else { panic!() };
+        assert_eq!((b.asks[0], b.bids[0]), (Level { price: 176100.0, qty: 11.0 }, Level { price: 176000.0, qty: 9.0 }));
+        assert_eq!((b.ask_total, b.bid_total), (Some(90.0), Some(80.0)));
+        // 주식옵션은 지수옵션과 같은 배치 뒤에 6~10호가가 붙는다
+        let mut long = book_row("B11701086", "5900");
+        long.push_str(&"^1".repeat(30));
+        assert!(
+            matches!(real("H0ZOASP0", long), Some(Event::Book(_, b)) if b.asks[0].price == 5900.0 && b.asks.len() == 1)
+        );
+        let at = [(0, "A11701"), (2, "176000"), (3, "5"), (4, "-5500"), (5, "-3.03"), (9, "3"), (10, "100"), (18, "7")];
+        let Some(Event::Trade(_, q)) = real("H0ZFCNT0", row(49, &at)) else { panic!() };
+        assert_eq!((q.price, q.change, q.open_interest), (Some(176000.0), Some(-5500.0), Some(7.0)));
+        let c = |kind| Contract { product: Product::Stock, kind, ..Default::default() };
+        assert_eq!(trs(&c(Kind::Future), Session::Day), ["H0ZFASP0", "H0ZFCNT0"]);
+        assert_eq!(trs(&c(Kind::Put), Session::Day), ["H0ZOASP0", "H0ZOCNT0"]);
     }
 
     /// 등록 확인 → PINGPONG 되돌리기 → 호가 → 끊긴 뒤 새 접속키로 다시 등록

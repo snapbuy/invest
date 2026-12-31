@@ -29,7 +29,7 @@ fn now() -> i64 {
 
 pub async fn run(o: Opts, keys: (String, String)) -> Result<()> {
     let http = tossinvest_core::http::client(tossinvest_core::http::READ_TIMEOUT)?;
-    let mut kis = Kis::new(http.clone(), keys.clone());
+    let mut kis = Kis::new(http.clone(), keys);
     kis.login().await?;
     let live = is_live(&o);
     let mut started = false;
@@ -69,15 +69,15 @@ pub async fn run(o: Opts, keys: (String, String)) -> Result<()> {
         if !std::mem::replace(&mut started, true) {
             print!("\x1b[2J\x1b[?25l");
         }
-        watch(&o, &mut kis, Kis::new(http.clone(), keys.clone()), &mut views, session).await;
+        watch(&o, &kis, &mut views, session).await;
     }
 }
 
 /// 볼 장이 바뀔 때까지 실시간으로 그린다
-async fn watch(o: &Opts, kis: &mut Kis, socket: Kis, views: &mut [View], session: Session) {
+async fn watch(o: &Opts, kis: &Kis, views: &mut [View], session: Session) {
     let contracts: Vec<Contract> = views.iter().map(|v| v.contract.clone()).collect();
-    let mut feed = Live::start(socket, &contracts, session);
-    let (mut status, mut notice, mut dropped) = ("실시간 연결 중".to_string(), String::new(), false);
+    let mut feed = Live::start(kis, &contracts, session);
+    let (mut status, mut notice) = ("실시간 연결 중".to_string(), String::new());
     let mut tick = interval(FRAME);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -95,16 +95,18 @@ async fn watch(o: &Opts, kis: &mut Kis, socket: Kis, views: &mut [View], session
                 Some(Event::Connected) => {
                     status = "실시간 연결됨".into();
                     notice.clear();
-                    // 끊긴 동안 놓친 값을 채운다
-                    if std::mem::take(&mut dropped) {
-                        refresh(kis, views, session).await;
-                    }
                 }
                 Some(Event::Down(why, wait)) => {
-                    dropped = true;
-                    status = format!("실시간 끊김, {}초 뒤 다시 연결: {why}", wait.as_secs());
+                    notice.clear();
+                    status = format!("실시간 끊김, 조회로 갱신 중 ({}초 뒤 다시 연결): {why}", wait.as_secs());
                 }
                 Some(Event::Notice(m)) => notice = m,
+                Some(Event::Polling(n)) => notice = format!("한투 실시간 한도를 넘은 {n}건은 2초마다 조회"),
+                Some(Event::Failed(code, why)) => {
+                    if let Some(v) = views.iter_mut().find(|v| v.contract.code == code) {
+                        v.error = Some(why);
+                    }
+                }
                 Some(Event::Book(code, b)) => {
                     if let Some(v) = views.iter_mut().find(|v| v.contract.code == code) {
                         v.book = b;

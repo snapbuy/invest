@@ -1,8 +1,11 @@
 //! 코스피200 선물·옵션 실시간 호가와 체결 (웹소켓)
 //!
 //! - 접속할 때마다 접속키를 새로 받는다. 새 키를 받으면 앞서 받은 키로는 접속할 수 없기 때문이다
+//! - 등록 한도가 작아(2027-01-01에 재 보니 앱키 하나에 3건) 한도를 넘은 호가와 체결은 조회로 채운다
 //! - 시세는 `0|TR|건수|값^값^…`으로, 등록 결과와 연결 확인(PINGPONG)은 JSON으로 온다
 
+use std::collections::HashSet;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -24,6 +27,10 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_WAIT: Duration = Duration::from_secs(30);
 /// 이만큼 이어졌던 연결이 끊기면 처음 간격부터 다시 잡는다
 const STABLE: Duration = Duration::from_secs(60);
+/// 실시간으로 받지 못하는 값을 조회하는 간격
+const POLL: Duration = Duration::from_secs(2);
+/// 등록 한도 초과
+const OVER_LIMIT: &str = "OPSP0008";
 /// 같은 앱키가 이미 접속 중
 const IN_USE: &str = "OPSP8996";
 
@@ -35,6 +42,10 @@ pub enum Event {
     Down(String, Duration),
     /// 종목 등록 거절 등 연결은 이어지는 문제
     Notice(String),
+    /// 등록 한도를 넘어 조회로 채우는 호가·체결 건수
+    Polling(usize),
+    /// 그 종목을 조회하지 못한 이유
+    Failed(String, String),
     Book(String, Book),
     Trade(String, Quote),
 }
@@ -51,32 +62,35 @@ impl Drop for Live {
     }
 }
 
+/// 등록된 (TR, 종목코드). 여기 없는 것은 조회로 채운다
+type Accepted = Mutex<HashSet<(String, String)>>;
+
+/// 등록할 한 건
+#[derive(Clone)]
+struct Sub {
+    tr: &'static str,
+    contract: Contract,
+    book: bool,
+}
+
 impl Live {
-    pub fn start(kis: Kis, contracts: &[Contract], session: Session) -> Self {
+    pub fn start(kis: &Kis, contracts: &[Contract], session: Session) -> Self {
         Self::start_at(kis, URL.into(), contracts, session)
     }
 
-    fn start_at(kis: Kis, url: String, contracts: &[Contract], session: Session) -> Self {
-        let subs: Vec<(&str, String)> =
-            contracts.iter().flat_map(|c| trs(c.kind, session).map(|tr| (tr, c.code.clone()))).collect();
+    fn start_at(kis: &Kis, url: String, contracts: &[Contract], session: Session) -> Self {
+        // 한도를 넘으면 뒤에 보낸 것이 거절되므로 호가를 모두 먼저 등록한다
+        let sub = |c: &Contract, i: usize| Sub { tr: trs(c.kind, session)[i], contract: c.clone(), book: i == 0 };
+        let subs: Vec<Sub> =
+            [0, 1].iter().flat_map(|i| contracts.iter().map(move |c| (c, *i))).map(|(c, i)| sub(c, i)).collect();
         let (tx, rx) = mpsc::unbounded_channel();
+        let (socket, rest) = (kis.twin(), kis.twin());
         let task = tokio::spawn(async move {
-            let mut wait = Duration::from_secs(1);
-            loop {
-                let began = Instant::now();
-                let Err(e) = connection(&kis, &url, &subs, &tx).await else { return };
-                if began.elapsed() > STABLE {
-                    wait = Duration::from_secs(1);
-                }
-                let why = format!("{e:#}");
-                if why.contains(IN_USE) {
-                    wait = MAX_WAIT;
-                }
-                if tx.send(Event::Down(why, wait)).is_err() {
-                    return;
-                }
-                tokio::time::sleep(wait).await;
-                wait = (wait * 2).min(MAX_WAIT);
+            let accepted = Accepted::default();
+            // 받는 쪽이 사라지면 둘 중 하나가 먼저 끝난다
+            tokio::select! {
+                () = stay_connected(&socket, &url, &subs, &accepted, &tx) => {}
+                () = poll(rest, &subs, session, &accepted, &tx) => {}
             }
         });
         Self { rx, task }
@@ -85,6 +99,57 @@ impl Live {
     /// 다음 소식. `select!`에서 취소해도 잃지 않는다
     pub async fn next(&mut self) -> Option<Event> {
         self.rx.recv().await
+    }
+}
+
+fn lock(a: &Accepted) -> std::sync::MutexGuard<'_, HashSet<(String, String)>> {
+    a.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+async fn stay_connected(kis: &Kis, url: &str, subs: &[Sub], accepted: &Accepted, tx: &mpsc::UnboundedSender<Event>) {
+    let mut wait = Duration::from_secs(1);
+    loop {
+        let began = Instant::now();
+        let Err(e) = connection(kis, url, subs, accepted, tx).await else { return };
+        lock(accepted).clear();
+        if began.elapsed() > STABLE {
+            wait = Duration::from_secs(1);
+        }
+        let why = format!("{e:#}");
+        if why.contains(IN_USE) {
+            wait = MAX_WAIT;
+        }
+        if tx.send(Event::Down(why, wait)).is_err() {
+            return;
+        }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(MAX_WAIT);
+    }
+}
+
+/// 실시간으로 등록되지 않은 호가와 현재가를 되풀이해 조회한다. 등록 한도를 넘은 종목과 연결이 끊긴 동안을 채운다
+async fn poll(mut kis: Kis, subs: &[Sub], session: Session, accepted: &Accepted, tx: &mpsc::UnboundedSender<Event>) {
+    loop {
+        tokio::time::sleep(POLL).await;
+        for s in subs {
+            let live = |a: &Accepted| lock(a).contains(&(s.tr.to_string(), s.contract.code.clone()));
+            if live(accepted) {
+                continue;
+            }
+            let code = s.contract.code.clone();
+            let got = if s.book {
+                kis.fo_book(&s.contract, session).await.map(|b| Event::Book(code.clone(), b))
+            } else {
+                kis.fo_quote(&s.contract, session).await.map(|q| Event::Trade(code.clone(), q))
+            };
+            // 조회하는 사이에 등록됐으면 실시간 값이 더 새것이다
+            if live(accepted) {
+                continue;
+            }
+            if tx.send(got.unwrap_or_else(|e| Event::Failed(code, format!("{e:#}")))).is_err() {
+                return;
+            }
+        }
     }
 }
 
@@ -99,22 +164,29 @@ fn trs(kind: Kind, session: Session) -> [&'static str; 2] {
 }
 
 /// 한 번의 연결. 받는 쪽이 사라졌으면 Ok, 끊기면 Err
-async fn connection(kis: &Kis, url: &str, subs: &[(&str, String)], tx: &mpsc::UnboundedSender<Event>) -> Result<()> {
+async fn connection(
+    kis: &Kis,
+    url: &str,
+    subs: &[Sub],
+    accepted: &Accepted,
+    tx: &mpsc::UnboundedSender<Event>,
+) -> Result<()> {
     let key = kis.approval().await?;
     let (mut ws, _) = timeout(CONNECT_TIMEOUT, connect_async(url))
         .await
         .map_err(|_| anyhow!("웹소켓 접속 시간 초과"))?
         .context("웹소켓 접속 실패")?;
-    for (tr, code) in subs {
+    for Sub { tr, contract, .. } in subs {
         let m = json!({
             "header": {"approval_key": key, "custtype": "P", "tr_type": "1", "content-type": "utf-8"},
-            "body": {"input": {"tr_id": tr, "tr_key": code}},
+            "body": {"input": {"tr_id": tr, "tr_key": contract.code}},
         });
         ws.send(Message::Text(m.to_string().into())).await.context("종목 등록 실패")?;
     }
     if tx.send(Event::Connected).is_err() {
         return Ok(());
     }
+    let mut over = 0;
     loop {
         let text = match timeout(IDLE_TIMEOUT, ws.next()).await {
             Err(_) => bail!("{}초 동안 수신 없음", IDLE_TIMEOUT.as_secs()),
@@ -136,7 +208,17 @@ async fn connection(kis: &Kis, url: &str, subs: &[(&str, String)], tx: &mpsc::Un
             ws.send(Message::Text(text)).await.context("연결 확인 응답 실패")?;
             continue;
         }
-        let body = &v["body"];
+        let (body, name) = (&v["body"], |k: &str| v["header"][k].as_str().unwrap_or("").to_string());
+        if body["rt_cd"] == "0" {
+            lock(accepted).insert((name("tr_id"), name("tr_key")));
+        }
+        if body["msg_cd"] == OVER_LIMIT {
+            over += 1;
+            if tx.send(Event::Polling(over)).is_err() {
+                return Ok(());
+            }
+            continue;
+        }
         if body["rt_cd"].as_str().is_some_and(|c| c != "0") {
             let (code, msg) = (body["msg_cd"].as_str().unwrap_or(""), body["msg1"].as_str().unwrap_or("").trim());
             let why = if code == IN_USE {
@@ -148,8 +230,7 @@ async fn connection(kis: &Kis, url: &str, subs: &[(&str, String)], tx: &mpsc::Un
             if code == IN_USE || code == "OPSP0011" {
                 bail!("{why}");
             }
-            let name = v["header"]["tr_key"].as_str().unwrap_or("");
-            if tx.send(Event::Notice(format!("{name} {why}").trim().into())).is_err() {
+            if tx.send(Event::Notice(format!("{} {why}", name("tr_key")).trim().into())).is_err() {
                 return Ok(());
             }
         }
@@ -241,7 +322,7 @@ fn trade(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::kis;
+    use super::super::tests::{issued, kis, TOKEN};
     use super::*;
     use crate::mock_http::{MockServer, Reply};
     use tokio::net::TcpListener;
@@ -342,7 +423,7 @@ mod tests {
             seen
         });
         let fut = [Contract { code: "A01703".into(), ..Default::default() }];
-        let mut live = Live::start_at(kis(&http, "live"), url, &fut, Session::Night);
+        let mut live = Live::start_at(&kis(&http, "live"), url, &fut, Session::Night);
         let mut got = Vec::new();
         while got.iter().filter(|e| matches!(e, Event::Book(..))).count() < 2 {
             got.push(timeout(Duration::from_secs(10), live.next()).await.unwrap().unwrap());
@@ -356,6 +437,44 @@ mod tests {
             ["key-1 H0MFASP0 A01703", "key-1 H0MFCNT0 A01703", "key-2 H0MFASP0 A01703", "key-2 H0MFCNT0 A01703"]
         );
         assert_eq!(http.requests(APPROVAL)[0].json()["secretkey"], "app-secret-1234");
+    }
+
+    /// 호가를 먼저 등록하고, 한도를 넘어 거절된 체결은 조회로 채운다
+    #[tokio::test]
+    async fn rejected_items_are_polled() {
+        const PRICE: &str = "GET /uapi/domestic-futureoption/v1/quotations/inquire-price";
+        const BOOK: &str = "GET /uapi/domestic-futureoption/v1/quotations/inquire-asking-price";
+        let http = MockServer::start().await;
+        http.on("POST /oauth2/Approval", [Reply::json(200, json!({"approval_key": "key-1"}))]);
+        http.on(TOKEN, [issued("t")]);
+        http.on(PRICE, [Reply::json(200, json!({"rt_cd": "0", "output1": {"futs_prpr": "3.15"}}))]);
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", l.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let mut ws = accept_async(l.accept().await.unwrap().0).await.unwrap();
+            let mut seen = Vec::new();
+            for i in 0..4 {
+                let mut v: Value = serde_json::from_str(ws.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+                let header = v["body"]["input"].take();
+                seen.push(format!("{} {}", header["tr_id"], header["tr_key"]).replace('"', ""));
+                let (rt, code) = if i < 3 { ("0", "OPSP0000") } else { ("1", OVER_LIMIT) };
+                let m = json!({"header": header, "body": {"rt_cd": rt, "msg_cd": code, "msg1": "x"}});
+                ws.send(Message::Text(m.to_string().into())).await.unwrap();
+            }
+            (seen, ws)
+        });
+        let c = |code: &str, kind| Contract { code: code.into(), kind, ..Default::default() };
+        let pair = [c("B01701800", Kind::Call), c("C01701800", Kind::Put)];
+        let mut live = Live::start_at(&kis(&http, "polled"), url, &pair, Session::Night);
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            got.push(timeout(Duration::from_secs(10), live.next()).await.unwrap().unwrap());
+        }
+        let [Event::Connected, Event::Polling(1), Event::Trade(code, q)] = &got[..] else { panic!("{got:?}") };
+        assert_eq!((code.as_str(), q.price), ("C01701800", Some(3.15)));
+        assert_eq!(http.count(BOOK), 0, "등록된 호가는 조회하지 않는다");
+        let (seen, _ws) = server.await.unwrap();
+        assert_eq!(seen, ["H0EUASP0 B01701800", "H0EUASP0 C01701800", "H0EUCNT0 B01701800", "H0EUCNT0 C01701800"]);
     }
 
     #[tokio::test]
@@ -372,7 +491,7 @@ mod tests {
             }
             std::future::pending::<()>().await;
         });
-        let mut live = Live::start_at(kis(&http, "in-use"), url, &[], Session::Day);
+        let mut live = Live::start_at(&kis(&http, "in-use"), url, &[], Session::Day);
         assert_eq!(live.next().await, Some(Event::Connected));
         assert!(matches!(live.next().await, Some(Event::Notice(m)) if m.contains("A01703") && m.contains("OPSP0002")));
         assert!(matches!(live.next().await, Some(Event::Down(m, w)) if m.contains("이미 있습니다") && w == MAX_WAIT));

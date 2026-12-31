@@ -83,6 +83,19 @@ impl Kis {
         Self { http, base: BASE.into(), key, secret, store, token: None, pacer: Pacer::new(GAP) }
     }
 
+    /// 같은 키와 토큰을 쓰는 다른 손잡이
+    fn twin(&self) -> Self {
+        Self {
+            http: self.http.clone(),
+            base: self.base.clone(),
+            key: self.key.clone(),
+            secret: self.secret.clone(),
+            store: self.store.clone(),
+            token: self.token.clone(),
+            pacer: Pacer::new(GAP),
+        }
+    }
+
     /// 채권 호가 5단계
     pub async fn book(&mut self, code: &str) -> Result<BondBook> {
         let v = self.get(&format!("{BOND}/inquire-asking-price"), "FHKBJ773401C0", "B", code).await?;

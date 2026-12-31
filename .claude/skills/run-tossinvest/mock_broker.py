@@ -294,7 +294,7 @@ def toss(method, path, q, body):
 
 def bonds():
     """만기별 국고채와 회사채 (코드, 이름, 발행일, 상환일)"""
-    y = datetime.now(KST).year
+    y = (datetime.now(KST) - timedelta(days=10)).year  # 1월 초에는 1월 6일 발행분이 아직 없다
     out = [(f"KR10350{i}GG9{i}", f"국고03{i}00-{(y + t) % 100}06(26-{i})", f"{y}0106", f"{y + t}0106")
            for i, t in enumerate((3, 5, 10, 30), 1)]
     return out + [(f"KR600593{i}G11", f"삼성전자{i}", f"{y}0106", f"{y + i}0601") for i in (1, 2)]
@@ -547,9 +547,12 @@ class Socket:
             if self.broker == "kis":
                 if m["header"].get("tr_id") != "PINGPONG":
                     i = m["body"]["input"]
-                    self.topics = self.topics | {(i["tr_id"], i["tr_key"])}
+                    full = len(self.topics) >= 3  # 실제 서버에서 잰 한도 (2027-01-01)
+                    if not full:
+                        self.topics = self.topics | {(i["tr_id"], i["tr_key"])}
                     self.send({"header": {"tr_id": i["tr_id"], "tr_key": i["tr_key"], "encrypt": "N"},
-                               "body": {"rt_cd": "0", "msg_cd": "OPSP0000", "msg1": "SUBSCRIBE SUCCESS"}})
+                               "body": {"rt_cd": "1", "msg_cd": "OPSP0008", "msg1": "MAX SUBSCRIBE OVER"} if full else
+                                       {"rt_cd": "0", "msg_cd": "OPSP0000", "msg1": "SUBSCRIBE SUCCESS"}})
                 continue
             if self.broker == "toss":  # 마지막 선언이 곧 구독 전체
                 self.topics = {f"{x['type']}:{c}" for x in m for c in x.get("codes", [])}

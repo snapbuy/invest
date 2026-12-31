@@ -142,7 +142,9 @@ fn price_cell(v: &BoxView, price: f64) -> String {
     }
     let c = v.color(price);
     let hl = if v.cur.is_some_and(|p| v.same_price(p, price)) { REV } else { "" };
-    let rate = v.rate_of(price).map(|r| format!("{r:+.2}")).unwrap_or_default();
+    // 싼 옵션은 100%를 넘기도 해서, 가격과 붙지 않게 소수를 뺀다
+    let rate =
+        v.rate_of(price).map(|r| if r < 99.995 { format!("{r:+.2}") } else { format!("{r:+.0}") }).unwrap_or_default();
     format!("{c}{hl}{BOLD}{}{RST}{c}{}{RST}", rpad(&v.price(price), W_PRICE), rpad(&rate, W_RATE))
 }
 
@@ -457,6 +459,13 @@ mod tests {
         assert_eq!(fmt_num(1234.5, 2), "1,234.50");
         assert_eq!(fmt_qty(5878.0), "5,878");
         assert_eq!(fmt_qty(0.25), "0.25");
+    }
+
+    #[test]
+    fn rates_over_100_percent_stay_apart_from_the_price() {
+        let v = BoxView { decimals: 2, base: Some(33.8), ..Default::default() };
+        assert_eq!(plain(&price_cell(&v, 69.0)), "    69.00   +104");
+        assert_eq!(plain(&price_cell(&v, 33.8)), "    33.80  +0.00");
     }
 
     #[test]

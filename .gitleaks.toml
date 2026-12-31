@@ -7,10 +7,10 @@ useDefault = true
 # 8자 이상 영문·숫자만 보므로 `...`, 빈 값, 한글 설명은 걸리지 않는다
 [[rules]]
 id = "toss-kiwoom-credential"
-description = "토스·키움·Daytona 자격증명 값"
+description = "토스·키움·한국투자증권·Daytona 자격증명 값"
 regex = '''(?:TOSS_CLIENT_(?:ID|SECRET)|KIWOOM_(?:REAL_)?(?:APP_?KEY|SECRET_?KEY)|KIS_APP_(?:KEY|SECRET)|DAYTONA_API_KEY)["']?[ \t]*[=:][ \t]*["']?([A-Za-z0-9_\-+/=.]*[A-Za-z0-9][A-Za-z0-9_\-+/=]{7,})'''
 secretGroup = 1
-keywords = ["toss_client_", "kiwoom_", "daytona_api_key"]
+keywords = ["toss_client_", "kiwoom_", "kis_app_", "daytona_api_key"]
 
 # 테스트가 쓰는 가짜 값
 [[rules.allowlists]]

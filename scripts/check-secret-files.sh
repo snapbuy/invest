@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 # 이름 목록은 .gitignore와 맞춘다. .gitignore는 `git add -f`나 이미 추적 중인 파일을 막지 못해서 따로 검사한다
-forbidden='(^|/)(\.env(\..+)?|credentials(\..+)?|access_token|\.access_token\..*|token_meta\.json|\.token_meta\.json\..*|ws_hub\.json|\.ws_hub\.json\..*|(token|ws|index)\.lock|kiwoom-symbols\.json|watchlist|\.netrc|\.npmrc|\.pypirc|id_(rsa|dsa|ecdsa|ed25519)|[^/]+\.(pem|key|p12|pfx))$|(^|/)(\.cache|\.venv|__pycache__|node_modules|target)/|(^|/)\.claude/settings\.local\.json$'
+forbidden='(^|/)(\.env(\..+)?|credentials(\..+)?|access_token|\.access_token\..*|token_meta\.json|\.token_meta\.json\..*|ws_hub\.json|\.ws_hub\.json\..*|(toss|kiwoom)-order\.jsonl|(token|ws|index|status)\.lock|kiwoom-symbols\.json|watchlist|\.netrc|\.npmrc|\.pypirc|id_(rsa|dsa|ecdsa|ed25519)|[^/]+\.(pem|key|p12|pfx))$|(^|/)(\.cache|\.venv|__pycache__|node_modules|target)/|(^|/)\.claude/settings\.local\.json$'
 allowed='(^|/)\.env\.example$'
 
 list() {

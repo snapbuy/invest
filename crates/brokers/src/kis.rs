@@ -18,7 +18,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use tossinvest_core::bond::{Bond, BondBook, BondLevel, BondPrice};
 use tossinvest_core::file::{atomic_write, Kind};
-use tossinvest_core::http::{read_body, redact, ApiError, Pacer, Provider};
+use tossinvest_core::http::{read_body, redact, strip_control, ApiError, Pacer, Provider};
 use tossinvest_core::value::num;
 
 use crate::auth::{load_pair, unix_now, TokenStore};
@@ -152,7 +152,7 @@ impl Kis {
     async fn check(&self, path: &str, resp: reqwest::Response, secrets: &[&str]) -> Result<Value> {
         let status = resp.status();
         let body = redact(&read_body(resp).await, &[secrets, &[self.key.as_str(), self.secret.as_str()]].concat());
-        let v: Value = serde_json::from_str(&body).unwrap_or_default();
+        let v = strip_control(serde_json::from_str(&body).unwrap_or_default());
         // 조회는 msg_cd·msg1, 토큰 발급은 error_code·error_description으로 거절한다
         let text = |a: &str, b: &str| v[a].as_str().or(v[b].as_str()).unwrap_or("").trim().to_string();
         let (code, msg) = (text("msg_cd", "error_code"), text("msg1", "error_description"));

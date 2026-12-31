@@ -8,6 +8,7 @@ run() {
 }
 # 도움말만 출력하고 끝나는 호출들 (toss-order는 인자가 없으면 사용법을 보여준다)
 run toss-ticker ma --help
+run toss-ticker doctor --help
 run toss-order
 run kiwoom-ticker --help
 run hantu-ticker --help

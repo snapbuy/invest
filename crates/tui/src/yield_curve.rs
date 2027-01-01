@@ -48,19 +48,22 @@ impl Mark {
     }
 }
 
-/// `curve`는 만기가 짧은 순으로 둘 이상, `marks`는 적은 순서
-pub fn render(curve: &[TreasuryYield], marks: &[Mark], today: &str, (cols, rows): (usize, usize)) -> String {
+/// `curve`는 만기가 짧은 순으로 둘 이상, `marks`는 적은 순서. `status`는 실시간 화면의 윗줄에 덧붙일 글자
+pub fn render(
+    curve: &[TreasuryYield],
+    marks: &[Mark],
+    today: &str,
+    status: Option<&str>,
+    (cols, rows): (usize, usize),
+) -> String {
     let time = curve.iter().map(|p| p.time.as_str()).max().unwrap_or("");
-    let time = time.get(..16).map_or(String::new(), |t| format!(" {DIM}· {} 기준{RST}", t.replace('T', " ")));
-    let mut out = format!("{BOLD}국고채 수익률 곡선{RST}{time}\n\n");
+    let time = time.get(..19).map_or(String::new(), |t| format!(" {DIM}· {} 기준{RST}", t.replace('T', " ")));
+    let status = status.map_or(String::new(), |s| format!(" {DIM}· {s}{RST}"));
+    let mut tables = if marks.is_empty() { String::new() } else { mark_table(curve, marks, today) };
+    tables += &curve_table(curve);
     // 그래프 밖: 제목 2줄, 축 3줄, 표
-    let table = curve.len() + marks.len() + 12;
-    out += &graph(curve, marks, cols.min(MAX_W), rows.saturating_sub(table).clamp(12, 24));
-    if !marks.is_empty() {
-        out += &mark_table(curve, marks, today);
-    }
-    out += &curve_table(curve);
-    out
+    let h = rows.saturating_sub(tables.lines().count() + 5).clamp(8, 24);
+    format!("{BOLD}국고채 수익률 곡선{RST}{time}{status}\n\n{}{tables}", graph(curve, marks, cols.min(MAX_W), h))
 }
 
 fn graph(curve: &[TreasuryYield], marks: &[Mark], cols: usize, h: usize) -> String {
@@ -149,13 +152,18 @@ fn term(m: &Mark, today: &str) -> String {
     left(today, &m.bond.matures).trim_end_matches(" 남음").to_string()
 }
 
-/// 금리 차이. 오르면 빨강, 내리면 파랑
-fn diff_cell(d: Option<f64>, w: usize) -> String {
-    let color = match d {
+/// 오르면 빨강, 내리면 파랑
+fn diff_color(d: Option<f64>) -> &'static str {
+    match d {
         Some(d) if d >= 0.0005 => RED,
         Some(d) if d <= -0.0005 => BLUE,
         _ => "",
-    };
+    }
+}
+
+/// 금리 차이
+fn diff_cell(d: Option<f64>, w: usize) -> String {
+    let color = diff_color(d);
     let text = match d {
         Some(_) if color.is_empty() => "0.000%p".into(),
         Some(d) => format!("{d:+.3}%p"),
@@ -190,7 +198,8 @@ fn mark_table(curve: &[TreasuryYield], marks: &[Mark], today: &str) -> String {
         );
         let mut why = Vec::new();
         match (&m.error, m.yld) {
-            (Some(e), _) => why.push(format!("수익률을 받지 못했습니다: {e}")),
+            (Some(e), None) => why.push(format!("수익률을 받지 못했습니다: {e}")),
+            (Some(e), _) => why.push(format!("갱신 실패, 앞서 받은 수익률입니다: {e}")),
             (_, None) if base.is_some() => {
                 why.push("체결도 호가도 없어 수익률이 없습니다. 그래프에는 곡선 위 만기 자리만 표시했습니다".into())
             }
@@ -221,19 +230,23 @@ fn mark_table(curve: &[TreasuryYield], marks: &[Mark], today: &str) -> String {
     out + "\n"
 }
 
+/// 만기를 가로로 늘어놓은 세 줄. 실시간 화면이 창 높이에 들어가게 낮게 만든다
 fn curve_table(curve: &[TreasuryYield]) -> String {
-    let mut out = format!("{BOLD}{}{}{}{RST}\n", rpad("국고채", 9), rpad("수익률", 10), rpad("전일 대비", 12));
-    for p in curve {
-        out += &format!(
-            "{}{}{}\n",
-            rpad(&format!("{}년", p.tenor), 9),
-            rpad(&format!("{:.3}%", p.yld), 10),
-            diff_cell(p.change, 12)
-        );
-    }
+    const LABEL: usize = 8;
+    const COL: usize = 7;
+    let row = |label: &str, cell: &dyn Fn(&TreasuryYield) -> String| {
+        format!("{}{}\n", pad(label, LABEL), curve.iter().map(cell).collect::<String>())
+    };
+    let mut out = format!("{BOLD}{}{RST}\n", row("만기", &|p| rpad(&format!("{}년", p.tenor), COL)).trim_end());
+    out += &row("금리 %", &|p| rpad(&format!("{:.3}", p.yld), COL));
+    out += &row("전일 %p", &|p| {
+        let text = p.change.map_or("-".into(), |c| if c.abs() < 0.0005 { "0.000".into() } else { format!("{c:+.3}") });
+        format!("{}{}{RST}", diff_color(p.change), rpad(&text, COL))
+    });
+    out.push('\n');
     let at = |t: u32| curve.iter().find(|p| p.tenor == t).map(|p| p.yld);
     if let Some((long, short)) = at(10).zip(at(3)) {
-        out += &format!("\n10년 − 3년 {BOLD}{:+.3}%p{RST}\n", long - short);
+        out += &format!("10년 − 3년 {BOLD}{:+.3}%p{RST} {DIM}· {RST}", long - short);
     }
     out + &format!("{DIM}곡선 자료: 네이버 증권 (레피니티브){RST}\n")
 }
@@ -264,7 +277,7 @@ mod tests {
     }
 
     fn draw(marks: &[Mark], size: (usize, usize)) -> String {
-        let s = render(&curve(), marks, "20270101", size);
+        let s = render(&curve(), marks, "20270101", Some("2초마다 갱신"), size);
         [RED, BLUE, GREEN, YELLOW, DIM, BOLD, RST].iter().fold(s, |s, c| s.replace(c, ""))
     }
 
@@ -275,7 +288,8 @@ mod tests {
     #[test]
     fn mark_sits_above_the_curve_with_its_spread() {
         let t = draw(&[mark(2.0, Some(3.5))], (100, 45));
-        for want in ["2.750%", "+0.750%p", "10년 − 3년 +0.350%p", "-0.016%p", "2026-12-31 18:41 기준"] {
+        for want in ["2.750%", "+0.750%p", "10년 − 3년 +0.350%p", "-0.016", "2026-12-31 18:41:36 기준", "2초마다"]
+        {
             assert!(t.contains(want), "{want}\n{t}");
         }
         let g = rows(&t);
@@ -292,6 +306,9 @@ mod tests {
             let t = draw(&marks, (cols, 24));
             assert!(t.lines().filter(|l| l.contains('┤')).all(|l| vis_w(l) < cols), "{t}");
         }
+        // 종목 하나면 흔한 24줄 창에 다 들어간다
+        let t = draw(&marks[..1], (80, 24));
+        assert!(t.lines().count() <= 24, "{t}");
     }
 
     #[test]

@@ -14,7 +14,7 @@
 - `toss-order`: 토스증권 주문, 조건주문, 매매 전략과 백테스트
 - `kiwoom-ticker`: 키움 실시간 호가와 분석 명령
 - `kiwoom-order`: 키움 실계좌 조회·주문, 실시간 계좌 화면(`status`), 소수점 잔고 직접 입력(`frac`)
-- `hantu-ticker`: 한국투자증권 Open API로 장내채권 호가 조회(`bond`)와 국고채 수익률 곡선(`bond yc`), 코스피200·미니·위클리·코스닥150 선물·옵션 주간·야간 실시간 호가와 주식 선물·옵션 주간 실시간 호가(`fu`, `op`)
+- `hantu-ticker`: 한국투자증권 Open API로 장내채권 호가 조회(`bond`)와 국고채 수익률 곡선 실시간 화면(`bond yc`), 코스피200·미니·위클리·코스닥150 선물·옵션 주간·야간 실시간 호가와 주식 선물·옵션 주간 실시간 호가(`fu`, `op`)
 - `hantu-order`: 한국투자증권 실계좌 국내주식 조회(`status`, `balance`)와 매수·매도·취소. `toss-ticker doctor`도 `KIS_ACCOUNT`가 있으면 계좌를 확인
 - `toss-mcp`: MCP 클라이언트용 읽기 전용 시세·잔고 서버
 - Windows: `HOME` 없이도 `%USERPROFILE%` 아래에 설정·기록 저장, 창 크기 자동 인식, `sml`·`toss-order status` 키 입력, 여러 프로그램의 토큰·웹소켓 공유

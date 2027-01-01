@@ -69,6 +69,16 @@ pub struct Snapshot {
     pub industry: Option<String>,
 }
 
+/// 종목의 업종
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sector {
+    Industry(String),
+    /// ETF·ETN. 여러 종목을 담고 있어 한 업종으로 보지 않는다
+    Fund,
+    /// 업종 정보가 없거나 조회하지 못함
+    Unknown,
+}
+
 /// 업종 평균을 낼 때 쓰는 한 종목. EPS와 주가는 같은 통화
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Peer {

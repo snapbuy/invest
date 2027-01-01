@@ -97,13 +97,13 @@ pub struct Opts {
     pub once: bool,
 }
 
-fn count(s: &str, name: &str, lo: usize, hi: usize) -> Result<usize> {
+pub(crate) fn count(s: &str, name: &str, lo: usize, hi: usize) -> Result<usize> {
     let n = s.replace(',', "").parse().ok().filter(|n| (lo..=hi).contains(n));
     n.ok_or_else(|| anyhow!("{name}는 {lo}~{hi} 사이의 정수입니다: {s}"))
 }
 
 /// lo 초과 hi 미만의 % 값
-fn pct(s: &str, name: &str, lo: f64, hi: f64) -> Result<f64> {
+pub(crate) fn pct(s: &str, name: &str, lo: f64, hi: f64) -> Result<f64> {
     let x = s.trim().trim_end_matches('%').parse().ok().filter(|&x: &f64| x > lo && x < hi);
     x.ok_or_else(|| anyhow!("{name}는 {lo}보다 크고 {hi}보다 작은 숫자(%)입니다: {s}"))
 }

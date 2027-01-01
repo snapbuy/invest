@@ -186,6 +186,7 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 | [기술 지표](docs/toss-ticker.md#지표와-확률) | `tt rsi`, `ma`, `bol`, `sd` |
 | [수익 확률과 가격 범위](docs/toss-ticker.md#지표와-확률) | `tt prob`, `histo`, `mon` |
 | [내 계좌가 크게 줄어들 확률](docs/toss-ticker.md#mon-account-내-계좌-전체) | `tt mon account` |
+| [내 계좌가 한쪽에 몰려 있는지](docs/toss-ticker.md#risk-계좌-쏠림-점검) | `tt risk` |
 | [시장 지도와 추천 종목](docs/toss-ticker.md#map-시장-지도) | `tt map kr`, `tt map us` |
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
 | [변동성에 맞춘 목표 비중](docs/toss-ticker.md#wt-변동성에-맞춘-목표-비중) | `tt wt` |
@@ -233,6 +234,8 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 `tt mon NVDA`는 앞으로 20거래일의 가격 범위와 손익 확률을 그래프와 표로 보여 줍니다. 그래프의 `●`가 지금 위치입니다. `tt mon NVDA -tick`은 앞으로 60분을 실시간 체결마다 다시 계산합니다.
 
 `tt mon account`는 토스와 키움 계좌를 합쳐 보유 종목·현금·환율을 함께 움직여, 계좌가 5%·10%·20% 이상 줄어들 확률과 나쁜 경우에 어느 종목에서 많이 잃는지 보여 줍니다. 조회만 하고 주문은 하지 않습니다. 기간과 폭은 `tt mon account -d 60 -s 15`(60거래일, 15%)처럼 바꾸고, `--no-cash`를 붙이면 현금을 뺍니다. 키움은 실전투자 키(`KIWOOM_REAL_*`)가 있을 때 합치며 소수점 잔고는 `ko frac`으로 입력해 둔 만큼 들어갑니다. 한쪽만 보려면 `--toss`나 `--kiwoom`을 붙입니다.
+
+`tt risk`는 토스와 키움 계좌를 합쳐 한 종목, 한 업종, 함께 움직이는 종목 묶음, 달러에 계좌의 몇 %가 몰려 있는지 보여 주고, 한도(종목 25%, 업종과 묶음 40%)를 넘은 것을 맨 위에 알립니다. 한도는 `tt risk -s 20 -g 30`처럼 바꿉니다. 조회만 하고 주문은 하지 않습니다.
 
 `tt flow`는 외국인·기관·개인의 순매수(산 것에서 판 것을 뺀 값)를 날짜별로 보여 줍니다. 국내만 됩니다.
 

@@ -14,4 +14,5 @@ pub mod industry;
 pub mod marketcap;
 pub mod naver;
 pub mod quotes;
+pub mod sector;
 pub mod yahoo;

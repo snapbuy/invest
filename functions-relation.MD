@@ -27,6 +27,7 @@ flowchart TD
         D -->|evt| EV[evt::parse_args → evt::run]
         D -->|vol| VO[volatility::parse_args → vol::live / once]
         D -->|wt| WT[weight::parse_args → wt_toss::run]
+        D -->|risk| RK[risk::parse_args → risk::run]
         D -->|stg| STG[strategy::parse_args → stg_toss::run]
         D -->|sml| SR[sml_toss::parse_args → sml_toss::run]
         D -->|corl map| CM[covcorl::parse_args → covcorl_toss::run → corrmap::render]
@@ -136,7 +137,7 @@ flowchart LR
 | 수익률 히스토그램 | `main → histo::parse_args → histo_toss::run → candles::fetch_daily` | `daily_returns → render`가 수익률 표본을 요약해 표시한다. |
 | 목표 수익 확률 | `main → prob_toss::parse_args → prob_toss::run → candles::fetch_daily` | `prob` 모듈의 통계·표시 함수로 계산한다. 실시간 모드에서는 `connect_ws → apply_trade → screen`을 사용한다. |
 | 몬테카를로 시뮬레이션 | `main → montecarlo::parse_args → mon_toss::run → candles::fetch_daily_many` | `analytics::montecarlo::simulate`가 경로를 만들고 `tui::montecarlo::render`가 그림과 표를 그린다. `-tick`은 `mon_tick::run → candles::fetch_minutes`로 1분봉을 받고, 웹소켓 체결마다 `intraday::Minutes::trade → simulate → render_minutes`를 다시 돈다. |
-| 계좌 전체 몬테카를로 | `main → montecarlo::account::parse_args → mon_account::run → account::fetch_balance + kiwoom_account::fetch_balance → candles::fetch_daily_many + fx::fetch_daily` | `montecarlo::account::History::new`가 한국 날짜 하루에 국내 등락·환율과 전날 미국 등락을 묶고, `simulate`가 하루를 통째로 뽑는다. `tui::montecarlo::account::render`가 화면을 그린다. |
+| 계좌 전체 몬테카를로 | `main → montecarlo::account::parse_args → mon_account::run → my_account::load(account::fetch_balance + kiwoom_account::fetch_balance) → candles::fetch_daily_many + fx::fetch_daily` | `montecarlo::account::History::new`가 한국 날짜 하루에 국내 등락·환율과 전날 미국 등락을 묶고, `simulate`가 하루를 통째로 뽑는다. `tui::montecarlo::account::render`가 화면을 그린다. |
 | 시장 지도 | `main → market_map::parse_args → map::run → public::marketcap::fetch` | 순위와 칸 크기는 네이버, 현재가는 `fetch_prices`(토스 REST, 1초), 등락 기준은 `fetch_daily`로 받아 `Board`가 합친다. 토스가 안 되면 네이버 등락률을 쓴다. 증권사 추천은 `fetch_picks → analyst::fetch`로 1시간마다 받는다. `analytics::treemap::layout`이 칸을 나누고 `tui::market_map::render`가 칠한다. |
 | 시장 변동성 | `main → volatility::parse_args → vol::live(파이프나 --once면 vol::once) → public::index::fetch_daily / fetch_now` | `analytics::volatility`의 `rolling`·`Zones`가 20일 변동성과 단계를 구하고 `tui::volatility`의 `render_vix`·`render_index`가 막대와 선그래프를 그린다. 실시간 화면은 10초마다 현재값을, 30분마다와 거래일이 바뀔 때 일봉을 다시 받는다. |
 | 업종별 베타 | `main → tui beta::parse_args → beta::run → public::adjusted::fetch_daily` | 야후 수정 종가로 `analytics::sml::recent_beta`가 업종 ETF마다 시장 ETF 대비 베타와 R²를 구하고 `tui::beta::render`가 베타 큰 순으로 표를 그린다. `beta map`이면 `render_map`이 업종 × 기간 히트맵을 그린다(색은 `corrmap`과 공용). |
@@ -150,6 +151,7 @@ flowchart LR
 | 국고채 수익률 곡선 | `hantu-ticker main → tui bond::parse_args(yc) → yield_curve::run → brokers public::bond::fetch_treasury_yields / Kis::price` | 곡선은 네이버의 국고채 지표금리, 종목은 `Kis`의 체결 수익률이다. 없으면 `Kis::book`의 1호가 가운데, 그다음 `core::bond::treasury_yield`로 마지막 가격에서 계산한다. 조회는 `poll_curve`와 `poll_bonds` 태스크가 맡고, 번호 키(`sml::TtyKeys`)를 누르면 `poll_bonds`가 그 종목의 호가를 받아 `tui::bond::screen`으로 그린다. `tui::yield_curve::render`가 곡선과 표를 그리며 차이는 `core::bond::curve_at`으로 잰다. |
 | 선물·옵션 호가 | `hantu-ticker main → tui futopt::parse_args → futopt::run → brokers kis::futopt::fetch_contracts(주식 상품은 fetch_stock_contracts) / Kis::fo_book / Kis::fo_quote → kis::live::Live` | `core::futopt`가 시각으로 주간·야간을 정하고 상품, 월물과 행사가를 고른다. 한 번 조회한 뒤 `Live`가 웹소켓으로 호가와 체결을 보내고, 장이 바뀌면 처음부터 다시 고른다. `tui::futopt::screen`이 상자를 그린다. |
 | 변동성 목표 비중 | `main → weight::parse_args → wt_toss::run → candles::fetch_daily_many` | `strategy::completed`로 끝난 봉만 남기고 `analytics::weight::from_candles`가 20일 변동성과 목표 비중을 구한다. `tui::weight::render`가 표를 그린다. 주문은 하지 않는다. |
+| 계좌 쏠림 점검 | `main → tui risk::parse_args → risk::run → my_account::load → candles::fetch_daily_many + public::sector::fetch` | 잔고는 `mon account`와 같은 `my_account::load`가 합친다. `analytics::concentration`이 업종별 합계와 실질 종목 수를, `montecarlo::account::History::correlation`과 `cluster::groups`가 함께 움직이는 묶음을 구한다. `tui::risk::render`가 표를 그린다. 주문은 하지 않는다. |
 | 매매 전략 신호·백테스트 | `main → tui::strategy::parse_args → stg_toss::run → candles::fetch_daily_many` | `strategy::completed`로 끝난 봉만 남기고 `tui::strategy::Body::new`가 `analytics::rules::ALL`의 전략마다 `check`(신호)와 `rules::engine::run`(과거 매매)을 부른다. 주문은 하지 않는다. |
 | 증권시장선 | `main → sml_toss::parse_args → sml_toss::run` | `pick_symbols → fetch_names → load_all → load_group → fetch_all`로 종목·시장 자료를 준비하고 `build / build_at → render`한다. 실시간 체결은 `parse_trade`와 `apply_live`를 거쳐 화면을 갱신한다. |
 | 관심종목 | `main → split_market → parse_args → run_local` | 목록 편집·조회는 로컬 경로에서 완료할 수 있다. 화면 조회는 `watch::run → Fetcher::rows`로 자료를 모으고 `build_row → sort_rows → render_table`한다. 실시간 체결은 `apply_trade`, REST 보충은 `merge_rest`가 반영한다. `pick`은 `picks::run → analyst::fetch → core picks::merge → save`로 증권사 추천 종목을 목록에 반영한다. |

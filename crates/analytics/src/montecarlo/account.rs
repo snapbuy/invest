@@ -8,6 +8,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use tossinvest_core::candle::Candle;
 
+use crate::returns::{correlation, covariance};
+
 use super::{quantile, Band, Drift, Rng, MIN_SAMPLES, QUANTILES, TRADING_DAYS};
 
 /// 따로 움직이는 경우는 경계 하나만 비교용으로 보므로 경로 수를 묶는다 (종목 수만큼 더 뽑아 느림)
@@ -89,6 +91,12 @@ impl History {
 
     pub fn samples(&self) -> usize {
         self.days.len()
+    }
+
+    /// 보유 종목끼리의 하루 등락 상관계수. 변동이 없는 종목은 None
+    pub fn correlation(&self) -> Vec<Vec<Option<f64>>> {
+        let series: Vec<Vec<f64>> = (0..self.stocks).map(|k| self.days.iter().map(|d| d[k]).collect()).collect();
+        correlation(&covariance(&series))
     }
 
     /// 보유 종목마다의 지금 금액(원)
@@ -315,6 +323,18 @@ mod tests {
         assert!(hedge.finals[1000] > 0.97, "{}", hedge.finals[1000]);
         let mixed = run(&[kr(1e6, a), kr(1e6, b)], 0.0);
         assert!(mixed.finals[1000] > alone.finals[1000]);
+    }
+
+    #[test]
+    fn us_stock_leads_the_next_korean_day() {
+        let a = wave(250, 3);
+        // 국내 종목은 전날 미국 종목의 등락을 하루 늦게 따라간다
+        let late: Vec<f64> = std::iter::once(0.0).chain(a.iter().copied()).take(a.len()).collect();
+        let us = Holding { usd: true, ..kr(1e6, a) };
+        // 달러 현금의 환율 열은 종목이 아니라서 들어가지 않는다
+        let c = History::new(&[us, kr(1e6, late)], 0.0, 1e6, None, 250).unwrap().correlation();
+        assert_eq!((c.len(), c[0].len()), (2, 2));
+        assert!(c[0][1].unwrap() > 0.999, "{c:?}");
     }
 
     #[test]

@@ -23,6 +23,7 @@
 pub mod anova;
 pub mod bollinger;
 pub mod cluster;
+pub mod concentration;
 pub mod evt;
 pub mod exdiv;
 pub mod frontier;

@@ -26,13 +26,26 @@ pub fn atomic_write(path: &Path, content: impl AsRef<[u8]>, kind: Kind) -> Resul
     // 같은 파일을 여러 프로세스·스레드가 동시에 써도 임시 파일이 겹치지 않게 한다
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let name = path.file_name().with_context(|| format!("파일 경로가 아닙니다: {}", path.display()))?;
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_file_name(format!(".{}.{}.{seq}.tmp", name.to_string_lossy(), std::process::id()));
-    let done = write_new(&tmp, content.as_ref(), kind).and_then(|()| fs::rename(&tmp, path));
-    if done.is_err() {
-        let _ = fs::remove_file(&tmp);
+    let mut last_collision = None;
+    for _ in 0..32 {
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_file_name(format!(".{}.{}.{seq}.tmp", name.to_string_lossy(), std::process::id()));
+        match write_new(&tmp, content.as_ref(), kind) {
+            // A stale temp file or planted path must never be opened. Pick another
+            // name; exhausting the bounded retries fails safely.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last_collision = Some(e),
+            Err(e) => return Err(e).with_context(|| format!("{} 저장 실패", path.display())),
+            Ok(()) => {
+                let done = fs::rename(&tmp, path);
+                if done.is_err() {
+                    let _ = fs::remove_file(&tmp);
+                }
+                return done.with_context(|| format!("{} 저장 실패", path.display()));
+            }
+        }
     }
-    done.with_context(|| format!("{} 저장 실패", path.display()))
+    Err(last_collision.unwrap_or_else(|| std::io::Error::other("임시 파일 이름 충돌")))
+        .with_context(|| format!("{} 저장 실패", path.display()))
 }
 
 /// 프로세스끼리 겹치지 않게 잠글 파일을 연다 (없으면 만들고, 내용은 건드리지 않음).
@@ -43,18 +56,25 @@ pub fn open_lock(path: &Path) -> std::io::Result<fs::File> {
 
 fn write_new(tmp: &Path, content: &[u8], kind: Kind) -> std::io::Result<()> {
     let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    // `create_new` is exclusive and refuses to follow a pre-existing symlink.
+    // Temp names can be guessed; exclusivity ensures a collision only fails the write.
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     if kind == Kind::Secret {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    let mut f = opts.open(tmp)?;
-    f.write_all(content)?;
-    if kind != Kind::Cache {
-        f.sync_all()?;
+    fill(opts.open(tmp)?, tmp, content, kind)
+}
+
+/// 방금 만든 임시 파일에 내용을 쓴다. 디스크가 가득 차는 등으로 실패하면 쓰다 만 파일(비밀값일 수 있음)을 지운다
+fn fill(mut f: fs::File, tmp: &Path, content: &[u8], kind: Kind) -> std::io::Result<()> {
+    let done = f.write_all(content).and_then(|()| if kind == Kind::Cache { Ok(()) } else { f.sync_all() });
+    drop(f);
+    if done.is_err() {
+        let _ = fs::remove_file(tmp);
     }
-    Ok(())
+    done
 }
 
 #[cfg(test)]
@@ -112,6 +132,30 @@ mod tests {
         assert!(e.to_string().contains("taken 저장 실패"), "{e}");
         assert_eq!(d.files(), ["taken"]);
         assert!(atomic_write(&d.0.join("no-dir/f"), "x", Kind::Cache).is_err());
+    }
+
+    #[test]
+    fn failed_write_removes_temp() {
+        let d = Dir::new("write-fail");
+        let tmp = d.0.join(".token.tmp");
+        fs::write(&tmp, "").unwrap();
+        // 읽기 전용으로 연 파일에는 쓸 수 없다
+        let f = fs::File::open(&tmp).unwrap();
+        assert!(fill(f, &tmp, b"secret", Kind::Secret).is_err());
+        assert!(d.files().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn planted_symlink_is_not_followed() {
+        let d = Dir::new("symlink");
+        let (victim, tmp) = (d.0.join("victim"), d.0.join(".x.tmp"));
+        fs::write(&victim, "keep").unwrap();
+        std::os::unix::fs::symlink(&victim, &tmp).unwrap();
+        let e = write_new(&tmp, b"secret", Kind::Secret).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+        assert!(tmp.is_symlink());
     }
 
     #[test]

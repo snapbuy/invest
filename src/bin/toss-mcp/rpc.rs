@@ -10,10 +10,53 @@ use std::{collections::HashMap, future::Future, time::Duration};
 use anyhow::Result;
 use serde_json::{json, Value};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     sync::mpsc,
     task::{AbortHandle, Id, JoinError, JoinSet},
 };
+
+/// Bound one JSON-RPC frame before parsing it so a malformed or hostile client
+/// cannot grow the input buffer without limit.
+const MAX_LINE_BYTES: usize = 1024 * 1024;
+
+/// Read one newline-delimited frame while retaining at most `MAX_LINE_BYTES`.
+/// Once a frame is too large, discard through its newline and report it as one
+/// oversized frame. State is kept by the caller so cancellation is safe.
+async fn read_limited_line<R: AsyncBufRead + Unpin>(
+    input: &mut R,
+    line: &mut Vec<u8>,
+    too_large: &mut bool,
+) -> std::io::Result<Option<bool>> {
+    loop {
+        let available = input.fill_buf().await?;
+        if available.is_empty() {
+            if line.is_empty() && !*too_large {
+                return Ok(None);
+            }
+            let oversized = *too_large;
+            *too_large = false;
+            return Ok(Some(oversized));
+        }
+
+        let count = available.iter().position(|b| *b == b'\n').map_or(available.len(), |i| i + 1);
+        let ended = available[count - 1] == b'\n';
+        if !*too_large {
+            if line.len().saturating_add(count) > MAX_LINE_BYTES {
+                line.clear();
+                *too_large = true;
+            } else {
+                line.extend_from_slice(&available[..count]);
+            }
+        }
+        input.consume(count);
+
+        if ended {
+            let oversized = *too_large;
+            *too_large = false;
+            return Ok(Some(oversized));
+        }
+    }
+}
 
 pub fn ok(id: &Value, result: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
@@ -91,17 +134,23 @@ where
     let mut reqs = Requests::default();
     // 다른 갈래가 먼저 끝나 읽기가 중단돼도 읽던 줄은 여기 남아 있어 이어 읽는다
     let mut line = Vec::new();
+    let mut too_large = false;
     loop {
         tokio::select! {
-            n = input.read_until(b'\n', &mut line) => {
-                n?;
-                if line.is_empty() {
-                    break;
+            frame = read_limited_line(&mut input, &mut line, &mut too_large) => {
+                match frame? {
+                    None => break,
+                    Some(true) => {
+                        line.clear();
+                        let _ = tx.send(err(&Value::Null, -32700, "Request exceeds 1 MiB"));
+                    }
+                    Some(false) => {
+                        if let Some(resp) = receive(&mut reqs, &line, &handler) {
+                            let _ = tx.send(resp);
+                        }
+                        line.clear();
+                    }
                 }
-                if let Some(resp) = receive(&mut reqs, &line, &handler) {
-                    let _ = tx.send(resp);
-                }
-                line.clear();
             }
             Some(done) = reqs.tasks.join_next_with_id() => {
                 if let Some(resp) = reqs.finish(done) {
@@ -165,6 +214,20 @@ mod tests {
     use tokio::io::{duplex, DuplexStream, Lines, ReadHalf, WriteHalf};
 
     use super::*;
+
+    #[tokio::test]
+    async fn oversized_line_is_dropped_and_next_line_is_read() {
+        let mut data = vec![b'x'; MAX_LINE_BYTES + 1];
+        data.extend_from_slice(b"\nnext\n");
+        let mut input = BufReader::new(&data[..]);
+        let (mut line, mut too_large) = (Vec::new(), false);
+        assert_eq!(read_limited_line(&mut input, &mut line, &mut too_large).await.unwrap(), Some(true));
+        assert!(line.is_empty());
+        assert_eq!(read_limited_line(&mut input, &mut line, &mut too_large).await.unwrap(), Some(false));
+        assert_eq!(line, b"next\n");
+        line.clear();
+        assert_eq!(read_limited_line(&mut input, &mut line, &mut too_large).await.unwrap(), None);
+    }
 
     /// 살아 있는 동안 세어지는 표시: 취소된 요청의 작업이 정말 멈췄는지 본다
     struct Alive(Arc<AtomicUsize>);

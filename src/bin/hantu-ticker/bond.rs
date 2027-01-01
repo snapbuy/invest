@@ -7,9 +7,9 @@ use std::time::Duration;
 use anyhow::{bail, Result};
 use tokio::time::{interval, MissedTickBehavior};
 use tossinvest_brokers::kis::{fetch_bonds, Kis};
-use tossinvest_core::bond::{is_bond_code, latest_treasuries, search, Bond};
+use tossinvest_core::bond::{index_treasuries, is_bond_code, is_index_word, latest_treasuries, search, Bond};
 use tossinvest_core::date::kst_ymd;
-use tossinvest_tui::bond::{render_matches, screen, Opts, View};
+use tossinvest_tui::bond::{render_matches, screen, Opts, View, MAX};
 use tossinvest_tui::book_box::{self, now_hms, BOLD, DIM, RST};
 
 /// 종목을 생략했을 때 보여 줄 국고채의 만기 (년)
@@ -95,6 +95,18 @@ pub(super) fn choose(all: &[Bond], words: &[String], today: &str) -> Result<Vec<
     }
     let mut out: Vec<Bond> = Vec::new();
     for w in words {
+        if is_index_word(w) {
+            let found = index_treasuries(all, today);
+            if found.is_empty() {
+                bail!("종목 목록에서 지표물을 찾지 못했습니다");
+            }
+            for (_, b) in found {
+                if !out.contains(&b) {
+                    out.push(b);
+                }
+            }
+            continue;
+        }
         let bond = if is_bond_code(w) {
             let known = all.iter().find(|b| b.code == *w).cloned();
             known.unwrap_or_else(|| Bond { code: w.clone(), ..Default::default() })
@@ -108,6 +120,9 @@ pub(super) fn choose(all: &[Bond], words: &[String], today: &str) -> Result<Vec<
         if !out.contains(&bond) {
             out.push(bond);
         }
+    }
+    if out.len() > MAX {
+        bail!("지표물까지 모두 {}종목입니다. 한 번에 {MAX}종목까지 볼 수 있습니다", out.len());
     }
     Ok(out)
 }
@@ -136,5 +151,13 @@ mod tests {
         let many = go(&["국고"]).unwrap_err().to_string();
         assert!(many.contains("2개") && many.contains("KR103502GG96"), "{many}");
         assert!(go(&["없는채권"]).is_err());
+        // 지표물은 만기마다 하나. 이미 적은 종목은 되풀이하지 않는다
+        let two = bond("KR103502GG96", "국고03000-2812(26-6)");
+        let two = Bond { issued: "20261210".into(), matures: "20281210".into(), ..two };
+        let list = [all[0].clone(), two.clone()];
+        let idx = |w: &[&str]| choose(&list, &w.iter().map(|s| s.to_string()).collect::<Vec<_>>(), "20261229").unwrap();
+        assert_eq!(idx(&["IDX"]), [two.clone(), all[0].clone()]);
+        assert_eq!(idx(&["26-5", "지표물"]), [all[0].clone(), two]);
+        assert!(choose(&[], &["IDX".into()], "20261229").is_err());
     }
 }

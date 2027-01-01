@@ -300,7 +300,7 @@ def bonds():
     """만기별 국고채와 회사채 (코드, 이름, 발행일, 상환일)"""
     y = (datetime.now(KST) - timedelta(days=10)).year  # 1월 초에는 1월 6일 발행분이 아직 없다
     out = [(f"KR10350{i}GG9{i}", f"국고03{i}00-{(y + t) % 100}06(26-{i})", f"{y}0106", f"{y + t}0106")
-           for i, t in enumerate((3, 5, 10, 30), 1)]
+           for i, t in enumerate((3, 5, 10, 30, 2, 20, 50), 1)]
     return out + [(f"KR600593{i}G11", f"삼성전자{i}", f"{y}0106", f"{y + i}0601") for i in (1, 2)]
 
 

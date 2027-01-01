@@ -159,6 +159,19 @@ pub fn latest_treasuries(all: &[Bond], tenors: &[u32], today: &str) -> Vec<Bond>
         .collect()
 }
 
+/// 새로 발행하는 국고채의 만기 (년)
+const TREASURY_TENORS: [u32; 7] = [2, 3, 5, 10, 20, 30, 50];
+
+/// 지표물: 만기마다 가장 최근에 나온 국고채와 그 만기(년)
+pub fn index_treasuries(all: &[Bond], today: &str) -> Vec<(u32, Bond)> {
+    TREASURY_TENORS.iter().filter_map(|t| Some((*t, latest_treasuries(all, &[*t], today).pop()?))).collect()
+}
+
+/// 지표물 전체를 뜻하는 말인지 (대문자로 바꾼 뒤)
+pub fn is_index_word(word: &str) -> bool {
+    matches!(word, "IDX" | "지표" | "지표물")
+}
+
 /// 이름에 `word`가 들어간 만기 전 종목, 만기가 가까운 순. 띄어쓰기와 대소문자는 보지 않는다.
 /// 이름이 `word`와 똑같거나 국고채 번호(`26-5`)가 `word`인 종목이 있으면 그 하나만.
 /// 같은 번호의 외평채와 스트립채(국고채원금·국고채이자)는 번호만으로는 고르지 않는다

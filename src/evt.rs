@@ -3,7 +3,7 @@
 //!
 //! 계산은 `tossinvest-analytics`의 `evt`, 옵션과 화면은 `tossinvest-tui`의 `evt`에 있다.
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 
 use anyhow::{anyhow, Result};
 use tossinvest_analytics::evt::{align, ESTIMATION, GAP};
@@ -12,7 +12,8 @@ use tossinvest_brokers::public::disclosure::fetch_disclosures;
 use tossinvest_brokers::public::naver::fetch_info;
 use tossinvest_brokers::public::yahoo::yahoo_symbols;
 use tossinvest_core::symbol::is_kr;
-use tossinvest_tui::evt::{footer, screen, Input, Opts};
+use tossinvest_tui::evt::{footer, pick, prompt, screen, Input, Opts, Pick};
+use tossinvest_tui::evt_detail::Opts as DetailOpts;
 
 use crate::beta::calendar_days;
 
@@ -37,5 +38,46 @@ pub async fn run(o: Opts) -> Result<()> {
     let (text, jumps) = screen(&Input { name: &info.name, opts: &o, data: &data, disclosures }, color)?;
     print!("{text}{}", footer(hint, color));
     crate::evt_detail::remember(&o.code, &jumps);
+    // 파이프나 파일로 내보낼 때는 묻지 않는다
+    if !jumps.is_empty() && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        browse(&o.code, &jumps).await?;
+    }
     Ok(())
+}
+
+/// "크게 움직인 날"의 번호를 받아 그날의 `evt detail` 화면을 보여 준다. 그냥 Enter를 누르면 끝난다
+async fn browse(code: &str, jumps: &[String]) -> Result<()> {
+    let mut again = false;
+    loop {
+        print!("{}", prompt(jumps, again));
+        std::io::stdout().flush()?;
+        let Some(answer) = read_line().await? else {
+            println!();
+            return Ok(());
+        };
+        match pick(&answer, jumps) {
+            Pick::Quit => return Ok(()),
+            Pick::Unknown => println!("목록에 있는 번호를 적어 주세요."),
+            Pick::Dates(dates) => {
+                println!();
+                // 한 날을 받지 못해도 다른 날은 볼 수 있게 이어 간다
+                if let Err(e) = crate::evt_detail::run(DetailOpts { code: Some(code.to_string()), dates }).await {
+                    eprintln!("오류: {e:#}");
+                }
+                again = true;
+            }
+        }
+    }
+}
+
+/// 한 줄 입력. 입력이 끝났으면(Ctrl-D) `None`.
+/// tokio의 표준입력은 Ctrl-C를 눌러도 Enter를 칠 때까지 프로그램이 끝나지 않아 따로 스레드를 쓴다
+async fn read_line() -> Result<Option<String>> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let read = std::io::stdin().read_line(&mut line);
+        let _ = tx.send(read.map(|n| (n > 0).then_some(line)));
+    });
+    Ok(rx.await??)
 }

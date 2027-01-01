@@ -55,7 +55,8 @@ pub const USAGE: &str = "사용법: toss-ticker evt <종목> [-d 일 | -m 월 | 
   예: toss-ticker evt 005930
       toss-ticker evt NVDA -y 3 -e 2024-02-22 -e 2024-05-23
 
-  크게 움직인 날의 이슈를 보려면 toss-ticker evt detail 2026-04-30 (자세한 것은 toss-ticker evt detail --help)";
+  크게 움직인 날의 이슈는 화면 끝에서 그날의 번호를 입력하면 나옵니다.
+  날짜로 바로 보려면 toss-ticker evt detail 2026-04-30 (자세한 것은 toss-ticker evt detail --help)";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {
@@ -362,7 +363,8 @@ pub fn screen(input: &Input, color: bool) -> Result<(String, Vec<String>)> {
         let lines = out.len();
         for (i, a) in jumps.iter().take(SHOWN_JUMPS) {
             shown.push(dates[*i].clone());
-            out += &event_line(&dates[*i], a, false, &jump_titles(&on, dates, *i), &c);
+            let line = event_line(&dates[*i], a, false, &jump_titles(&on, dates, *i), &c);
+            out += &format!("  {}{}", shown.len(), line);
         }
         if out[lines..].contains("전날 ") {
             out += &format!(
@@ -441,6 +443,48 @@ fn disclosed<'a>(
         None => out += &format!("  계산할 수 있는 실적 공시가 {MIN_POOLED}번보다 적습니다\n"),
     }
     out
+}
+
+/// "크게 움직인 날"의 번호를 묻는 줄에 적은 답
+#[derive(Debug, PartialEq)]
+pub enum Pick {
+    /// 고른 날짜 (적은 순서)
+    Dates(Vec<String>),
+    Quit,
+    Unknown,
+}
+
+/// `dates`는 화면에 보인 순서. "2"나 "1 3"처럼 적는다
+pub fn pick(answer: &str, dates: &[String]) -> Pick {
+    let answer = answer.trim();
+    if answer.is_empty() || answer.eq_ignore_ascii_case("q") {
+        return Pick::Quit;
+    }
+    let mut picked: Vec<String> = Vec::new();
+    for word in answer.split([' ', ',']).filter(|w| !w.is_empty()) {
+        let number = word.trim_end_matches('.').parse::<usize>().ok();
+        let Some(date) = number.and_then(|n| dates.get(n.checked_sub(1)?)) else { return Pick::Unknown };
+        if !picked.contains(date) {
+            picked.push(date.clone());
+        }
+    }
+    if picked.is_empty() {
+        Pick::Unknown
+    } else {
+        Pick::Dates(picked)
+    }
+}
+
+/// 번호를 묻는 줄. 상세 화면을 본 뒤(`again`)에는 목록이 밀려 올라가 있으므로 날짜를 다시 적는다
+pub fn prompt(dates: &[String], again: bool) -> String {
+    let list = if again {
+        let rows: Vec<String> = dates.iter().enumerate().map(|(i, d)| format!("{} {d}", i + 1)).collect();
+        format!("크게 움직인 날  {}\n", rows.join("  "))
+    } else {
+        String::new()
+    };
+    let range = if dates.len() > 1 { format!("1~{}", dates.len()) } else { "1".to_string() };
+    format!("\n{list}이슈를 볼 날의 번호 ({range}, 끝내려면 Enter): ")
 }
 
 pub fn footer(us_without_events: bool, color: bool) -> String {
@@ -550,6 +594,30 @@ mod tests {
         assert!(jump.contains(earnings) && !jump.contains("전날"), "{jump}");
         // 장중에 나온 것을 아는 공시는 다음 날의 일이 아니다
         assert!(!show(&[(409, "10:00", earnings)]).1.contains("실적"));
+    }
+
+    #[test]
+    fn numbers_on_jumps_pick_the_same_dates() {
+        let d = data();
+        let opts = Opts { code: "005930".into(), market: &KR, days: 400, events: vec![] };
+        let (s, dates) = screen(&Input { name: "", opts: &opts, data: &d, disclosures: None }, false).unwrap();
+        assert!(!dates.is_empty());
+        for (i, date) in dates.iter().enumerate() {
+            let n = i + 1;
+            assert!(s.contains(&format!("\n  {n}  {date}")), "{s}");
+            assert_eq!(pick(&format!("{n}\n"), &dates), Pick::Dates(vec![date.clone()]));
+        }
+        let dates = ["2026-01-05".to_string(), "2026-02-03".to_string()];
+        let both = vec![dates[1].clone(), dates[0].clone()];
+        assert_eq!(pick("2, 1 2.", &dates), Pick::Dates(both));
+        for quit in ["\n", "q\n", "Q"] {
+            assert_eq!(pick(quit, &dates), Pick::Quit);
+        }
+        for wrong in ["0", "3", "1 3", "-1", "a", ","] {
+            assert_eq!(pick(wrong, &dates), Pick::Unknown, "{wrong}");
+        }
+        assert!(!prompt(&dates, false).contains("2026") && prompt(&dates, true).contains("2 2026-02-03"));
+        assert!(prompt(&dates, false).contains("1~2") && prompt(&dates[..1], false).contains("(1,"));
     }
 
     #[test]

@@ -1,12 +1,14 @@
-//! 한국투자증권 Open API: 장내채권(일반채권시장)과 코스피200 선물·옵션의 호가와 현재가. 조회만 하고 주문은 없다
+//! 한국투자증권 Open API: 장내채권(일반채권시장)과 선물·옵션의 호가와 현재가, 국내주식 계좌 조회와 주문 요청
 //!
-//! 토스와 키움이 주지 않는 호가만 한국투자증권에서 받는다. 이 파일은 인증·요청과 채권,
-//! [`futopt`]는 선물·옵션 조회, [`live`]는 선물·옵션 실시간 호가(웹소켓)를 맡는다.
+//! 시세는 토스와 키움이 주지 않는 호가만 한국투자증권에서 받는다. 이 파일은 인증·요청과 채권,
+//! [`futopt`]는 선물·옵션 조회, [`live`]는 선물·옵션 실시간 호가(웹소켓), [`account`]는 국내주식 계좌 조회를 맡는다.
+//! 주문은 [`Kis::post`]로만 나가고, 부르는 쪽(`hantu-order`)이 `order_safety::submit`을 거친다.
 //!
 //! - 토큰은 하루 동안 쓰고, 발급할 때마다 고객에게 알림톡이 가며 1분에 한 번만 발급된다.
 //!   그래서 `~/.config/kis`에 저장해 두고 다시 쓴다
 //! - 토큰 만료와 요청 한도 초과도 HTTP 500으로 오므로 상태 코드 대신 본문의 `msg_cd`로 가른다
 
+pub mod account;
 pub mod futopt;
 pub mod live;
 
@@ -14,7 +16,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use tossinvest_core::bond::{Bond, BondBook, BondLevel, BondPrice};
 use tossinvest_core::file::{atomic_write, Kind};
@@ -52,16 +54,40 @@ pub(crate) fn credentials_path() -> Option<PathBuf> {
 
 /// 앱키와 앱시크릿: `KIS_APP_KEY`·`KIS_APP_SECRET`, 없으면 `~/.config/kis/credentials`
 pub fn load_keys() -> Result<(String, String)> {
-    load_pair("KIS_APP_KEY", "KIS_APP_SECRET", credentials_path()).context(
-        "이 시세는 한국투자증권 API로 받으므로 한국투자증권 앱키가 필요합니다 (설정 방법: docs/auth.md의 한국투자증권 키)",
-    )
+    load_pair("KIS_APP_KEY", "KIS_APP_SECRET", credentials_path())
+        .context("한국투자증권 API를 쓰려면 한국투자증권 앱키가 필요합니다 (설정 방법: docs/auth.md의 한국투자증권 키)")
 }
 
-/// 한국투자증권이 거절한 요청
+/// 한국투자증권이 오류라고 답한 요청
 #[derive(Debug)]
-struct Rejected {
+pub struct Rejected {
+    status: u16,
     code: String,
     msg: String,
+}
+
+impl Rejected {
+    /// 주문이 처리되지 않은 것이 확실한 거절인지. 인증(EGW001xx)과 요청 한도는 HTTP 500으로 오지만 처리 전에 막힌
+    /// 것이고, 그 밖의 5xx와 서버 오류(EGW…)는 처리 도중 났을 수 있다
+    pub fn is_certain(&self) -> bool {
+        let gateway = self.code.starts_with("EGW");
+        match self.status {
+            _ if self.code.starts_with("EGW001") || self.code == RATE_LIMITED => true,
+            408 | 500.. => false,
+            400..=499 => true,
+            _ => !gateway,
+        }
+    }
+}
+
+/// 토큰을 받지 못해 요청을 보내지 않았다는 표시 (오류 문맥으로 붙인다)
+#[derive(Debug)]
+pub struct TokenFailed;
+
+impl std::fmt::Display for TokenFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("토큰을 받지 못해 요청을 보내지 않음")
+    }
 }
 
 impl std::fmt::Display for Rejected {
@@ -93,6 +119,12 @@ impl Kis {
         Self { http, base: BASE.into(), key, secret, store, token: None, pacer: Pacer::new(GAP) }
     }
 
+    /// 서버 주소와 요청 시간 제한을 정하고, 토큰을 파일에 저장하지 않으며, 요청 사이를 쉬지 않는다 (테스트용)
+    pub fn with_base(keys: (String, String), base: &str, timeout: Duration) -> Self {
+        let http = tossinvest_core::http::client(timeout).expect("reqwest 클라이언트 생성");
+        Self { base: base.into(), store: None, pacer: Pacer::new(Duration::ZERO), ..Self::new(http, keys) }
+    }
+
     /// 같은 키와 토큰을 쓰는 다른 손잡이
     fn twin(&self) -> Self {
         Self {
@@ -118,18 +150,25 @@ impl Kis {
         Ok(parse_price(output(&v)))
     }
 
-    /// 국내 주식 현재가 (연결 진단용)
-    pub(crate) async fn stock_price(&mut self, code: &str) -> Result<Option<f64>> {
+    /// 국내 주식 현재가 (KRX). 0이거나 없으면 None
+    pub async fn stock_price(&mut self, code: &str) -> Result<Option<f64>> {
         let v = self.get("domestic-stock/v1/quotations/inquire-price", "FHKST01010100", "J", code).await?;
         Ok(positive(&output(&v)["stck_prpr"]))
     }
 
     /// `market`은 시장 분류 코드 (J 주식, B 채권, F·CM 주간·야간 선물, O·EU 주간·야간 옵션)
     async fn get(&mut self, path: &str, tr_id: &str, market: &str, code: &str) -> Result<Value> {
+        let params = [("FID_COND_MRKT_DIV_CODE", market), ("FID_INPUT_ISCD", code)];
+        self.query(path, tr_id, &params, false).await.map(|(v, _)| v)
+    }
+
+    /// 조회 한 번. 토큰 만료와 요청 한도는 한 번씩 다시 묻는다. `next`면 이어지는 쪽을 달라는 요청이고,
+    /// 뒤에 더 있으면 두 번째 값이 true
+    async fn query(&mut self, path: &str, tr_id: &str, params: &[(&str, &str)], next: bool) -> Result<(Value, bool)> {
         let (mut renewed, mut waited) = (false, false);
         loop {
             let token = self.token().await?;
-            let e = match self.request(path, tr_id, market, code, &token).await {
+            let e = match self.request(path, tr_id, params, next, &token).await {
                 Ok(v) => return Ok(v),
                 Err(e) => e,
             };
@@ -147,20 +186,48 @@ impl Kis {
         }
     }
 
-    async fn request(&self, path: &str, tr_id: &str, market: &str, code: &str, token: &str) -> Result<Value> {
+    async fn request(
+        &self,
+        path: &str,
+        tr_id: &str,
+        params: &[(&str, &str)],
+        next: bool,
+        token: &str,
+    ) -> Result<(Value, bool)> {
+        let req = self.http.get(format!("{}/uapi/{path}", self.base)).query(params);
+        let resp = self.send(req.header("tr_cont", if next { "N" } else { "" }), tr_id, token).await?;
+        let more = resp.headers().get("tr_cont").is_some_and(|c| matches!(c.as_bytes(), b"F" | b"M"));
+        Ok((self.check(path, resp, &[token]).await?, more))
+    }
+
+    async fn send(&self, req: reqwest::RequestBuilder, tr_id: &str, token: &str) -> Result<reqwest::Response> {
         self.pacer.wait().await;
-        let resp = self
-            .http
-            .get(format!("{}/uapi/{path}", self.base))
-            .query(&[("FID_COND_MRKT_DIV_CODE", market), ("FID_INPUT_ISCD", code)])
-            .bearer_auth(token)
+        req.bearer_auth(token)
             .header("appkey", &self.key)
             .header("appsecret", &self.secret)
             .header("tr_id", tr_id)
             .header("custtype", "P")
             .send()
             .await
-            .map_err(|e| anyhow!("한국투자증권 요청 실패: {}", e.without_url()))?;
+            .map_err(|e| anyhow::Error::from(e.without_url()).context("한국투자증권 요청 실패"))
+    }
+
+    /// 주문처럼 두 번 처리되면 안 되는 요청. **한 번만 보낸다.** 토큰 무효로 막혀 처리되지 않은 것이 확실할 때만
+    /// 새 토큰으로 한 번 더 보낸다. 토큰을 받지 못하면 오류에 [`TokenFailed`]가 붙는다
+    pub async fn post(&mut self, path: &str, tr_id: &str, body: &Value) -> Result<Value> {
+        let token = self.token().await.context(TokenFailed)?;
+        match self.post_once(path, tr_id, body, &token).await {
+            Err(e) if reject_code(&e).is_some_and(|c| TOKEN_EXPIRED.contains(&c)) => {
+                let token = self.renew(&token).await.context(TokenFailed)?;
+                self.post_once(path, tr_id, body, &token).await
+            }
+            r => r,
+        }
+    }
+
+    async fn post_once(&self, path: &str, tr_id: &str, body: &Value, token: &str) -> Result<Value> {
+        let req = self.http.post(format!("{}/uapi/{path}", self.base)).json(body);
+        let resp = self.send(req, tr_id, token).await?;
         self.check(path, resp, &[token]).await
     }
 
@@ -174,7 +241,7 @@ impl Kis {
         let (code, msg) = (text("msg_cd", "error_code"), text("msg1", "error_description"));
         let refused = v["rt_cd"].as_str().is_some_and(|c| c != "0");
         if refused || (!status.is_success() && !code.is_empty()) {
-            return Err(Rejected { code, msg }.into());
+            return Err(Rejected { status: status.as_u16(), code, msg }.into());
         }
         if !status.is_success() {
             let (provider, status, path) = (Provider::Kis, status.as_u16(), path.to_string());
@@ -253,7 +320,7 @@ impl Kis {
 }
 
 /// `output`은 객체이거나 한 칸짜리 배열
-pub(crate) fn output(v: &Value) -> &Value {
+pub fn output(v: &Value) -> &Value {
     let o = &v["output"];
     o.get(0).unwrap_or(o)
 }

@@ -1,0 +1,11 @@
+{
+  "rt_cd": "0", "msg_cd": "20310000", "msg1": "조회되었습니다",
+  "ctx_area_fk100": "", "ctx_area_nk100": "",
+  "output1": [
+    {"pdno": "005930", "prdt_name": "삼성전자", "hldg_qty": "10", "ord_psbl_qty": "8", "pchs_avg_pric": "68000.0000", "prpr": "70000", "evlu_amt": "700000", "evlu_pfls_amt": "20000", "evlu_pfls_rt": "2.94", "loan_amt": "0"},
+    {"pdno": "000660", "prdt_name": "SK하이닉스", "hldg_qty": "0", "ord_psbl_qty": "0", "pchs_avg_pric": "0.0000", "prpr": "200000", "evlu_amt": "0", "evlu_pfls_amt": "0", "evlu_pfls_rt": "0.00", "loan_amt": "0"}
+  ],
+  "output2": [
+    {"dnca_tot_amt": "1500000", "nxdy_excc_amt": "1400000", "prvs_rcdl_excc_amt": "1300000", "pchs_amt_smtl_amt": "680000", "evlu_amt_smtl_amt": "700000", "evlu_pfls_smtl_amt": "20000", "tot_evlu_amt": "2000000"}
+  ]
+}

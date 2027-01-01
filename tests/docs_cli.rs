@@ -18,12 +18,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PROGRAMS: [(&str, &str); 5] = [
+const PROGRAMS: [(&str, &str); 6] = [
     ("toss-ticker", env!("CARGO_BIN_EXE_toss-ticker")),
     ("toss-order", env!("CARGO_BIN_EXE_toss-order")),
     ("kiwoom-ticker", env!("CARGO_BIN_EXE_kiwoom-ticker")),
     ("kiwoom-order", env!("CARGO_BIN_EXE_kiwoom-order")),
     ("hantu-ticker", env!("CARGO_BIN_EXE_hantu-ticker")),
+    ("hantu-order", env!("CARGO_BIN_EXE_hantu-order")),
 ];
 
 /// 인자 해석을 통과한 뒤에만 나오는 오류

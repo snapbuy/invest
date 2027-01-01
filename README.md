@@ -20,10 +20,11 @@
 | `kiwoom-ticker` | 키움 실시간 호가와 분석 | [명령 상세](docs/kiwoom-ticker.md) |
 | `kiwoom-order` | 키움 **실계좌** 조회·주문 | [명령 상세](docs/kiwoom-order.md) |
 | `hantu-ticker` | 한국투자증권 Open API로 선물·옵션, 채권 호가 조회 | [명령 상세](docs/hantu-ticker.md) |
+| `hantu-order` | 한국투자증권 **실계좌** 조회·주문 (국내주식) | [명령 상세](docs/hantu-order.md) |
 | `toss-mcp` | MCP 클라이언트용 **읽기 전용** 시세·잔고 서버 | [설정](#toss-mcp) |
 
 > [!WARNING]
-> `toss-order`와 `kiwoom-order`는 **실제 주문**을 냅니다. 처음에는 `--dry-run`을 붙여 보낼 요청만 확인하세요.
+> `toss-order`, `kiwoom-order`, `hantu-order`는 **실제 주문**을 냅니다. 처음에는 `--dry-run`을 붙여 보낼 요청만 확인하세요.
 
 ## 빠른 시작
 
@@ -53,14 +54,15 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
    export KIWOOM_SECRET_KEY='시세용 시크릿키'
    export KIWOOM_REAL_APP_KEY='실전투자 앱키'          # kiwoom-order, tt mon account
    export KIWOOM_REAL_SECRET_KEY='실전투자 시크릿키'
-   export KIS_APP_KEY='한국투자증권 앱키'                # hantu-ticker
+   export KIS_APP_KEY='한국투자증권 앱키'                # hantu-ticker, hantu-order
    export KIS_APP_SECRET='한국투자증권 앱시크릿'
+   export KIS_ACCOUNT='12345678-01'                    # hantu-order (계좌번호 10자리)
 
    TOSSINVEST="$HOME/tossinvest/target/release"        # 저장소 위치에 맞게 수정
    alias tt="$TOSSINVEST/toss-ticker" to="$TOSSINVEST/toss-order"
    alias ttw="$TOSSINVEST/toss-ticker watch"
    alias kt="$TOSSINVEST/kiwoom-ticker" ko="$TOSSINVEST/kiwoom-order"
-   alias h2="$TOSSINVEST/hantu-ticker"
+   alias h2="$TOSSINVEST/hantu-ticker" h2o="$TOSSINVEST/hantu-order"
    ```
 
 4. [설치 확인](#1단계-설치-확인)과 [증권사 연결 확인](#2단계-증권사-연결-확인)을 차례로 한 뒤 [처음 써 보기](#처음-써-보기)로 넘어갑니다.
@@ -74,7 +76,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 |---|---|---|
 | [토스증권](#토스증권) | `tt`, `to` | 비밀 키 |
 | [키움증권](#키움증권) | `kt`, `ko` | 시크릿키 |
-| [한국투자증권](#한국투자증권) | `h2` | 앱시크릿 |
+| [한국투자증권](#한국투자증권) | `h2`, `h2o` | 앱시크릿 |
 
 > [!CAUTION]
 > 비밀키는 비밀번호와 같습니다. 채팅, 화면 캡처, Git에 올리지 말고, 새어 나갔다면 증권사에서 바로 재발급하세요.
@@ -94,13 +96,14 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
 
 ### 한국투자증권
 
-선물·옵션 호가(`h2 fu`, `h2 op`)와 채권 호가(`h2 bond`)는 한국투자증권 Open API로 받습니다. 토스와 키움 API에는 이 호가가 없기 때문입니다.
+선물·옵션 호가(`h2 fu`, `h2 op`)와 채권 호가(`h2 bond`)는 한국투자증권 Open API로 받습니다. 토스와 키움 API에는 이 호가가 없기 때문입니다. 한국투자증권 계좌로 주문하는 `h2o`도 같은 키를 씁니다.
 
 1. 한국투자증권 계좌를 만들고 홈페이지 ID와 연결합니다.
 2. [KIS Developers](https://apiportal.koreainvestment.com) 오른쪽 위의 **API신청**을 누르고, 로그인한 뒤 휴대폰 본인인증과 약관 동의를 합니다.
-3. **실전투자** 계좌를 골라 신청합니다. 모의투자 키는 `h2`에서 지원하지 않습니다.
+3. **실전투자** 계좌를 골라 신청합니다. 모의투자 키는 `h2`와 `h2o`에서 지원하지 않습니다.
 4. 신청정보 화면의 신청현황에서 앱키(APP Key)와 앱시크릿(APP Secret)을 복사해 `KIS_APP_KEY`와 `KIS_APP_SECRET`에 넣습니다.
-5. `source ~/.zshrc`를 실행하고 `h2 bond`로 확인합니다. 이때 한국투자증권에서 토큰 발급 알림톡이 올 수 있습니다.
+5. `h2o`로 계좌를 보거나 주문하려면 그 계좌번호 10자리를 `KIS_ACCOUNT`에 넣습니다(예: `12345678-01`).
+6. `source ~/.zshrc`를 실행하고 `h2 bond`로 확인합니다. 이때 한국투자증권에서 토큰 발급 알림톡이 올 수 있습니다.
 
 키는 1년 동안 쓸 수 있습니다. 만료 전에 같은 화면에서 갱신하고, 새로 나온 키로 바꿔 넣으세요.
 
@@ -120,6 +123,7 @@ to
 kt --help
 ko --help
 h2 --help
+h2o --help
 ```
 
 | 증상 | 확인할 것 |
@@ -162,7 +166,7 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 | **3. 모의실행** | `to buy 005930 1 -p 가격 --dry-run` | 보낼 주문만 확인 (전송 안 함) |
 | **4. 실주문** | `to buy 005930 1 -p 가격` | `y`를 입력하면 **실제 돈으로 주문** |
 
-- 단축 명령을 등록하지 않았다면 `tt`는 `toss-ticker`, `to`는 `toss-order`, `kt`는 `kiwoom-ticker`, `ko`는 `kiwoom-order`, `h2`는 `hantu-ticker`로 실행하세요.
+- 단축 명령을 등록하지 않았다면 `tt`는 `toss-ticker`, `to`는 `toss-order`, `kt`는 `kiwoom-ticker`, `ko`는 `kiwoom-order`, `h2`는 `hantu-ticker`, `h2o`는 `hantu-order`로 실행하세요.
 - 1~3번은 주문을 보내지 않습니다. 실시간 화면은 Ctrl-C로 끝냅니다.
 - `005930`은 종목코드입니다. 미국 주식은 `AAPL`처럼 티커를 씁니다. 1은 수량입니다.
 - `가격` 자리에는 1번에서 본 현재가와 가까운 값을 숫자로 넣습니다(예: `-p 70000`). **`-p`를 빼면 시장가 주문**이 됩니다.
@@ -200,10 +204,11 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 | [매매 전략과 백테스트](docs/toss-order.md#매매-전략-이동평균-교차) | `to signal`, `backtest`, `strategy` |
 | [키움 시세와 지표](docs/kiwoom-ticker.md) | `kt`, `kt sml`, `prob`, `sd`, `ma` |
 | [키움 계좌와 주문](docs/kiwoom-order.md) | `ko status`, `balance`, `frac`, `buy`, `sell`, `cancel`, `log`, `sdma` |
+| [한국투자증권 계좌와 주문](docs/hantu-order.md) | `h2o status`, `balance`, `buy`, `sell`, `cancel`, `log` |
 | [선물·옵션 호가](docs/hantu-ticker.md#선물옵션-호가-fu-op) | `h2 fu`, `h2 op` |
 | [채권 호가](docs/hantu-ticker.md#채권-호가-bond) | `h2 bond` |
 | [증권사 연결 진단](docs/auth.md#연결-진단-tt-doctor) | `tt doctor` |
-| [결과를 모르는 주문 풀기](docs/order-recovery.md) | `to resolve`, `ko resolve` |
+| [결과를 모르는 주문 풀기](docs/order-recovery.md) | `to resolve`, `ko resolve`, `h2o resolve` |
 
 `tt map kr`과 `tt map us`는 시가총액 상위 30종목을 크기와 색(상승 빨강, 하락 파랑)으로 실시간 표시합니다. `tt map kr --picks`처럼 `--picks`를 붙이면 지도 아래에 증권사 추천 10종목이 등락률·목표가 여력과 함께 나오고, 지도 안의 추천 종목에는 ★가 붙습니다. 개수는 `--picks 20`처럼 정합니다. `tt map us`도 같습니다. 관심종목까지 추천대로 바꾸려면 `tt watch pick`을 쓰세요.
 
@@ -262,13 +267,13 @@ h2 op 삼성전자 180000  # 삼성전자 옵션의 행사가 180,000원
 
 `sdma`는 수량을 빼면 **살 수 있는 금액 전부**로 매수하니 주의하세요.
 
-터미널에서는 `tt rsi --help`처럼 명령 뒤에 `--help`를 붙이면 옵션이 나옵니다. 주문 프로그램은 `to`나 `ko`만 입력하면 사용법 전체가 나옵니다.
+터미널에서는 `tt rsi --help`처럼 명령 뒤에 `--help`를 붙이면 옵션이 나옵니다. 주문 프로그램은 `to`, `ko`, `h2o`만 입력하면 사용법 전체가 나옵니다.
 
 ## 주문 전에 알아둘 것
 
 - 주문·취소는 확인 화면을 본 뒤 터미널에서 직접 `y`를 입력해야 전송됩니다. 파이프나 스크립트에서는 거부합니다.
 - 결과를 확인하지 못한 주문은 다시 보내지 않고, `resolve`로 풀 때까지 같은 종목·방향의 새 주문도 막습니다. [확인 절차](docs/order-recovery.md)를 먼저 따르세요.
-- 두 주문 프로그램은 같은 [실계좌 주문 안전 규칙](docs/order-safety.md)을 따릅니다.
+- 세 주문 프로그램은 같은 [실계좌 주문 안전 규칙](docs/order-safety.md)을 따릅니다.
 
 ## toss-mcp
 
@@ -291,7 +296,7 @@ Claude Desktop 등 MCP 클라이언트 설정에 stdio 서버로 등록합니다
 
 ## 문서
 
-- **명령 상세**: [toss-ticker](docs/toss-ticker.md) · [toss-order](docs/toss-order.md) · [kiwoom-ticker](docs/kiwoom-ticker.md) · [kiwoom-order](docs/kiwoom-order.md) · [hantu-ticker](docs/hantu-ticker.md)
+- **명령 상세**: [toss-ticker](docs/toss-ticker.md) · [toss-order](docs/toss-order.md) · [kiwoom-ticker](docs/kiwoom-ticker.md) · [kiwoom-order](docs/kiwoom-order.md) · [hantu-ticker](docs/hantu-ticker.md) · [hantu-order](docs/hantu-order.md)
 - **설치와 설정**: [Windows](docs/windows.md) · [Docker](docs/docker.md) · [인증과 토큰](docs/auth.md)
 - **운영**: [주문 안전 규칙](docs/order-safety.md) · [주문 확인과 복구](docs/order-recovery.md) · [웹소켓 허브](docs/websocket.md)
 - **개발**: [구조](docs/architecture.md) · [함수 호출 관계](functions-relation.MD) · [릴리스](docs/release.md) · [보안 점검](docs/security.md) · [변경 기록](CHANGELOG.md)

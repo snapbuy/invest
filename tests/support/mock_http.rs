@@ -3,7 +3,7 @@
 //! 각 크레이트의 `#[cfg(test)]`에서 불러 쓴다:
 //! `#[cfg(test)] #[path = "../../../tests/support/mock_http.rs"] mod mock_http;`
 //!
-//! 경로(`"POST /api/v1/orders"`)나 키움 TR(`"kt10000"`)마다 응답을 순서대로 정해 두면 요청이 올 때마다
+//! 경로(`"POST /api/v1/orders"`)나 키움 TR(`"kt10000"`), 한국투자증권 TR(`"TTTC0012U"`)마다 응답을 순서대로 정해 두면 요청이 올 때마다
 //! 하나씩 꺼내 주고, 마지막 응답은 계속 되풀이한다. 받은 요청은 전부 기록하므로 "몇 번 보냈는지"와
 //! "본문이 무엇이었는지"를 그대로 확인할 수 있다. 정하지 않은 요청에는 501을 준다.
 #![allow(dead_code)]
@@ -96,7 +96,7 @@ impl Request {
     }
 
     fn matches(&self, key: &str) -> bool {
-        key == format!("{} {}", self.method, self.path) || key == self.header("api-id")
+        key == format!("{} {}", self.method, self.path) || key == self.header("api-id") || key == self.header("tr_id")
     }
 }
 
@@ -134,7 +134,7 @@ impl MockServer {
         Self { base, state, task }
     }
 
-    /// `key`: `"GET /api/v1/orders"` 또는 키움 `api-id`. 같은 키를 다시 부르면 새 응답 목록으로 바꾼다
+    /// `key`: `"GET /api/v1/orders"` 또는 키움 `api-id`, 한국투자증권 `tr_id`. 같은 키를 다시 부르면 새 응답 목록으로 바꾼다
     pub fn on(&self, key: &str, replies: impl IntoIterator<Item = Reply>) -> &Self {
         let replies: VecDeque<Reply> = replies.into_iter().collect();
         assert!(!replies.is_empty(), "{key}: 응답이 하나는 있어야 함");

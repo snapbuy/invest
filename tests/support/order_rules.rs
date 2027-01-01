@@ -1,5 +1,5 @@
-//! 두 주문 CLI가 똑같이 지켜야 하는 규칙 (`docs/order-safety.md`)을 모의 서버로 확인한다.
-//! `toss-order`·`kiwoom-order`가 [`Cli`]만 구현하고 아래 세 함수를 부른다. 규칙을 바꾸면 여기 한 곳만 고친다.
+//! 모든 주문 CLI가 똑같이 지켜야 하는 규칙 (`docs/order-safety.md`)을 모의 서버로 확인한다.
+//! `toss-order`·`kiwoom-order`·`hantu-order`가 [`Cli`]만 구현하고 아래 세 함수를 부른다. 규칙을 바꾸면 여기 한 곳만 고친다.
 //!
 //! - [`check_all`]: 전송 함수 하나의 기록·판정·차단
 //! - [`check_commands`]: 사용자가 실행하는 명령 전체 (조회 → 확인 → 전송). 명령마다 같은 시나리오를 돌린다

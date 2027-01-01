@@ -86,8 +86,8 @@
 //!   (분기·연간 막대그래프와 상승·하락률. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker eps --help)
 //! 재무 그래프: toss-ticker rev|inc|np|cash|cpx|bal|fds chart <종목...>
 //!   (그 명령의 핵심 항목을 막대그래프와 증감률로. 토스 자격증명 없이 됨)
-//! 배당: toss-ticker div [chart] <종목...>
-//!   (배당 내역과 배당수익률, chart면 막대그래프. 모두 전기 대비 증감률 표시. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker div --help)
+//! 배당: toss-ticker div [chart|ex] <종목...>
+//!   (배당 내역과 배당수익률, chart면 막대그래프. 모두 전기 대비 증감률 표시. ex면 예상 배당금 기준 배당락 오차율. 국내는 결산·분기 구분과 사전·사후 공시도. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker div --help)
 //! 재무 요약: toss-ticker fds <종목...>
 //!   (위 재무 명령들의 핵심을 한 화면에. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker fds --help)
 //!

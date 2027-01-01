@@ -11,6 +11,12 @@ pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// "YYYY-MM-DD"(뒤에 시각이 붙어도 됨) → 유닉스 일수
+pub fn day_number(date: &str) -> Option<i64> {
+    let n = |r: std::ops::Range<usize>| date.get(r)?.parse::<u32>().ok();
+    Some(days_from_civil(n(0..4)?.into(), n(5..7)?, n(8..10)?))
+}
+
 /// 유닉스 일수 → (년, 월, 일) (그레고리력, Howard Hinnant의 civil_from_days)
 pub fn civil(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;

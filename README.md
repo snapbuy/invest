@@ -194,7 +194,8 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 | [유난했던 구간과 이슈 검정](docs/toss-ticker.md#evt-유난했던-구간과-이벤트-스터디) | `tt evt` |
 | [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal` |
 | [EPS·PER와 변화 그래프](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt per`, `eps`, `per chart`, `eps chart` |
-| [배당 내역과 그래프](docs/toss-ticker.md#배당-보기-div) | `tt div`, `div chart` |
+| [배당 내역과 분석](docs/toss-ticker.md#배당-보기-div) | `tt div` |
+| [배당 그래프, 배당락별 오차율](docs/toss-ticker.md#배당-보기-div) | `tt div chart`, `div ex` |
 | [발행·유통 주식수](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt ns`, `cs` |
 | [외국인·기관 수급](docs/toss-ticker.md#외국인기관-수급-보기-flow) | `tt flow` |
 | [종목별 공매도](docs/toss-ticker.md#공매도-보기-short) | `tt short` |

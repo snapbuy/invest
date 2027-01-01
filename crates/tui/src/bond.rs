@@ -14,6 +14,7 @@ const LIST: usize = 30;
 
 pub const USAGE: &str = "\
 사용법: hantu-ticker bond [종목...] [-e 초] [--once]
+        hantu-ticker bond [종목...] yc
 
   장내채권의 매수·매도 호가 5단계를 잔량, 수익률과 함께 실시간으로 봅니다.
   종목을 생략하면 최근에 발행된 국고채 3년·5년·10년·30년입니다.
@@ -22,6 +23,8 @@ pub const USAGE: &str = "\
         이름이 여러 종목에 맞으면 목록을 보여 주니 코드나 더 긴 이름으로 다시 적으세요.
         공백으로 구분해 10종목까지.
 
+  yc       호가 대신 국고채 수익률 곡선(yield curve)을 한 번 그리고, 적은 종목을 그 위에 표시합니다.
+           같은 만기의 국고채보다 수익률이 얼마나 높은지도 나옵니다
   -e 초    갱신 간격 (기본 2, 1~60)
   --once   한 번만 출력
 
@@ -30,7 +33,8 @@ pub const USAGE: &str = "\
 
   예: hantu-ticker bond
       hantu-ticker bond 26-5
-      hantu-ticker bond KR2033022D33 --once";
+      hantu-ticker bond KR2033022D33 --once
+      hantu-ticker bond 26-5 yc";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {
@@ -38,11 +42,14 @@ pub struct Opts {
     pub words: Vec<String>,
     pub every: u64,
     pub once: bool,
+    /// 호가 대신 수익률 곡선
+    pub curve: bool,
 }
 
 /// "bond" 뒤의 인자. 도움말이면 Ok(None)
 pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
-    let mut o = Opts { words: Vec::new(), every: EVERY, once: false };
+    let mut o = Opts { words: Vec::new(), every: EVERY, once: false, curve: false };
+    let mut every = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -50,12 +57,15 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
             "--once" => o.once = true,
             "-e" | "--every" => {
                 let v = it.next().and_then(|v| v.parse().ok()).filter(|n| (1..=60).contains(n));
+                every = true;
                 o.every = v.context("-e에는 1~60 사이의 초를 적어 주세요")?;
             }
             _ if a.starts_with('-') => bail!("알 수 없는 옵션: {a}\n\n{USAGE}"),
             _ => {
                 let w = a.trim().to_uppercase();
-                if !w.is_empty() && !o.words.contains(&w) {
+                if w == "YC" {
+                    o.curve = true;
+                } else if !w.is_empty() && !o.words.contains(&w) {
                     o.words.push(w);
                 }
             }
@@ -63,6 +73,9 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
     }
     if o.words.len() > MAX {
         bail!("한 번에 {MAX}종목까지 볼 수 있습니다");
+    }
+    if o.curve && every {
+        bail!("yc는 한 번만 그리므로 -e를 함께 쓸 수 없습니다");
     }
     Ok(Some(o))
 }
@@ -77,7 +90,7 @@ pub struct View {
     pub error: Option<String>,
 }
 
-fn date(s: &str) -> String {
+pub(crate) fn date(s: &str) -> String {
     match (s.get(..4), s.get(4..6), s.get(6..8)) {
         (Some(y), Some(m), Some(d)) => format!("{y}-{m}-{d}"),
         _ => s.to_string(),
@@ -85,7 +98,7 @@ fn date(s: &str) -> String {
 }
 
 /// 만기까지 남은 기간. 1년 미만은 개월. 9999년은 만기가 없는 영구채
-fn left(today: &str, matures: &str) -> String {
+pub(crate) fn left(today: &str, matures: &str) -> String {
     if matures.starts_with("9999") {
         return "영구채".into();
     }
@@ -264,11 +277,13 @@ mod tests {
 
     #[test]
     fn args_take_codes_names_and_options() {
-        assert_eq!(args("").unwrap(), Some(Opts { words: vec![], every: 2, once: false }));
+        assert_eq!(args("").unwrap(), Some(Opts { words: vec![], every: 2, once: false, curve: false }));
         let o = args("26-5 kr2033022d33 26-5 -e 5 --once").unwrap().unwrap();
-        assert_eq!(o, Opts { words: vec!["26-5".into(), "KR2033022D33".into()], every: 5, once: true });
+        assert_eq!(o, Opts { words: vec!["26-5".into(), "KR2033022D33".into()], every: 5, once: true, curve: false });
+        let o = args("26-5 yc").unwrap().unwrap();
+        assert!(o.curve && o.words == ["26-5"]);
         assert_eq!(args("--help").unwrap(), None);
-        for bad in ["-e 0", "-e", "-x", "1 2 3 4 5 6 7 8 9 10 11"] {
+        for bad in ["-e 0", "-e", "-x", "yc -e 5", "1 2 3 4 5 6 7 8 9 10 11"] {
             assert!(args(bad).is_err(), "{bad}");
         }
     }

@@ -69,16 +69,18 @@ fn is_strip(b: &Bond) -> bool {
     ["원금", "이자", "스트립"].iter().any(|w| b.name.contains(w))
 }
 
-/// 만기별로 가장 최근에 발행한 국고채. 물가연동채와 원금·이자만 떼어 파는 스트립채는 뺀다.
-/// `today`까지 만기가 지난 것도 빼며, 맞는 종목이 없는 만기는 건너뛴다
+/// `today`에 거래되는 보통 국고채. 물가연동채와 스트립채, 만기가 지났거나 아직 상장 전인 것은 아니다
+fn is_plain_treasury(b: &Bond, today: &str) -> bool {
+    b.name.starts_with("국고")
+        && !b.name.contains("물가")
+        && !is_strip(b)
+        && b.matures.as_str() > today
+        && b.listed.as_str() <= today
+}
+
+/// 만기별로 가장 최근에 발행한 국고채. 맞는 종목이 없는 만기는 건너뛴다
 pub fn latest_treasuries(all: &[Bond], tenors: &[u32], today: &str) -> Vec<Bond> {
-    let plain = |b: &&Bond| {
-        b.name.starts_with("국고")
-            && !b.name.contains("물가")
-            && !is_strip(b)
-            && b.matures.as_str() > today
-            && b.listed.as_str() <= today
-    };
+    let plain = |b: &&Bond| is_plain_treasury(b, today);
     tenors
         .iter()
         .filter_map(|t| {
@@ -87,6 +89,25 @@ pub fn latest_treasuries(all: &[Bond], tenors: &[u32], today: &str) -> Vec<Bond>
             all.iter().filter(plain).filter(near).max_by(|a, b| a.issued.cmp(&b.issued)).cloned()
         })
         .collect()
+}
+
+/// 남은 기간이 1년에 가장 가까운 국고채. 1년물은 따로 발행하지 않아 예전에 발행한 것을 쓴다. 석 달 넘게 차이 나면 None
+pub fn one_year_treasury(all: &[Bond], today: &str) -> Option<Bond> {
+    let off = |b: &Bond| years_between(today, &b.matures).map(|y| (y - 1.0).abs());
+    all.iter()
+        .filter(|b| is_plain_treasury(b, today))
+        .filter_map(|b| Some((off(b).filter(|d| *d <= 0.25)?, b)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, b)| b.clone())
+}
+
+/// 남은 기간(년) 순으로 놓인 (남은 기간, 수익률) 사이를 직선으로 이은 값. 양 끝을 벗어나면 None
+pub fn curve_at(points: &[(f64, f64)], years: f64) -> Option<f64> {
+    if let Some(p) = points.iter().find(|p| p.0 == years) {
+        return Some(p.1);
+    }
+    let w = points.windows(2).find(|w| w[0].0 < years && years < w[1].0)?;
+    Some(w[0].1 + (w[1].1 - w[0].1) * (years - w[0].0) / (w[1].0 - w[0].0))
 }
 
 /// 이름에 `word`가 들어간 만기 전 종목, 만기가 가까운 순. 띄어쓰기와 대소문자는 보지 않는다.
@@ -146,6 +167,25 @@ mod tests {
         b.listed = "20260428".into();
         let n = |today| latest_treasuries(std::slice::from_ref(&b), &[10], today).len();
         assert_eq!((n("20260427"), n("20260501")), (0, 1));
+    }
+
+    #[test]
+    fn one_year_point_uses_an_old_bond_near_maturity() {
+        let all = [
+            bond("국고01500-2712(22-13)", "20221210", "20271210"),
+            bond("국고02000-2803(25-1)", "20250310", "20280310"),
+            bond("국고채원금01500-2712", "20221229", "20271229"),
+        ];
+        assert_eq!(one_year_treasury(&all, "20261229").unwrap().name, all[0].name);
+        assert_eq!(one_year_treasury(&all, "20251229"), None);
+    }
+
+    #[test]
+    fn curve_is_straight_between_points() {
+        let c = [(1.0, 3.0), (3.0, 4.0), (10.0, 3.3)];
+        assert_eq!(curve_at(&c, 2.0), Some(3.5));
+        assert_eq!((curve_at(&c, 1.0), curve_at(&c, 10.0)), (Some(3.0), Some(3.3)));
+        assert_eq!((curve_at(&c, 0.9), curve_at(&c, 10.1), curve_at(&[], 1.0)), (None, None, None));
     }
 
     #[test]

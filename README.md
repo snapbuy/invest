@@ -193,7 +193,7 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 | [평균 수익률 차이 검정](docs/toss-ticker.md#anova-ancova-평균-수익률-차이-검정) | `tt anova`, `ancova` |
 | [유난했던 구간과 이슈 검정](docs/toss-ticker.md#evt-유난했던-구간과-이벤트-스터디) | `tt evt`, `evt detail` |
 | [기업 실적과 재무](docs/toss-ticker.md#기업-재무-보기-fds-rev-inc-np-cash-cpx-bal) | `tt fds`, `rev`, `inc`, `np`, `cash`, `cpx`, `bal` |
-| [EPS·PER와 변화 그래프](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt per`, `eps`, `per chart`, `eps chart` |
+| [EPS·PER와 업종 평균, 변화 그래프](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt per`, `eps`, `per chart`, `eps chart` |
 | [배당 내역과 분석](docs/toss-ticker.md#배당-보기-div) | `tt div` |
 | [배당 그래프, 배당락별 오차율](docs/toss-ticker.md#배당-보기-div) | `tt div chart`, `div ex` |
 | [발행·유통 주식수](docs/toss-ticker.md#eps-per-주식수-보기-per-eps-ns-cs) | `tt ns`, `cs` |

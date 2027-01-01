@@ -97,18 +97,23 @@ impl Session {
 
     /// quoteSummary 응답. `modules`는 쉼표로 이은 항목 묶음 이름
     pub(super) async fn summary(&self, http: &reqwest::Client, sym: &str, modules: &str) -> Result<Value> {
-        let path = format!("/v10/finance/quoteSummary/{sym}");
+        self.get(http, &format!("/v10/finance/quoteSummary/{sym}"), &[("modules", modules)]).await
+    }
+
+    /// 쿠키와 crumb을 붙인 조회
+    pub(super) async fn get(&self, http: &reqwest::Client, path: &str, query: &[(&str, &str)]) -> Result<Value> {
         with_retry(Retry::READ, || async {
             let resp = http
                 .get(format!("{}{path}", self.api))
-                .query(&[("modules", modules), ("crumb", &self.crumb)])
+                .query(query)
+                .query(&[("crumb", &self.crumb)])
                 .header(USER_AGENT, UA)
                 .header(COOKIE, &self.cookie)
                 .send()
                 .await
                 .context("야후 요청 실패")?;
             if !resp.status().is_success() {
-                return Err(ApiError::from_response(Provider::Yahoo, &path, resp).await.into());
+                return Err(ApiError::from_response(Provider::Yahoo, path, resp).await.into());
             }
             resp.json().await.context("야후 응답 해석 실패")
         })

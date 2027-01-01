@@ -65,6 +65,59 @@ pub struct Snapshot {
     pub eps: Option<f64>,
     /// 추정 EPS (국내 컨센서스, 해외는 없음)
     pub cns_eps: Option<f64>,
+    /// 네이버 업종 코드. ETF 등 업종이 없으면 None
+    pub industry: Option<String>,
+}
+
+/// 업종 평균을 낼 때 쓰는 한 종목. EPS와 주가는 같은 통화
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Peer {
+    pub price: f64,
+    pub cap: f64,
+    pub eps: f64,
+}
+
+/// 한 업종의 PER·EPS 평균과 중간값
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Industry {
+    pub name: String,
+    /// 시가총액 합 ÷ 순이익 합. 적자 종목은 뺀다
+    pub per: Option<f64>,
+    pub per_median: Option<f64>,
+    /// PER을 낸 흑자 종목 수
+    pub per_count: usize,
+    /// 적자까지 넣은 단순 평균
+    pub eps: Option<f64>,
+    pub eps_median: Option<f64>,
+    pub eps_count: usize,
+}
+
+impl Industry {
+    /// EPS가 주가보다 큰 종목(이익이든 손실이든)은 뺀다. 대개 주식을 여러 번 합쳐 주식 수가 맞지 않는 자료이고,
+    /// 하나만 섞여도 평균이 통째로 틀어진다 (EPS가 -210만 달러로 오는 종목도 있다)
+    pub fn of(name: String, peers: &[Peer]) -> Self {
+        let sane: Vec<&Peer> =
+            peers.iter().filter(|p| p.price > 0.0 && p.cap > 0.0 && p.eps.abs() <= p.price).collect();
+        let profit: Vec<&Peer> = sane.iter().copied().filter(|p| p.eps > 0.0).collect();
+        let cap: f64 = profit.iter().map(|p| p.cap).sum();
+        let income: f64 = profit.iter().map(|p| p.cap * p.eps / p.price).sum();
+        let eps: Vec<f64> = sane.iter().map(|p| p.eps).collect();
+        Self {
+            name,
+            per: (income > 0.0).then_some(cap / income),
+            per_median: median(profit.iter().map(|p| p.price / p.eps).collect()),
+            per_count: profit.len(),
+            eps: (!eps.is_empty()).then(|| eps.iter().sum::<f64>() / eps.len() as f64),
+            eps_count: eps.len(),
+            eps_median: median(eps),
+        }
+    }
+}
+
+fn median(mut v: Vec<f64>) -> Option<f64> {
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    (n > 0).then(|| (v[(n - 1) / 2] + v[n / 2]) / 2.0)
 }
 
 /// 한 연도·분기의 EPS 또는 PER
@@ -165,6 +218,25 @@ pub fn per(price: Option<f64>, eps: Option<f64>) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn industry_average_skips_losses_and_broken_eps() {
+        let p = |price, cap, eps| Peer { price, cap, eps };
+        // PER 10배(시총 900), 30배(시총 300), 적자, 주식 수가 안 맞는 두 종목
+        let peers = [
+            p(100.0, 900.0, 10.0),
+            p(30.0, 300.0, 1.0),
+            p(20.0, 50.0, -5.0),
+            p(8.0, 160.0, 33711.0),
+            p(1.0, 9.0, -2e6),
+        ];
+        let i = Industry::of("반도체".into(), &peers);
+        assert_eq!((i.per, i.per_median, i.per_count), (Some(12.0), Some(20.0), 2));
+        assert_eq!((i.eps, i.eps_median, i.eps_count), (Some(2.0), Some(1.0), 3));
+        let none = Industry::of(String::new(), &[p(20.0, 50.0, -5.0)]);
+        assert_eq!((none.per, none.per_median, none.eps), (None, None, Some(-5.0)));
+        assert_eq!(Industry::of(String::new(), &[]).eps, None);
+    }
 
     #[test]
     fn per_from_price_and_eps() {

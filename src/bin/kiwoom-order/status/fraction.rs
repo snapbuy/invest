@@ -10,11 +10,13 @@ use super::{
     revalue::percent,
     screen::{Market, KR, US},
 };
+use crate::frac::Side;
 
-/// (국내, 미국). 입력한 종목이 없으면 빈 목록
-pub async fn fetch(t: &TokenManager) -> (Result<Value>, Result<Value>) {
+/// (국내, 미국). 입력한 종목이 없으면 빈 목록. `side`가 있으면 그쪽만 조회한다
+pub async fn fetch(t: &TokenManager, side: Option<Side>) -> (Result<Value>, Result<Value>) {
     match path().and_then(|p| load(&p)) {
-        Ok(list) => {
+        Ok(mut list) => {
+            list.retain(|f| side.is_none_or(|s| s.has(f)));
             let (us, kr): (Vec<_>, Vec<_>) = priced(t, list).await.into_iter().partition(|(f, _)| f.usd());
             (Ok(as_holdings(&kr, &KR)), Ok(as_holdings(&us, &US)))
         }

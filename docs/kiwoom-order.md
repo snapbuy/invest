@@ -61,7 +61,9 @@ kiwoom-order resolve 12                    # 불명 주문을 키움 주문 내�
 | 명령 | 내용 |
 |---|---|
 | `kiwoom-order frac NVDA 0.1234 180.5` | 입력. 이미 있는 종목이면 바꿈 |
-| `kiwoom-order frac` | 입력해 둔 종목과 수익률 |
+| `kiwoom-order frac` | 입력해 둔 종목과 수익률. 국내와 미국을 나눠 합계를 따로 냄 |
+| `kiwoom-order frac kr` | 국내 종목만 |
+| `kiwoom-order frac us` | 미국 종목만 |
 | `kiwoom-order frac rm NVDA` | 삭제 |
 
 - 평균매입가는 미국은 달러, 국내는 원입니다. 앱에 매입금액만 나오면 매입금액을 수량으로 나눈 값을 넣으세요.

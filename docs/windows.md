@@ -16,8 +16,8 @@ Windows 10·11(x64)의 PowerShell에서 합니다. 화면은 Windows Terminal에
 
    ```powershell
    cd $HOME
-   git clone https://github.com/snapbuy/tossinvest.git
-   cd tossinvest
+   git clone https://github.com/snapbuy/invest.git
+   cd invest
    rustup default stable
    cargo --version                 # 1.89 이상이면 완료
    cargo build --release

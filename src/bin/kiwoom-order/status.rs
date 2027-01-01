@@ -32,6 +32,7 @@ use crate::api::{
     kr_cash, kr_holdings, kr_open, kr_realized, kr_realized_rows, query, us_cash, us_holdings, us_open, us_realized,
     KR_ACNT,
 };
+use crate::frac::Side;
 
 /// 조회 결과. 실패한 것은 이유를 그대로 둔다
 struct Account {
@@ -57,7 +58,7 @@ struct Today {
 }
 
 async fn fetch(t: &TokenManager, with_today: bool) -> Account {
-    let (kr_fraction, us_fraction) = fraction::fetch(t).await;
+    let (kr_fraction, us_fraction) = fraction::fetch(t, None).await;
     Account {
         number: query(t, "ka00001", KR_ACNT, json!({}), "").await,
         kr_cash: kr_cash(t).await,
@@ -115,8 +116,8 @@ pub async fn balance(tokens: &TokenManager) -> Result<()> {
 }
 
 /// `kiwoom-order frac`: 직접 입력한 소수점 잔고만
-pub async fn show_fraction(t: &TokenManager) -> Result<()> {
-    let (kr, us) = fraction::fetch(t).await;
+pub async fn show_fraction(t: &TokenManager, side: Option<Side>) -> Result<()> {
+    let (kr, us) = fraction::fetch(t, side).await;
     print!("{}", render_fraction(&kr, &us, use_color()));
     Ok(())
 }

@@ -11,13 +11,27 @@ use crate::{api::money, order::check_symbol, status};
 
 const USAGE: &str = "\
 사용법:
-  kiwoom-order frac                          입력해 둔 소수점 잔고와 수익률
+  kiwoom-order frac                          입력해 둔 소수점 잔고와 수익률 (국내, 미국 순서)
+  kiwoom-order frac kr                       국내만 (us는 미국만)
   kiwoom-order frac <종목> <수량> <평균매입가>   입력 (이미 있으면 바꿈). 예: kiwoom-order frac NVDA 0.1234 180.5
   kiwoom-order frac rm <종목>                 삭제";
 
+/// 한쪽 시장만 볼 때
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Side {
+    Kr,
+    Us,
+}
+
+impl Side {
+    pub fn has(self, f: &Fraction) -> bool {
+        f.usd() == (self == Side::Us)
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Req {
-    List,
+    List(Option<Side>),
     Set { symbol: String, qty: f64, avg: f64 },
     Remove(String),
 }
@@ -26,7 +40,9 @@ pub fn parse(args: &[String]) -> Result<Req> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let number = |s: &str, what: &str| amount(s).ok_or_else(|| anyhow!("{what}는 0보다 큰 숫자여야 합니다: {s}"));
     match args[..] {
-        [] => Ok(Req::List),
+        [] => Ok(Req::List(None)),
+        [s] if s.eq_ignore_ascii_case("kr") => Ok(Req::List(Some(Side::Kr))),
+        [s] if s.eq_ignore_ascii_case("us") => Ok(Req::List(Some(Side::Us))),
         ["rm", s] => {
             let s = check_symbol(s)?;
             Ok(Req::Remove(s.split_once(':').map_or(s.as_str(), |(_, s)| s).to_string()))
@@ -48,8 +64,20 @@ pub fn offline(r: &Req) -> Result<bool> {
             Some(f) => println!("삭제: {}", describe(&f)),
             None => bail!("입력해 둔 소수점 잔고에 {s}가 없습니다"),
         },
-        Req::List if load(&path)?.is_empty() => println!("입력해 둔 소수점 잔고가 없습니다.\n{USAGE}"),
-        _ => return Ok(false),
+        Req::List(side) => {
+            let list = load(&path)?;
+            if list.iter().any(|f| side.is_none_or(|s| s.has(f))) {
+                return Ok(false);
+            }
+            match side {
+                Some(s) if !list.is_empty() => {
+                    let (this, other) = if *s == Side::Us { ("미국", "국내") } else { ("국내", "미국") };
+                    println!("입력해 둔 {this} 소수점 잔고가 없습니다. {other} 종목은 {}개 있습니다.", list.len());
+                }
+                _ => println!("입력해 둔 소수점 잔고가 없습니다.\n{USAGE}"),
+            }
+        }
+        Req::Set { .. } => return Ok(false),
     }
     Ok(true)
 }
@@ -70,7 +98,8 @@ pub async fn frac(t: &TokenManager, r: &Req) -> Result<()> {
             println!("이전: {}", describe(&old));
         }
     }
-    status::show_fraction(t).await
+    let side = if let Req::List(side) = r { *side } else { None };
+    status::show_fraction(t, side).await
 }
 
 fn describe(f: &Fraction) -> String {
@@ -88,7 +117,9 @@ mod tests {
 
     #[test]
     fn parses_list_set_and_remove() {
-        assert_eq!(p("").unwrap(), Req::List);
+        assert_eq!(p("").unwrap(), Req::List(None));
+        assert_eq!(p("kr").unwrap(), Req::List(Some(Side::Kr)));
+        assert_eq!(p("US").unwrap(), Req::List(Some(Side::Us)));
         assert_eq!(p("nvda 0.1234 $1,180.5").unwrap(), Req::Set { symbol: "NVDA".into(), qty: 0.1234, avg: 1180.5 });
         assert_eq!(p("rm ny:ibm").unwrap(), Req::Remove("IBM".into()));
         // RM도 실제 티커라 인자가 셋이면 입력으로 본다

@@ -2,7 +2,7 @@
 //!
 //!   kiwoom-order status [--once]                        예수금, 보유종목·평가손익, 당일 실현손익, 미체결 실시간 화면 (국내 + 미국)
 //!   kiwoom-order balance                                예수금, 보유종목·평가손익만 짧게
-//!   kiwoom-order frac [<종목> <수량> <평균매입가> | rm <종목>]   API가 주지 않는 소수점 잔고 직접 입력
+//!   kiwoom-order frac [kr | us | <종목> <수량> <평균매입가> | rm <종목>]   API가 주지 않는 소수점 잔고 직접 입력
 //!   kiwoom-order buy  <종목> <수량> [-p 가격]            매수 (가격 있으면 지정가, 없으면 시장가)
 //!   kiwoom-order sell <종목> <수량|all> [-p 가격]        매도 (all은 매도가능수량 전부)
 //!   kiwoom-order sdma [기간] <종목> [수량|all]           시장가 매수 → 체결되면 보유 전량을 σ 익절 지정가로 매도
@@ -64,7 +64,7 @@ const HELP: &str = "\
                                                    실시간 화면. --once면 한 번 출력하고 끝, --interval 초는 전체 재조회 간격(기본 5)
   kiwoom-order balance                             예수금, 보유종목·평가손익만 짧게
   kiwoom-order frac <종목> <수량> <평균매입가>       소수점 잔고 직접 입력 (키움 API가 주지 않음). status·balance에 따로 표시
-                                                   frac만 쓰면 목록, frac rm <종목>은 삭제
+                                                   frac만 쓰면 목록, frac kr·frac us는 국내·미국만, frac rm <종목>은 삭제
   kiwoom-order buy  <종목> <수량> [-p 가격]         매수 (-p 없으면 시장가)
   kiwoom-order sell <종목> <수량|all> [-p 가격]     매도 (all은 매도가능수량 전부)
   kiwoom-order sdma [기간] <종목> [수량|all]        시장가 매수(기본: 현금으로 살 수 있는 만큼) → 체결되면

@@ -12,7 +12,7 @@ use tossinvest_brokers::public::disclosure::fetch_disclosures;
 use tossinvest_brokers::public::naver::fetch_info;
 use tossinvest_brokers::public::yahoo::yahoo_symbols;
 use tossinvest_core::symbol::is_kr;
-use tossinvest_tui::evt::{footer, render, Input, Opts};
+use tossinvest_tui::evt::{footer, screen, Input, Opts};
 
 use crate::beta::calendar_days;
 
@@ -34,10 +34,8 @@ pub async fn run(o: Opts) -> Result<()> {
         None
     };
     let hint = disclosures.is_none() && o.events.is_empty();
-    print!(
-        "{}{}",
-        render(&Input { name: &info.name, opts: &o, data: &data, disclosures }, color)?,
-        footer(hint, color)
-    );
+    let (text, jumps) = screen(&Input { name: &info.name, opts: &o, data: &data, disclosures }, color)?;
+    print!("{text}{}", footer(hint, color));
+    crate::evt_detail::remember(&o.code, &jumps);
     Ok(())
 }

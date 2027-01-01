@@ -53,7 +53,9 @@ pub const USAGE: &str = "사용법: toss-ticker evt <종목> [-d 일 | -m 월 | 
   지난 움직임을 설명할 뿐, 앞으로의 수익률을 알려 주지 않습니다.
 
   예: toss-ticker evt 005930
-      toss-ticker evt NVDA -y 3 -e 2024-02-22 -e 2024-05-23";
+      toss-ticker evt NVDA -y 3 -e 2024-02-22 -e 2024-05-23
+
+  크게 움직인 날의 이슈를 보려면 toss-ticker evt detail 2026-04-30 (자세한 것은 toss-ticker evt detail --help)";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {
@@ -65,7 +67,7 @@ pub struct Opts {
 }
 
 /// "2026-04-30"이나 "20260430" → "2026-04-30". 달력에 없는 날이면 None
-fn as_date(s: &str) -> Option<String> {
+pub(crate) fn as_date(s: &str) -> Option<String> {
     let digits: String = match s.as_bytes() {
         b if b.len() == 10 && b[4] == b'-' && b[7] == b'-' => s.replace('-', ""),
         b if b.len() == 8 => s.to_string(),
@@ -180,7 +182,7 @@ fn p_text(p: f64) -> String {
     }
 }
 
-fn signed(log: f64) -> String {
+pub(crate) fn signed(log: f64) -> String {
     format!("{:+.1}%", (percent(log) * 10.0).round() / 10.0 + 0.0)
 }
 
@@ -255,6 +257,11 @@ fn jump_titles<'a>(on: &dyn Fn(usize) -> Vec<&'a Disclosure>, dates: &[String], 
 }
 
 pub fn render(input: &Input, color: bool) -> Result<String> {
+    Ok(screen(input, color)?.0)
+}
+
+/// 화면과, 구간 안에서 크게 움직인 날짜들 (`evt detail`이 이어서 본다)
+pub fn screen(input: &Input, color: bool) -> Result<(String, Vec<String>)> {
     let Input { name, opts, data, disclosures } = input;
     let col = |s: &'static str| if color { s } else { "" };
     let c = Paint { bold: col("\x1b[1m"), dim: col("\x1b[2m"), rst: col("\x1b[0m") };
@@ -345,14 +352,16 @@ pub fn render(input: &Input, color: bool) -> Result<String> {
 
     let mut jumps: Vec<(usize, Abnormal)> =
         (w.from..w.to).filter_map(|i| Some((i, abnormal(stock, market, i, 1)?))).collect();
+    let mut shown = Vec::new();
     if !jumps.is_empty() {
         jumps.sort_by(|a, b| b.1.z.abs().total_cmp(&a.1.z.abs()));
         out += &format!(
-            "\n{}구간 안에서 크게 움직인 날{} {}(하루 초과수익. 이슈를 찾아볼 날짜){}\n",
+            "\n{}구간 안에서 크게 움직인 날{} {}(하루 초과수익. 이슈는 toss-ticker evt detail 날짜){}\n",
             c.bold, c.rst, c.dim, c.rst
         );
         let lines = out.len();
         for (i, a) in jumps.iter().take(SHOWN_JUMPS) {
+            shown.push(dates[*i].clone());
             out += &event_line(&dates[*i], a, false, &jump_titles(&on, dates, *i), &c);
         }
         if out[lines..].contains("전날 ") {
@@ -362,7 +371,7 @@ pub fn render(input: &Input, color: bool) -> Result<String> {
             );
         }
     }
-    Ok(out)
+    Ok((out, shown))
 }
 
 /// 구간 안의 공시일별 검정과 실적 공시를 모은 검정

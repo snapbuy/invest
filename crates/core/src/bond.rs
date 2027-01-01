@@ -47,6 +47,29 @@ pub struct BondPrice {
     pub volume: Option<f64>,
 }
 
+/// 국고채 지표금리 한 점
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TreasuryYield {
+    /// 만기 (년)
+    pub tenor: u32,
+    /// 수익률 (%)
+    pub yld: f64,
+    /// 전 거래일과의 차이 (%p)
+    pub change: Option<f64>,
+    /// 기준 시각 "2026-12-31T18:41:36+09:00"
+    pub time: String,
+}
+
+/// 만기가 짧은 순으로 놓인 금리 사이를 직선으로 이은 값. 양 끝을 벗어나면 None
+pub fn curve_at(curve: &[TreasuryYield], years: f64) -> Option<f64> {
+    let x = |p: &TreasuryYield| f64::from(p.tenor);
+    if let Some(p) = curve.iter().find(|p| x(p) == years) {
+        return Some(p.yld);
+    }
+    let w = curve.windows(2).find(|w| x(&w[0]) < years && years < x(&w[1]))?;
+    Some(w[0].yld + (w[1].yld - w[0].yld) * (years - x(&w[0])) / (x(&w[1]) - x(&w[0])))
+}
+
 /// 표준코드 모양인지: `KR` + 영문·숫자 10자리
 pub fn is_bond_code(s: &str) -> bool {
     s.len() == 12 && s.starts_with("KR") && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
@@ -67,6 +90,53 @@ pub fn years_between(from: &str, to: &str) -> Option<f64> {
 /// 국고채의 원금이나 이자만 떼어 파는 채권
 fn is_strip(b: &Bond) -> bool {
     ["원금", "이자", "스트립"].iter().any(|w| b.name.contains(w))
+}
+
+/// 보통 국고채의 이름에 적힌 연 이자율(%). `국고03250-3606(26-5)`이면 3.25.
+/// 물가연동채, 스트립채와 다른 채권은 None
+fn treasury_coupon(b: &Bond) -> Option<f64> {
+    let digits = b.name.strip_prefix("국고")?.split('-').next()?;
+    let plain = digits.len() == 5 && digits.bytes().all(|c| c.is_ascii_digit()) && !b.name.contains("물가");
+    plain.then(|| digits.parse::<f64>().ok().map(|n| n / 1000.0))?
+}
+
+/// 국고채를 `price`(액면 1만원, 지난 이자 포함)에 사서 만기까지 들고 있을 때의 수익률(%).
+/// 이자는 만기일에서 거꾸로 여섯 달마다 받고, 첫 이자까지의 기간은 단리로 할인한다 (국내 채권시장 관행).
+/// 이름으로 이자율을 알 수 없는 채권은 None
+pub fn treasury_yield(b: &Bond, price: f64, today: &str) -> Option<f64> {
+    let half = treasury_coupon(b)? / 2.0 * 100.0;
+    let now = day(today)?;
+    let end = day(&b.matures)?;
+    let (y, m, d) = crate::date::civil(end);
+    // 만기에서 여섯 달씩 k번 거슬러 간 날
+    let back = |k: i64| {
+        let months = y * 12 + i64::from(m) - 1 - 6 * k;
+        let (y, m) = (months.div_euclid(12), months.rem_euclid(12) as u32 + 1);
+        days_from_civil(y, m, d.min(28)) + i64::from(d - d.min(28))
+    };
+    if end <= now || price <= 0.0 {
+        return None;
+    }
+    let n = (1..).find(|k| back(*k) <= now)?; // 남은 이자 횟수
+    let first = (back(n - 1) - now) as f64 / (back(n - 1) - back(n)) as f64;
+    let value = |r: f64| {
+        let later: f64 = (0..n).map(|i| half / (1.0 + r).powi(i as i32)).sum();
+        (later + 10_000.0 / (1.0 + r).powi(n as i32 - 1)) / (1.0 + r * first)
+    };
+    // 반년 수익률 -20%~50%에서 이분법
+    let (mut lo, mut hi) = (-0.2, 0.5);
+    if !(value(hi)..=value(lo)).contains(&price) {
+        return None;
+    }
+    for _ in 0..60 {
+        let mid = (lo + hi) / 2.0;
+        if value(mid) > price {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    Some(lo * 200.0)
 }
 
 /// 만기별로 가장 최근에 발행한 국고채. 물가연동채와 원금·이자만 떼어 파는 스트립채는 뺀다.
@@ -146,6 +216,33 @@ mod tests {
         b.listed = "20260428".into();
         let n = |today| latest_treasuries(std::slice::from_ref(&b), &[10], today).len();
         assert_eq!((n("20260427"), n("20260501")), (0, 1));
+    }
+
+    #[test]
+    fn yield_follows_price_and_coupon() {
+        let b = bond("국고03250-3606(26-5)", "20260610", "20360610");
+        let at = |p, today| treasury_yield(&b, p, today).unwrap();
+        // 발행일에 액면으로 사면 표면이율
+        assert!((at(10_000.0, "20260610") - 3.25).abs() < 1e-6);
+        // 이자일에 만기까지 1년: 162.5/1.02 + 10162.5/1.02²
+        assert!((at(9927.1914, "20350610") - 4.0).abs() < 1e-5);
+        // 석 달이 지나면 지난 이자만큼 값이 올라야 같은 수익률 (단리)
+        let held = 10_000.0 * 1.01625 / (1.0 + 0.01625 * 91.0 / 183.0);
+        assert!((at(held, "20260910") - 3.25).abs() < 1e-4);
+        assert!(at(9_500.0, "20270101") > at(10_500.0, "20270101"));
+        for name in ["삼성전자1", "국고채원금03250-3606(26-5)", "국고01000-3606(물가26-6)"] {
+            assert_eq!(treasury_yield(&bond(name, "20260610", "20360610"), 10_000.0, "20270101"), None, "{name}");
+        }
+        assert_eq!(treasury_yield(&b, 10_000.0, "20360610"), None, "만기가 지남");
+    }
+
+    #[test]
+    fn curve_is_straight_between_points() {
+        let p = |tenor, yld| TreasuryYield { tenor, yld, ..Default::default() };
+        let c = [p(1, 3.0), p(3, 4.0), p(10, 3.3)];
+        assert_eq!(curve_at(&c, 2.0), Some(3.5));
+        assert_eq!((curve_at(&c, 1.0), curve_at(&c, 10.0)), (Some(3.0), Some(3.3)));
+        assert_eq!((curve_at(&c, 0.9), curve_at(&c, 10.1), curve_at(&[], 1.0)), (None, None, None));
     }
 
     #[test]

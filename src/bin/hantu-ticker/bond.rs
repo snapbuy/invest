@@ -85,7 +85,7 @@ async fn pick(http: &reqwest::Client, words: &[String]) -> Result<Vec<Bond>> {
     choose(&all, words, &kst_ymd(0))
 }
 
-fn choose(all: &[Bond], words: &[String], today: &str) -> Result<Vec<Bond>> {
+pub(super) fn choose(all: &[Bond], words: &[String], today: &str) -> Result<Vec<Bond>> {
     if words.is_empty() {
         let v = latest_treasuries(all, &TENORS, today);
         if v.is_empty() {

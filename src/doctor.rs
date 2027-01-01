@@ -15,7 +15,7 @@ pub const USAGE: &str = "\
 
   toss      토스증권 (TOSS_CLIENT_ID, TOSS_CLIENT_SECRET)
   kiwoom    키움증권 시세용 키와 실계좌 키 (KIWOOM_*, KIWOOM_REAL_*)
-  kis       한국투자증권 (KIS_APP_KEY, KIS_APP_SECRET)
+  kis       한국투자증권 (KIS_APP_KEY, KIS_APP_SECRET, 계좌는 KIS_ACCOUNT)
 
   조회만 하고 주문은 보내지 않습니다. 키, 토큰, 계좌번호, 잔고는 출력하지 않습니다.
   저장된 토큰이 없으면 새로 받으며, 이때 한국투자증권은 알림톡을 보냅니다.

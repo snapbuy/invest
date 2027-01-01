@@ -1,9 +1,9 @@
 ---
 name: run-tossinvest
-description: Build, run, start, drive, test or screenshot the tossinvest CLIs (toss-ticker/tt, toss-order/to, kiwoom-ticker/kt, kiwoom-order/ko, hantu-ticker/h2, toss-mcp) without broker keys or real orders. Use to see a change working in the real program - live quote screens, order/cancel/fill flows, unclear-order handling, analysis tables, MCP calls.
+description: Build, run, start, drive, test or screenshot the tossinvest CLIs (toss-ticker/tt, toss-order/to, kiwoom-ticker/kt, kiwoom-order/ko, hantu-ticker/h2, hantu-order/h2o, toss-mcp) without broker keys or real orders. Use to see a change working in the real program - live quote screens, order/cancel/fill flows, unclear-order handling, analysis tables, MCP calls.
 ---
 
-터미널 프로그램 6개를 `.claude/skills/run-tossinvest/driver.py`로 조작한다. 드라이버는 증권사 주소만
+터미널 프로그램 7개를 `.claude/skills/run-tossinvest/driver.py`로 조작한다. 드라이버는 증권사 주소만
 `127.0.0.1`로 바꾼 복사본을 빌드해 옆의 `mock_broker.py`(가짜 토스·키움·한국투자증권, REST+웹소켓)에 붙인다.
 그래서 키 없이 실시간 화면과 주문 전송까지 돌고, 실제 주문은 나갈 수 없다. 경로는 모두 저장소 루트 기준.
 
@@ -60,7 +60,7 @@ d run toss-order log                        # [불명]
 d requests '"POST /api/v1/orders"'          # 실제로 보낸 본문과 횟수
 ```
 
-키움은 TR 번호로: `d fault kt10000 500`. MCP 서버는 표준입력으로:
+키움과 한국투자증권은 TR 번호로: `d fault kt10000 500`, `d fault TTTC0012U drop`. MCP 서버는 표준입력으로:
 
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_quotes","arguments":{"codes":["005930"]}}}' | d run toss-mcp
@@ -106,7 +106,7 @@ cargo test -q --bin toss-order http_tests            # 하나만
 - **`실제 증권사 주소 …가 남아 있습니다`**: 코드에 새 주소가 생겼다. `driver.py`의 `URLS`에 넣는다. 검사를 끄지 말 것.
 - **`wait`는 화면 전체에서 찾는다.** `d wait 실시간`은 데이터가 오기 전에 제목 줄에 걸린다. 데이터가 와야 나오는 글자를 쓴다.
 - **파이프로 `y`를 넣어 확인을 넘길 수 없다.** 주문 확인은 터미널 입력만 받으므로 `run`이 아니라 `open`을 쓴다.
-- **가짜 토스와 키움이 잔고를 함께 쓴다.** `d up`을 다시 하면 잔고·주문·주문 기록이 모두 처음으로 돌아간다.
+- **가짜 토스, 키움, 한국투자증권이 잔고를 함께 쓴다.** `d up`을 다시 하면 잔고·주문·주문 기록이 모두 처음으로 돌아간다.
 - **가짜 키움도 앱키당 웹소켓 하나만 둔다.** 국내·미국 주소를 합쳐 하나라, 둘을 동시에 열면 먼저 붙은 쪽이 `R10001`로 끊긴다.
 - **`d price`로 고정한 가격은 다시 움직이지 않는다** (`d up` 전까지).
 - 지수 상자(`sml`)와 EPS는 가짜가 아니라 네이버·야후에서 온다. 그래서 `watch`의 PER은 가짜 가격 ÷ 실제 EPS라 이상하게 보인다.

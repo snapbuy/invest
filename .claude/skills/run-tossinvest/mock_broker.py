@@ -126,6 +126,8 @@ def marketable(o):
 
 
 def push_order(o, event):
+    if o["broker"] == "kis":  # hantu-order는 실시간 알림을 쓰지 않는다
+        return
     if o["broker"] == "toss":
         push("toss", f"personal:order:{ACCOUNT}", {"event": event, "accountSeq": str(ACCOUNT), "order": order_json(o)})
         return
@@ -454,6 +456,45 @@ def kis(path, code):
     return {"rt_cd": "0", "msg_cd": "MCA00000", "msg1": "정상처리 되었습니다.", "output": o}
 
 
+def kis_stock(tr, q, body):
+    get = lambda k: q.get(k, [""])[0]
+    s, head = get("PDNO") or body.get("PDNO", ""), {"rt_cd": "0", "msg_cd": "MCA00000", "msg1": "정상처리 되었습니다."}
+    if tr == "CTPF1002R":
+        return head | {"output": {"prdt_abrv_name": NAMES.get(s, f"모의 {s}")}}
+    if tr == "TTTC8908R":
+        return head | {"output": {"nrcvb_buy_amt": str(round(cash["KRW"]))}}
+    if tr == "TTTC8434R":
+        mine = [(x, n, a, price(x)) for x, (n, a) in sorted(held.items()) if kr(x)]
+        buy, val, c = sum(n * a for _, n, a, _ in mine), sum(n * p for _, n, _, p in mine), round(cash["KRW"])
+        return head | {
+            "output1": [{"pdno": x, "prdt_name": NAMES.get(x, x), "hldg_qty": qstr(n), "ord_psbl_qty": qstr(n),
+                         "pchs_avg_pric": f"{a:.4f}", "prpr": fmt(x, p), "evlu_amt": str(round(n * p)), "loan_amt": "0",
+                         "evlu_pfls_amt": str(round(n * (p - a))), "evlu_pfls_rt": f"{(p / a - 1) * 100:.2f}"} for x, n, a, p in mine],
+            "output2": [{"dnca_tot_amt": str(c), "prvs_rcdl_excc_amt": str(c), "pchs_amt_smtl_amt": str(round(buy)),
+                         "evlu_amt_smtl_amt": str(round(val)), "evlu_pfls_smtl_amt": str(round(val - buy)), "tot_evlu_amt": str(round(c + val))}]}
+    if tr == "TTTC8715R":
+        return head | {"output1": [], "output2": {}}
+    if tr in ("TTTC0084R", "TTTC0081R"):
+        rows = [o for o in orders.values() if o["broker"] == "kis" and (o["status"] == "PENDING" or tr == "TTTC0081R")]
+        return head | {"output" if tr == "TTTC0084R" else "output1": [
+            {"odno": o["id"], "orgn_odno": "", "ord_gno_brno": "06010", "pdno": o["sym"], "prdt_name": NAMES.get(o["sym"], o["sym"]),
+             "ord_qty": o["qty"], "psbl_qty": o["qty"], "rmn_qty": qstr(float(o["qty"]) - float(o["filled"])), "tot_ccld_qty": o["filled"],
+             "ord_unpr": o["price"] or "0", "ord_tmd": o["at"][11:19].replace(":", ""), "sll_buy_dvsn_cd": "02" if o["side"] == "BUY" else "01",
+             "ord_dvsn_cd": "00" if o["price"] else "01", "ord_dvsn_name": "지정가" if o["price"] else "시장가",
+             "cncl_yn": "Y" if o["status"] == "CANCELED" else "N", "rjct_qty": "0", "excg_id_dvsn_cd": "KRX"} for o in rows]}
+    if tr in ("TTTC0011U", "TTTC0012U"):
+        o = new_order("kis", s, "BUY" if tr == "TTTC0012U" else "SELL", body["ORD_QTY"], body["ORD_UNPR"] if body["ORD_DVSN"] == "00" else None)
+        return head | {"output": {"KRX_FWDG_ORD_ORGNO": "06010", "ODNO": o["id"], "ORD_TMD": "100000"}}
+    if tr == "TTTC0013U":
+        o = orders.get(body["ORGN_ODNO"])
+        if not o or o["status"] != "PENDING":
+            return {"rt_cd": "1", "msg_cd": "APBK0344", "msg1": "mock: 원주문 없음"}
+        cancel(o)
+        seq[0] += 1
+        return head | {"output": {"ODNO": f"{seq[0]:07d}"}}
+    return {"rt_cd": "1", "msg_cd": "MOCK", "msg1": f"mock_broker.py has no TR {tr}"}
+
+
 def toss_book(s):
     asks, bids = book(s)
     lv = lambda rows: [{"price": fmt(s, p), "volume": str(v)} for p, v in rows]
@@ -690,6 +731,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, control(u.path[7:], json.loads(raw or b"{}")))
         if self.headers.get("Upgrade", "").lower() == "websocket":
             return self.websocket("kis" if u.path == "/tryitout" else broker)
+        stock = u.path.startswith("/uapi/domestic-stock/v1/trading/") or u.path.endswith("/search-stock-info")
+        if stock:
+            tr = self.headers.get("tr_id", "")
         key = tr or f"{self.command} {u.path}"
         try:
             body = json.loads(raw or b"{}")
@@ -707,7 +751,9 @@ class Handler(BaseHTTPRequestHandler):
         if kind and kind.isdigit():
             return self.reply(int(kind), {"error": {"code": "mock-fault", "message": "mock fault"},
                                           "return_code": 1, "return_msg": "mock fault"})
-        if broker == "toss":
+        if stock:
+            status, out = 200, kis_stock(tr, parse_qs(u.query), body)
+        elif broker == "toss":
             status, out = toss(self.command, u.path, parse_qs(u.query), body)
         else:
             status, out = 200, {"return_code": 0, "return_msg": ""} | kiwoom(tr, u.path, body)

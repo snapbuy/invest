@@ -9,7 +9,7 @@
   screen                    그 터미널 화면 출력
   keys KEY...               키 입력, tmux send-keys 형식 (예: keys y Enter)
   price 종목 값             가격을 고정 (체결될 수 있게 된 주문은 체결됨)
-  fault ON KIND [횟수]      다음 ON 요청("POST /api/v1/orders", "kt10000")에 KIND(HTTP 상태 코드 또는 drop)로 답함
+  fault ON KIND [횟수]      다음 ON 요청("POST /api/v1/orders", "kt10000", "TTTC0012U")에 KIND(HTTP 상태 코드 또는 drop)로 답함
   requests [글자]           증권사가 받은 요청, 한 줄에 JSON 하나
 """
 import json, os, re, shlex, shutil, signal, subprocess, sys, time, urllib.request
@@ -20,7 +20,7 @@ ROOT = HERE.parents[2]
 WORK = ROOT / "target" / "mock"
 SRC, BIN, HOME = WORK / "src", WORK / "build" / "debug", WORK / "home"
 PID, TMUX = WORK / "broker.pid", ["tmux", "-L", "tossinvest-mock"]
-BINS = ["toss-ticker", "toss-order", "kiwoom-ticker", "kiwoom-order", "hantu-ticker", "toss-mcp"]
+BINS = ["toss-ticker", "toss-order", "kiwoom-ticker", "kiwoom-order", "hantu-ticker", "hantu-order", "toss-mcp"]
 URLS = [("https://openapi.tossinvest.com", "http://127.0.0.1:18480"),
         ("wss://openapi-ws.tossinvest.com", "ws://127.0.0.1:18480"),
         ("wss://api.kiwoom.com:10000", "ws://127.0.0.1:18481"),
@@ -79,7 +79,7 @@ def env():
     return keep | {"HOME": str(HOME), "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
                    "TOSS_CLIENT_ID": "mock", "TOSS_CLIENT_SECRET": "mock",
                    "KIWOOM_APP_KEY": "mock", "KIWOOM_SECRET_KEY": "mock",
-                   "KIS_APP_KEY": "mock", "KIS_APP_SECRET": "mock",
+                   "KIS_APP_KEY": "mock", "KIS_APP_SECRET": "mock", "KIS_ACCOUNT": "12345678-01",
                    "KIWOOM_REAL_APP_KEY": "mock", "KIWOOM_REAL_SECRET_KEY": "mock"}
 
 

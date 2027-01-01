@@ -47,6 +47,7 @@ Windows 10·11(x64)의 PowerShell에서 합니다. 화면은 Windows Terminal에
    Set-Alias kt "$TOSSINVEST\kiwoom-ticker.exe"
    Set-Alias ko "$TOSSINVEST\kiwoom-order.exe"
    Set-Alias h2 "$TOSSINVEST\hantu-ticker.exe"
+   Set-Alias h2o "$TOSSINVEST\hantu-order.exe"
    function ttw { tt watch @args }
    ```
 

@@ -46,26 +46,22 @@ pub(crate) fn load_pair(id_key: &str, secret_key: &str, path: Option<std::path::
             eprintln!("{w}");
         }
 
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let line = line.strip_prefix("export ").unwrap_or(line);
-            let Some((k, v)) = line.split_once('=') else { continue };
-            let v = v.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
-            match k.trim() {
-                k if k == id_key && id.is_none() => id = Some(v),
-                k if k == secret_key && secret.is_none() => secret = Some(v),
-                _ => {}
-            }
-        }
+        id = id.or_else(|| file_value(&text, id_key));
+        secret = secret.or_else(|| file_value(&text, secret_key));
     }
 
     match (id, secret) {
         (Some(i), Some(s)) if !i.is_empty() && !s.is_empty() => Ok((i, s)),
         _ => bail!("{id_key} / {secret_key}를 찾지 못했습니다 (환경변수 또는 자격증명 파일)"),
     }
+}
+
+/// `KEY=VALUE` 글에서 값 하나 (`#` 주석, 따옴표, `export ` 접두어 허용)
+pub(crate) fn file_value(text: &str, key: &str) -> Option<String> {
+    text.lines().map(str::trim).filter(|l| !l.starts_with('#')).find_map(|l| {
+        let (k, v) = l.strip_prefix("export ").unwrap_or(l).split_once('=')?;
+        (k.trim() == key).then(|| v.trim().trim_matches(['"', '\'']).to_string())
+    })
 }
 
 /// 자격증명 파일을 소유자 말고도 읽거나 쓸 수 있으면 경고문. 파일 내용은 넣지 않는다.

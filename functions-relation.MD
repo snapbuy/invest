@@ -87,6 +87,12 @@ flowchart TD
         KOD -->|sdma| KOM2[sdma::sdma: σ 계산 → 확인 y → 매수 send → 체결 대기 → 매도 send]
         KOD -->|cancel| KOC[order::cancel: 미체결 찾기 → screen 확인 y → send::send]
     end
+    subgraph HantuOrder[ hantu-order · src/bin/hantu-order/ ]
+        HOM[main] --> HOP[parse] --> HOL[login: 저장된 토큰, 계좌번호] --> HOD{명령}
+        HOD -->|status / balance| HOS[status::status / balance: fetch → screen::render]
+        HOD -->|buy / sell| HOO[order::order: Kis::stock_price → screen 확인 y → send::send → Kis::post]
+        HOD -->|cancel| HOC[order::cancel: Kis::open_orders → screen 확인 y → send::send → Kis::post]
+    end
 ```
 
 ## 공통 인증·통신 호출
@@ -234,5 +240,5 @@ flowchart LR
 ## 범위와 읽는 법
 
 - 화살표는 직접 호출뿐 아니라 호출 결과를 이어받아 수행하는 주요 단계를 나타낸다. Rust 트레이트 구현, 라이브러리 내부 호출, 테스트 전용 헬퍼는 생략했다.
-- 파일 기준으로 주요 실행 진입점은 `src/main.rs`, `src/bin/toss-order/main.rs`, `src/bin/toss-mcp/main.rs`, `src/bin/kiwoom-ticker/main.rs`, `src/bin/kiwoom-order/main.rs`, `src/bin/hantu-ticker/main.rs`다.
+- 파일 기준으로 주요 실행 진입점은 `src/main.rs`, `src/bin/toss-order/main.rs`, `src/bin/toss-mcp/main.rs`, `src/bin/kiwoom-ticker/main.rs`, `src/bin/kiwoom-order/main.rs`, `src/bin/hantu-ticker/main.rs`, `src/bin/hantu-order/main.rs`다.
 - 호출 흐름은 저장소 내 정적 소스 기준이다. 런타임 조건(터미널 여부, 인증 상태, 웹소켓 연결 상태)에 따라 표시된 경로 중 일부만 실행된다.

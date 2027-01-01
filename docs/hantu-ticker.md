@@ -2,7 +2,7 @@
 
 [← README](../README.md)
 
-[한국투자증권 Open API](https://apiportal.koreainvestment.com)로 시세를 보는 프로그램입니다. 조회만 하고 주문은 하지 않습니다.
+[한국투자증권 Open API](https://apiportal.koreainvestment.com)로 시세를 보는 프로그램입니다. 조회만 하고 주문은 하지 않습니다. 국내주식 주문과 계좌 조회는 [hantu-order](hantu-order.md)입니다.
 단축 명령을 `h2`로 등록했다면 `h2 bond`처럼 씁니다. 키를 받는 방법은 [README의 키 발급](../README.md#한국투자증권)에 있습니다.
 
 ## 선물·옵션 호가: fu, op

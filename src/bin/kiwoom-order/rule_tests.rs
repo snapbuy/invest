@@ -1,4 +1,4 @@
-//! 두 주문 CLI의 공통 규칙(`tests/support/order_rules.rs`)을 `kiwoom-order`에 적용한다
+//! 주문 CLI의 공통 규칙(`tests/support/order_rules.rs`)을 `kiwoom-order`에 적용한다
 
 use std::time::Duration;
 

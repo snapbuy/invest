@@ -1,6 +1,6 @@
-//! 실계좌 주문 공통 안전 규칙 (`toss-order`·`kiwoom-order` 공용). 정책 설명과 점검표는 `docs/order-safety.md`
+//! 실계좌 주문 공통 안전 규칙 (`toss-order`·`kiwoom-order`·`hantu-order` 공용). 정책 설명과 점검표는 `docs/order-safety.md`
 //!
-//! 두 CLI의 주문·취소는 모두 [`submit`]을 거친다:
+//! 세 CLI의 주문·취소는 모두 [`submit`]을 거친다:
 //!
 //! 1. 결과를 모르는 같은 종목·같은 방향의 주문이 기록에 남아 있으면 보내지 않는다
 //! 2. 보내기 **전에** 주문 기록([`Journal`])에 남긴다. 못 남기면 주문하지 않는다 (취소는 진행)

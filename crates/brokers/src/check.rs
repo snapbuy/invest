@@ -253,7 +253,7 @@ async fn kiwoom_price(t: &TokenManager) -> Result<String> {
 }
 
 pub async fn kis(http: &reqwest::Client) -> Report {
-    let mut r = Report::new(Provider::Kis, "한국투자증권 (hantu-ticker)");
+    let mut r = Report::new(Provider::Kis, "한국투자증권 (hantu-ticker, hantu-order)");
     let keys = kis::load_keys().and_then(|(key, secret)| {
         plausible(&key, &secret)?;
         Ok(((key, secret), source("KIS_APP_KEY", "KIS_APP_SECRET", kis::credentials_path())))
@@ -263,6 +263,12 @@ pub async fn kis(http: &reqwest::Client) -> Report {
         let token = k.login().await.map(|_| "정상".into());
         if r.add("토큰", token) {
             r.add("시세", k.stock_price(SAMPLE).await.and_then(shown));
+            match kis::account::Account::load() {
+                // 주문가능금액 응답이 오는지만 보고 금액은 버린다
+                Ok(Some(a)) => drop(r.add("계좌", k.buying_power(&a, "", "", "01").await.map(|_| "조회됨".into()))),
+                Ok(None) => r.skip("계좌", "KIS_ACCOUNT가 없습니다. hantu-order를 쓰지 않으면 괜찮습니다"),
+                Err(e) => drop(r.add("계좌", Err(e))),
+            }
         }
     }
     r.port(kis::live::URL).await;

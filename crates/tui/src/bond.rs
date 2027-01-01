@@ -26,6 +26,7 @@ pub const USAGE: &str = "\
 
   yc       호가 대신 국고채 수익률 곡선(yield curve)을 실시간으로 그리고, 적은 종목을 그 위에 표시합니다.
            같은 만기의 국고채보다 수익률이 얼마나 높은지도 나옵니다. 종목 없이 yc만 쓰면 키가 필요 없습니다.
+           켜 둔 화면에서 종목의 번호를 누르면 그 종목의 호가창이 열리고, Esc나 같은 번호를 누르면 곡선으로 돌아옵니다.
            곡선은 -e와 관계없이 10초보다 자주 받지 않습니다
   -e 초    갱신 간격 (기본 2, 1~60)
   --once   한 번만 출력
@@ -79,7 +80,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
 }
 
 /// 상자 하나에 그릴 값
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct View {
     pub bond: Bond,
     pub price: BondPrice,

@@ -58,7 +58,7 @@ macOS 기준이며 Rust 1.89 이상이 필요합니다. 다른 환경은 [Window
    export KIS_APP_SECRET='한국투자증권 앱시크릿'
    export KIS_ACCOUNT='12345678-01'                    # hantu-order (계좌번호 10자리)
 
-   TOSSINVEST="$HOME/tossinvest/target/release"        # 저장소 위치에 맞게 수정
+   TOSSINVEST="$HOME/invest/target/release"            # 저장소 위치에 맞게 수정
    alias tt="$TOSSINVEST/toss-ticker" to="$TOSSINVEST/toss-order"
    alias ttw="$TOSSINVEST/toss-ticker watch"
    alias kt="$TOSSINVEST/kiwoom-ticker" ko="$TOSSINVEST/kiwoom-order"

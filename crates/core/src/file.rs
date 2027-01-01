@@ -26,13 +26,26 @@ pub fn atomic_write(path: &Path, content: impl AsRef<[u8]>, kind: Kind) -> Resul
     // 같은 파일을 여러 프로세스·스레드가 동시에 써도 임시 파일이 겹치지 않게 한다
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let name = path.file_name().with_context(|| format!("파일 경로가 아닙니다: {}", path.display()))?;
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_file_name(format!(".{}.{}.{seq}.tmp", name.to_string_lossy(), std::process::id()));
-    let done = write_new(&tmp, content.as_ref(), kind).and_then(|()| fs::rename(&tmp, path));
-    if done.is_err() {
-        let _ = fs::remove_file(&tmp);
+    let mut last_collision = None;
+    for _ in 0..32 {
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_file_name(format!(".{}.{}.{seq}.tmp", name.to_string_lossy(), std::process::id()));
+        match write_new(&tmp, content.as_ref(), kind) {
+            // A stale temp file or planted path must never be opened. Pick another
+            // name; exhausting the bounded retries fails safely.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => last_collision = Some(e),
+            Err(e) => return Err(e).with_context(|| format!("{} 저장 실패", path.display())),
+            Ok(()) => {
+                let done = fs::rename(&tmp, path);
+                if done.is_err() {
+                    let _ = fs::remove_file(&tmp);
+                }
+                return done.with_context(|| format!("{} 저장 실패", path.display()));
+            }
+        }
     }
-    done.with_context(|| format!("{} 저장 실패", path.display()))
+    Err(last_collision.unwrap_or_else(|| std::io::Error::other("임시 파일 이름 충돌")))
+        .with_context(|| format!("{} 저장 실패", path.display()))
 }
 
 /// 프로세스끼리 겹치지 않게 잠글 파일을 연다 (없으면 만들고, 내용은 건드리지 않음).
@@ -43,7 +56,9 @@ pub fn open_lock(path: &Path) -> std::io::Result<fs::File> {
 
 fn write_new(tmp: &Path, content: &[u8], kind: Kind) -> std::io::Result<()> {
     let mut opts = OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    // `create_new` is exclusive and refuses to follow a pre-existing symlink.
+    // Temp names can be guessed; exclusivity ensures a collision only fails the write.
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     if kind == Kind::Secret {
         use std::os::unix::fs::OpenOptionsExt;

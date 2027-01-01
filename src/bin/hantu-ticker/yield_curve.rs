@@ -5,13 +5,15 @@ use std::io::IsTerminal;
 use std::time::Duration;
 
 use anyhow::Result;
-use tokio::time::{interval, Instant, MissedTickBehavior};
+use tokio::sync::{mpsc, watch};
+use tokio::time::interval;
 use tossinvest_brokers::kis::{fetch_bonds, load_keys, Kis};
 use tossinvest_brokers::public::bond::fetch_treasury_yields;
-use tossinvest_core::bond::{index_treasuries, treasury_yield, years_between, BondLevel};
+use tossinvest_core::bond::{index_treasuries, treasury_yield, years_between, BondLevel, TreasuryYield};
 use tossinvest_core::date::kst_ymd;
-use tossinvest_tui::bond::Opts;
-use tossinvest_tui::book_box;
+use tossinvest_tui::bond::{screen, Opts, View};
+use tossinvest_tui::book_box::{self, BOLD, DIM, RST};
+use tossinvest_tui::sml::{apply_key, render::marker, TtyKeys};
 use tossinvest_tui::yield_curve::{render, Mark, Source};
 
 /// 공개 사이트인 네이버에는 이보다 자주 묻지 않는다
@@ -33,9 +35,10 @@ pub async fn run(o: Opts) -> Result<()> {
             .collect();
         kis = Some(Kis::new(http.clone(), keys));
     }
-    let mut curve = fetch_treasury_yields(&http).await?;
-    let mut asked = Instant::now();
-    refresh(&mut kis, &mut marks).await;
+    let curve = fetch_treasury_yields(&http).await?;
+    if let Some(kis) = &mut kis {
+        refresh(kis, &mut marks).await;
+    }
 
     if !super::bond::is_live(&o) {
         let text = render(&curve, &marks, &kst_ymd(0), None, book_box::term_size());
@@ -44,39 +47,141 @@ pub async fn run(o: Opts) -> Result<()> {
         return Ok(());
     }
 
-    // 종목이 없으면 바뀔 것이 곡선뿐이다
+    live(&o, http, kis, curve, marks).await
+}
+
+/// 조회 태스크가 화면에 보내는 것
+enum Update {
+    Curve(Result<Vec<TreasuryYield>>),
+    /// 한 바퀴 돌아 새로 받은 종목들
+    Marks(Vec<Mark>),
+    /// 몇 번째 종목의 호가
+    Book(usize, Box<View>),
+}
+
+/// 곡선과, 번호 키로 연 종목 하나의 호가를 번갈아 보여 주는 실시간 화면.
+/// 조회는 따로 도는 태스크가 맡아 답을 기다리는 동안에도 키가 바로 듣는다
+async fn live(
+    o: &Opts,
+    http: reqwest::Client,
+    kis: Option<Kis>,
+    mut curve: Vec<TreasuryYield>,
+    mut marks: Vec<Mark>,
+) -> Result<()> {
     let every = Duration::from_secs(o.every);
-    let every = if marks.is_empty() { every.max(CURVE_EVERY) } else { every };
-    let mut tick = interval(every);
-    tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    tick.tick().await;
+    let (tx, mut updates) = mpsc::unbounded_channel();
+    let (open, opened) = watch::channel(None::<usize>);
+    tokio::spawn(poll_curve(http, tx.clone()));
+    if let Some(kis) = kis {
+        tokio::spawn(poll_bonds(kis, marks.clone(), every, opened, tx));
+    }
+    // _keys가 사라질 때 터미널 설정이 돌아온다
+    let (_keys, mut key_rx) = TtyKeys::start().map_or((None, None), |(k, rx)| (Some(k), Some(rx)));
+    let pick = if key_rx.is_some() && !marks.is_empty() { " · 번호 키로 호가" } else { "" };
+
+    let mut redraw = interval(Duration::from_secs(1)); // 창 크기가 바뀌었을 때
     print!("\x1b[2J\x1b[?25l");
-    let mut failed = false;
+    let (mut checked, mut failed) = (book_box::now_hms(), false);
+    let mut selected: Option<usize> = None;
+    let mut book: Option<(usize, View)> = None;
     loop {
-        let size = book_box::term_size();
-        let note = if failed { " · 곡선 갱신 실패, 앞서 받은 값" } else { "" };
-        let status = format!("{} 확인{note} · {}초마다 갱신 · Ctrl-C 종료", book_box::now_hms(), every.as_secs());
-        book_box::draw(&render(&curve, &marks, &kst_ymd(0), Some(&status), size), size);
-        tick.tick().await;
-        let new_curve = async {
-            // 틱이 조금 이르게 와도 한 번을 거르지 않게 여유를 둔다
-            if asked.elapsed() + Duration::from_millis(500) < CURVE_EVERY {
-                return None;
+        let (size, today) = (book_box::term_size(), kst_ymd(0));
+        let text = match selected {
+            Some(i) => {
+                let got = book.as_ref().filter(|(n, _)| *n == i).map(|(_, v)| std::slice::from_ref(v));
+                let state = if got.is_some() { format!("{checked} 확인") } else { "불러오는 중".into() };
+                let head = format!(
+                    "{BOLD}{} {} 호가{RST} {DIM}· {state} · Esc 곡선으로 · 다른 번호로 바꾸기 · Ctrl-C 종료{RST}",
+                    marker(i),
+                    marks[i].bond.name
+                );
+                screen(got.unwrap_or_default(), &head, &today, size.0)
             }
-            asked = Instant::now();
-            Some(fetch_treasury_yields(&http).await)
+            None => {
+                let note = if failed { " · 곡선 갱신 실패, 앞서 받은 값" } else { "" };
+                let status = format!("{checked} 확인{note}{pick} · Ctrl-C 종료");
+                render(&curve, &marks, &today, Some(&status), size)
+            }
         };
-        match tokio::join!(new_curve, refresh(&mut kis, &mut marks)).0 {
-            Some(Ok(c)) => (curve, failed) = (c, false),
-            Some(Err(_)) => failed = true,
-            None => {}
+        book_box::draw(&text, size);
+        tokio::select! {
+            _ = redraw.tick() => {}
+            Some(k) = async { key_rx.as_mut()?.recv().await }, if key_rx.is_some() => {
+                let next = apply_key(selected, k);
+                if next != selected && next.is_none_or(|i| i < marks.len()) {
+                    (selected, book) = (next, None);
+                    let _ = open.send(next);
+                }
+            }
+            Some(u) = updates.recv() => {
+                // 종목이 있으면 확인 시각은 한국투자증권에서 받은 때다
+                if marks.is_empty() || !matches!(u, Update::Curve(_)) {
+                    checked = book_box::now_hms();
+                }
+                match u {
+                    Update::Curve(Ok(c)) => (curve, failed) = (c, false),
+                    Update::Curve(Err(_)) => failed = true,
+                    Update::Marks(m) => marks = m,
+                    Update::Book(i, v) => book = Some((i, *v)),
+                }
+            }
+        }
+    }
+}
+
+async fn poll_curve(http: reqwest::Client, tx: mpsc::UnboundedSender<Update>) {
+    loop {
+        tokio::time::sleep(CURVE_EVERY).await;
+        if tx.send(Update::Curve(fetch_treasury_yields(&http).await)).is_err() {
+            return;
+        }
+    }
+}
+
+/// 호가를 열어 둔 동안에는 그 종목만, 아니면 표시한 종목 모두의 수익률을 `every`마다 받는다.
+/// 한국투자증권 요청을 중간에 버리면 새로 발급한 토큰을 잃을 수 있어, 종목 하나를 다 받은 뒤에 바뀐 번호를 본다
+async fn poll_bonds(
+    mut kis: Kis,
+    mut marks: Vec<Mark>,
+    every: Duration,
+    mut opened: watch::Receiver<Option<usize>>,
+    tx: mpsc::UnboundedSender<Update>,
+) {
+    let mut view: Option<(usize, View)> = None;
+    loop {
+        // 첫 값은 화면을 띄우기 전에 받았으므로 기다리고 시작한다
+        tokio::select! {
+            _ = tokio::time::sleep(every) => {}
+            r = opened.changed() => if r.is_err() { return },
+        }
+        let target = *opened.borrow_and_update();
+        let update = if let Some(i) = target {
+            // 갱신에 실패하면 앞서 받은 호가가 남도록 같은 종목이면 이어서 쓴다
+            let mut v = match view.take() {
+                Some((n, v)) if n == i => v,
+                _ => View { bond: marks[i].bond.clone(), ..Default::default() },
+            };
+            super::bond::refresh(&mut kis, std::slice::from_mut(&mut v), true).await;
+            let sent = v.clone();
+            view = Some((i, v));
+            Update::Book(i, Box::new(sent))
+        } else {
+            for m in &mut marks {
+                refresh(&mut kis, std::slice::from_mut(m)).await;
+                if opened.has_changed().unwrap_or(true) {
+                    break;
+                }
+            }
+            Update::Marks(marks.clone())
+        };
+        if tx.send(update).is_err() {
+            return;
         }
     }
 }
 
 /// 조회에 실패한 종목은 앞서 받은 값을 그대로 두고 이유만 적는다
-async fn refresh(kis: &mut Option<Kis>, marks: &mut [Mark]) {
-    let Some(kis) = kis else { return };
+async fn refresh(kis: &mut Kis, marks: &mut [Mark]) {
     let today = kst_ymd(0);
     for m in marks {
         m.years = years_between(&today, &m.bond.matures).filter(|_| !m.bond.matures.starts_with("9999"));

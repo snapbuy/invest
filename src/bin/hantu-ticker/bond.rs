@@ -61,7 +61,7 @@ fn header(every: Option<u64>) -> String {
 }
 
 /// 조회에 실패한 종목은 앞서 받은 값을 그대로 두고 이유만 적는다
-async fn refresh(kis: &mut Kis, views: &mut [View], price: bool) {
+pub(super) async fn refresh(kis: &mut Kis, views: &mut [View], price: bool) {
     for v in views {
         let got = async {
             v.book = kis.book(&v.bond.code).await?;

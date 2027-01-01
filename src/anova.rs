@@ -7,7 +7,7 @@ use std::io::IsTerminal;
 
 use anyhow::{anyhow, bail, Result};
 use futures_util::StreamExt;
-use tossinvest_brokers::public::adjusted::fetch_daily;
+use tossinvest_brokers::public::adjusted::fetch_first;
 use tossinvest_brokers::public::naver::fetch_info;
 use tossinvest_brokers::public::yahoo::yahoo_symbols;
 use tossinvest_core::candle::Candle;
@@ -21,18 +21,6 @@ struct Item {
     name: String,
     code: String,
     symbols: Vec<String>,
-}
-
-/// 첫 심볼에서 받지 못하면 다음 심볼로. 모두 실패하면 첫 오류
-async fn fetch_first(http: &reqwest::Client, symbols: &[String], span: i64) -> Result<Vec<Candle>> {
-    let mut first = None;
-    for s in symbols {
-        match fetch_daily(http, s, span).await {
-            Ok(cs) => return Ok(cs),
-            Err(e) => first = first.or(Some(e)),
-        }
-    }
-    Err(first.unwrap_or_else(|| anyhow!("조회할 심볼이 없음")))
 }
 
 async fn items(http: &reqwest::Client, m: &'static Market, codes: Option<Vec<String>>) -> Vec<Item> {

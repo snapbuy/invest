@@ -48,6 +48,13 @@ pub async fn fetch_stock(http: &reqwest::Client, code: &str, count: usize) -> Re
     stock_at(http, BASE, code, count).await
 }
 
+/// `next`("YYYYMMDD") 전 마지막 거래일의 순매수. 지난 날짜를 볼 때 쓴다
+pub async fn fetch_stock_before(http: &reqwest::Client, code: &str, next: &str) -> Result<Option<FlowDay>> {
+    let url = format!("{BASE}/stock/{code}/trend");
+    let v = get_public(http, Provider::Naver, &url, &[("pageSize", "1"), ("bizdate", next)], Retry::READ).await?;
+    Ok(parse_stock(&v).into_iter().next().map(|d| d.0))
+}
+
 async fn stock_at(http: &reqwest::Client, base: &str, code: &str, count: usize) -> Result<(Vec<FlowDay>, Vec<Close>)> {
     let url = format!("{base}/stock/{code}/trend");
     let (mut days, mut closes): (Vec<FlowDay>, Vec<Close>) = (Vec::new(), Vec::new());

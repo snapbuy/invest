@@ -15,6 +15,7 @@ pub mod corrmap;
 pub mod covcorl;
 pub mod dividend;
 pub mod evt;
+pub mod evt_detail;
 pub mod exdiv;
 pub mod finance;
 pub mod flow;

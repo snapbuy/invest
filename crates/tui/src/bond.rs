@@ -24,7 +24,7 @@ pub const USAGE: &str = "\
         공백으로 구분해 10종목까지.
 
   yc       호가 대신 국고채 수익률 곡선(yield curve)을 한 번 그리고, 적은 종목을 그 위에 표시합니다.
-           같은 만기의 국고채보다 수익률이 얼마나 높은지도 나옵니다
+           같은 만기의 국고채보다 수익률이 얼마나 높은지도 나옵니다. 종목 없이 yc만 쓰면 키가 필요 없습니다
   -e 초    갱신 간격 (기본 2, 1~60)
   --once   한 번만 출력
 
@@ -90,7 +90,7 @@ pub struct View {
     pub error: Option<String>,
 }
 
-pub(crate) fn date(s: &str) -> String {
+fn date(s: &str) -> String {
     match (s.get(..4), s.get(4..6), s.get(6..8)) {
         (Some(y), Some(m), Some(d)) => format!("{y}-{m}-{d}"),
         _ => s.to_string(),

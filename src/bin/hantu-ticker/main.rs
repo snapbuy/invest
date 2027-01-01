@@ -51,10 +51,12 @@ async fn main() -> Result<()> {
                 println!("{}", view::USAGE);
                 return Ok(());
             };
-            let keys = load_keys()?;
             if opts.curve {
-                until_ctrl_c(yield_curve::run(opts, keys)).await?;
-            } else if bond::is_live(&opts) {
+                until_ctrl_c(yield_curve::run(opts)).await?;
+                return Ok(());
+            }
+            let keys = load_keys()?;
+            if bond::is_live(&opts) {
                 until_ctrl_c_live(bond::run(opts, keys)).await?;
             } else {
                 until_ctrl_c(bond::run(opts, keys)).await?;

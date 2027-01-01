@@ -300,8 +300,7 @@ def bonds():
     """만기별 국고채와 회사채 (코드, 이름, 발행일, 상환일)"""
     y = (datetime.now(KST) - timedelta(days=10)).year  # 1월 초에는 1월 6일 발행분이 아직 없다
     out = [(f"KR10350{i}GG9{i}", f"국고03{i}00-{(y + t) % 100}06(26-{i})", f"{y}0106", f"{y + t}0106")
-           for i, t in enumerate((3, 5, 10, 30, 2, 20, 50), 1)]
-    out.append(("KR103508GG98", f"국고01500-{(y + 1) % 100}12(22-8)", f"{y - 4}1210", f"{y + 1}1210"))
+           for i, t in enumerate((3, 5, 10, 30), 1)]
     return out + [(f"KR600593{i}G11", f"삼성전자{i}", f"{y}0106", f"{y + i}0601") for i in (1, 2)]
 
 
@@ -442,9 +441,7 @@ def kis(path, code):
         return {"rt_cd": "0", "msg_cd": "MCA00000", "msg1": "정상처리 되었습니다.", "output": {"stck_prpr": fmt(code, price(code))}}
     base = 9800 + int(hashlib.md5(code.encode()).hexdigest(), 16) % 400
     r, mid = random.Random(f"{code}{int(time.time())}"), base + random.Random(f"{code}{int(time.time()) // 4}").randint(-3, 3)
-    left = next((int(b[3][:4]) - datetime.now(KST).year for b in bonds() if b[0] == code), 3)
-    level = 2.6 + 0.35 * math.log(max(left, 1)) - 0.004 * left + (0.6 if code.startswith("KR6") else 0)  # 우상향 곡선, 회사채는 그 위
-    yld = lambda p: f"{level - (p - base) / 800:.3f}"
+    yld = lambda p: f"{3.5 - (p - base) / 800:.3f}"
     if path.endswith("/inquire-price"):
         o = {"hts_kor_isnm": dict(b[:2] for b in bonds()).get(code, ""), "bond_prpr": f"{mid}.0", "bond_prdy_clpr": f"{base}.0",
              "bond_oprc": f"{base}.0", "bond_hgpr": f"{base + 5}.0", "bond_lwpr": f"{base - 5}.0", "ernn_rate": yld(mid),

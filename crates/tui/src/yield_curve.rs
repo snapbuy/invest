@@ -3,10 +3,9 @@
 //! 가로축은 만기까지 남은 기간의 제곱근이라 1~5년 구간이 눌리지 않는다. 곡선의 점 사이는 남은 기간에 대해
 //! 직선으로 잇고, 종목의 차이도 같은 선에서 잰다.
 
-use anyhow::{bail, Result};
-use tossinvest_core::bond::{curve_at, Bond};
+use tossinvest_core::bond::{curve_at, Bond, TreasuryYield};
 
-use crate::bond::{date, left};
+use crate::bond::left;
 use crate::book_box::{BLUE, BOLD, DIM, RED, RST};
 use crate::braille;
 use crate::sml::render::{marker, nice_step};
@@ -19,53 +18,54 @@ const TICKS: [u32; 8] = [1, 2, 3, 5, 10, 20, 30, 50];
 const MAX_W: usize = 110;
 const NAME_W: usize = 30;
 
-/// 곡선의 점이나 표시할 종목 하나
+/// 수익률을 어디서 얻었는지
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Source {
+    /// 체결
+    Trade,
+    /// 매도·매수 1호가의 가운데
+    Quote,
+    /// 체결도 호가도 없어 마지막 가격으로 계산
+    LastPrice,
+}
+
+/// 곡선 위에 표시할 종목 하나
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Point {
+pub struct Mark {
     pub bond: Bond,
-    /// 발행 만기 (년). 곡선의 점이 아니면 0
-    pub tenor: u32,
-    /// 만기까지 남은 햇수. 만기를 모르거나 영구채면 0
-    pub years: f64,
+    /// 만기까지 남은 햇수. 만기를 모르거나 영구채면 None
+    pub years: Option<f64>,
     /// 수익률 (%)
-    pub yld: Option<f64>,
-    /// 체결 수익률이 없어 매도·매수 호가의 가운데로 채웠는지
-    pub quoted: bool,
+    pub yld: Option<(f64, Source)>,
     pub error: Option<String>,
 }
 
-impl Point {
-    /// 그래프에 놓을 수 있으면 (남은 기간, 수익률)
-    fn xy(&self) -> Option<(f64, f64)> {
-        self.yld.filter(|_| self.years > 0.0).map(|y| (self.years, y))
+impl Mark {
+    /// 그래프에 놓을 (남은 기간, 수익률). 수익률이 없으면 곡선 위 그 만기 자리
+    fn xy(&self, curve: &[TreasuryYield]) -> Option<(f64, f64)> {
+        let x = self.years.filter(|y| *y > 0.0)?;
+        Some((x, self.yld.map(|y| y.0).or_else(|| curve_at(curve, x))?))
     }
 }
 
-/// `curve`는 남은 기간 순, `marks`는 적은 순서. 그릴 점이 둘보다 적으면 Err
-pub fn render(
-    curve: &[Point],
-    marks: &[Point],
-    today: &str,
-    time: &str,
-    (cols, rows): (usize, usize),
-) -> Result<String> {
-    let line: Vec<(f64, f64)> = curve.iter().filter_map(Point::xy).collect();
-    if line.len() < 2 {
-        bail!("수익률을 받은 국고채가 {}개뿐이라 곡선을 그릴 수 없습니다", line.len());
-    }
-    let mut out = format!("{BOLD}국고채 수익률 곡선{RST} {DIM}· {} {time} · 장내 일반채권시장{RST}\n\n", date(today));
-    // 그래프 밖: 제목 2줄, 축 2줄, 표
-    let table = curve.len() + marks.len() + 11;
-    out += &graph(&line, marks, cols.min(MAX_W), rows.saturating_sub(table).clamp(12, 24));
+/// `curve`는 만기가 짧은 순으로 둘 이상, `marks`는 적은 순서
+pub fn render(curve: &[TreasuryYield], marks: &[Mark], today: &str, (cols, rows): (usize, usize)) -> String {
+    let time = curve.iter().map(|p| p.time.as_str()).max().unwrap_or("");
+    let time = time.get(..16).map_or(String::new(), |t| format!(" {DIM}· {} 기준{RST}", t.replace('T', " ")));
+    let mut out = format!("{BOLD}국고채 수익률 곡선{RST}{time}\n\n");
+    // 그래프 밖: 제목 2줄, 축 3줄, 표
+    let table = curve.len() + marks.len() + 12;
+    out += &graph(curve, marks, cols.min(MAX_W), rows.saturating_sub(table).clamp(12, 24));
     if !marks.is_empty() {
-        out += &mark_table(&line, marks, today);
+        out += &mark_table(curve, marks, today);
     }
-    out += &curve_table(curve, today);
-    Ok(out)
+    out += &curve_table(curve);
+    out
 }
 
-fn graph(line: &[(f64, f64)], marks: &[Point], cols: usize, h: usize) -> String {
-    let all: Vec<(f64, f64)> = line.iter().copied().chain(marks.iter().filter_map(Point::xy)).collect();
+fn graph(curve: &[TreasuryYield], marks: &[Mark], cols: usize, h: usize) -> String {
+    let line: Vec<(f64, f64)> = curve.iter().map(|p| (f64::from(p.tenor), p.yld)).collect();
+    let all: Vec<(f64, f64)> = line.iter().copied().chain(marks.iter().filter_map(|m| m.xy(curve))).collect();
     let range = |v: &mut dyn Iterator<Item = f64>| v.fold((f64::MAX, f64::MIN), |(a, z), x| (a.min(x), z.max(x)));
     let (ymin, ymax) = range(&mut all.iter().map(|p| p.1));
     let pad_y = ((ymax - ymin) * 0.08).max(0.05);
@@ -93,7 +93,7 @@ fn graph(line: &[(f64, f64)], marks: &[Point], cols: usize, h: usize) -> String 
     let values: Vec<f64> = (0..n)
         .filter_map(|i| {
             let x = a.sqrt() + (z.sqrt() - a.sqrt()) * i as f64 / (n - 1) as f64;
-            curve_at(line, (x * x).clamp(a, z))
+            curve_at(curve, (x * x).clamp(a, z))
         })
         .collect();
     for (r, cells) in braille::line(&values, lo, hi, cz - ca + 1, h).0.iter().enumerate() {
@@ -101,12 +101,12 @@ fn graph(line: &[(f64, f64)], marks: &[Point], cols: usize, h: usize) -> String 
             grid[r][ca + c] = (*ch, GREEN);
         }
     }
-    for p in line {
+    for p in &line {
         grid[row(p.1)][col(p.0.sqrt())] = ('●', GREEN);
     }
     // 같은 자리에 겹친 종목은 옆 칸으로 비킨다
     let mut taken = Vec::new();
-    for (i, (x, y)) in marks.iter().enumerate().filter_map(|(i, m)| Some((i, m.xy()?))) {
+    for (i, (x, y)) in marks.iter().enumerate().filter_map(|(i, m)| Some((i, m.xy(curve)?))) {
         let (c, r) = (col(x.sqrt()), row(y));
         let near = [0isize, 1, -1, 2, -2, 3, -3, 4, -4, 5].iter().filter_map(|d| c.checked_add_signed(*d));
         let c = near.into_iter().find(|c| *c < w && !taken.contains(&(*c, r))).unwrap_or(c);
@@ -127,11 +127,10 @@ fn graph(line: &[(f64, f64)], marks: &[Point], cols: usize, h: usize) -> String 
     let mut names = String::new();
     for t in TICKS {
         let x = f64::from(t).sqrt();
-        // 1년물은 만기가 1년에서 몇 주 벗어나므로 조금 밖이어도 끝에 적는다
-        if x < xmin - 0.13 || x > xmax + 0.13 {
+        if x < xmin || x > xmax {
             continue;
         }
-        let c = col(x.clamp(xmin, xmax));
+        let c = col(x);
         axis[c] = '┴';
         let text = format!("{t}년");
         let start = c.saturating_sub(1).min(w.saturating_sub(vis_w(&text)));
@@ -143,18 +142,29 @@ fn graph(line: &[(f64, f64)], marks: &[Point], cols: usize, h: usize) -> String 
     out + &format!("{DIM}{} └{axis}\n{}  {names}{RST}\n\n", " ".repeat(lw), " ".repeat(lw))
 }
 
-fn yield_text(p: &Point) -> String {
-    p.yld.map_or("-".into(), |y| format!("{y:.3}%{}", if p.quoted { "*" } else { "" }))
-}
-
-fn term(b: &Bond, today: &str) -> String {
-    if b.matures.is_empty() {
+fn term(m: &Mark, today: &str) -> String {
+    if m.bond.matures.is_empty() {
         return "만기 모름".into();
     }
-    left(today, &b.matures).trim_end_matches(" 남음").to_string()
+    left(today, &m.bond.matures).trim_end_matches(" 남음").to_string()
 }
 
-fn mark_table(line: &[(f64, f64)], marks: &[Point], today: &str) -> String {
+/// 금리 차이. 오르면 빨강, 내리면 파랑
+fn diff_cell(d: Option<f64>, w: usize) -> String {
+    let color = match d {
+        Some(d) if d >= 0.0005 => RED,
+        Some(d) if d <= -0.0005 => BLUE,
+        _ => "",
+    };
+    let text = match d {
+        Some(_) if color.is_empty() => "0.000%p".into(),
+        Some(d) => format!("{d:+.3}%p"),
+        None => "-".into(),
+    };
+    format!("{color}{}{RST}", rpad(&text, w))
+}
+
+fn mark_table(curve: &[TreasuryYield], marks: &[Mark], today: &str) -> String {
     let mut out = format!(
         "{BOLD}   {}{}{}{}{}{RST}\n",
         pad("종목", NAME_W),
@@ -163,130 +173,134 @@ fn mark_table(line: &[(f64, f64)], marks: &[Point], today: &str) -> String {
         rpad("국고채 곡선", 13),
         rpad("차이", 11)
     );
-    let mut notes: Vec<String> = Vec::new();
+    let mut notes = String::new();
     for (i, m) in marks.iter().enumerate() {
         let name = if m.bond.name.is_empty() { &m.bond.code } else { &m.bond.name };
-        let base = m.xy().and_then(|(x, _)| curve_at(line, x));
-        let diff = m.yld.zip(base).map(|(y, b)| y - b);
-        let gap = diff.map_or("-".into(), |d| format!("{d:+.3}%p"));
-        let color = match diff {
-            Some(d) if d >= 0.0005 => RED,
-            Some(d) if d <= -0.0005 => BLUE,
-            _ => "",
-        };
+        let base = m.years.and_then(|x| curve_at(curve, x));
+        let yld = m.yld.map_or("-".into(), |(y, s)| format!("{y:.3}%{}", if s == Source::Trade { "" } else { "*" }));
         out += &format!(
-            "{YELLOW}{}{RST}  {}{}{}{}{color}{}{RST}\n",
+            "{YELLOW}{}{RST}  {}{}{}{}{}\n",
             marker(i),
             pad(&clip(name, NAME_W - 1), NAME_W),
-            rpad(&term(&m.bond, today), 11),
-            rpad(&yield_text(m), 10),
+            rpad(&term(m, today), 11),
+            rpad(&yld, 10),
             rpad(&base.map_or("-".into(), |b| format!("{b:.3}%")), 13),
-            rpad(&gap, 11),
+            diff_cell(m.yld.zip(base).map(|((y, _), b)| y - b), 11),
         );
-        let why = match (&m.error, m.yld) {
-            (Some(e), _) => Some(format!("받지 못했습니다: {e}")),
-            (_, None) => Some("체결도 양쪽 호가도 없어 수익률이 없습니다".into()),
-            _ if m.years <= 0.0 => Some("만기가 없거나 알 수 없어 그래프에 놓지 못했습니다".into()),
-            _ if base.is_none() => Some("남은 기간이 곡선 밖이라 비교할 국고채 수익률이 없습니다".into()),
-            _ if m.bond.name.contains("물가") => {
-                Some("물가연동채의 수익률은 물가 상승분을 뺀 값이라 곡선과의 차이가 금리 차이가 아닙니다".into())
+        let mut why = Vec::new();
+        match (&m.error, m.yld) {
+            (Some(e), _) => why.push(format!("수익률을 받지 못했습니다: {e}")),
+            (_, None) if base.is_some() => {
+                why.push("체결도 호가도 없어 수익률이 없습니다. 그래프에는 곡선 위 만기 자리만 표시했습니다".into())
             }
-            _ => None,
-        };
-        notes.extend(why.map(|w| format!("{}  {w}", marker(i))));
+            (_, None) => why.push("체결도 호가도 없어 수익률이 없습니다".into()),
+            (_, Some((_, Source::Quote))) => why.push("* 체결 수익률이 없어 매도·매수 1호가의 가운데를 씁니다".into()),
+            (_, Some((_, Source::LastPrice))) => why
+                .push("* 체결도 호가도 없어 마지막 가격으로 계산했습니다. 오래된 가격이면 지금 금리와 다릅니다".into()),
+            _ => {}
+        }
+        if m.years.is_none() {
+            why.push("만기가 없거나 알 수 없어 그래프에 놓지 못했습니다".into());
+        } else if base.is_none() {
+            why.push("남은 기간이 곡선 밖이라 비교할 국고채 금리가 없습니다".into());
+        }
+        if m.bond.name.contains("물가") {
+            why.push("물가연동채의 수익률은 물가 상승분을 뺀 값이라 곡선과 바로 비교할 수 없습니다".into());
+        }
+        for w in why {
+            notes += &format!("{DIM}{}  {w}{RST}\n", marker(i));
+        }
     }
-    for n in notes {
-        out += &format!("{DIM}{n}{RST}\n");
-    }
-    out.push('\n');
-    out
+    out + &notes + "\n"
 }
 
-fn curve_table(curve: &[Point], today: &str) -> String {
-    let mut out = format!(
-        "{BOLD}   {}{}{}{}{RST}\n",
-        pad("곡선의 국고채", NAME_W),
-        rpad("만기", 7),
-        rpad("남은 기간", 11),
-        rpad("수익률", 10)
-    );
+fn curve_table(curve: &[TreasuryYield]) -> String {
+    let mut out = format!("{BOLD}{}{}{}{RST}\n", rpad("국고채", 9), rpad("수익률", 10), rpad("전일 대비", 12));
     for p in curve {
         out += &format!(
-            "{GREEN}●{RST}  {}{}{}{}\n",
-            pad(&clip(&p.bond.name, NAME_W - 1), NAME_W),
-            rpad(&format!("{}년", p.tenor), 7),
-            rpad(&term(&p.bond, today), 11),
-            rpad(&yield_text(p), 10),
+            "{}{}{}\n",
+            rpad(&format!("{}년", p.tenor), 9),
+            rpad(&format!("{:.3}%", p.yld), 10),
+            diff_cell(p.change, 12)
         );
     }
-    let at = |t: u32| curve.iter().find(|p| p.tenor == t).and_then(|p| p.yld);
+    let at = |t: u32| curve.iter().find(|p| p.tenor == t).map(|p| p.yld);
     if let Some((long, short)) = at(10).zip(at(3)) {
         out += &format!("\n10년 − 3년 {BOLD}{:+.3}%p{RST}\n", long - short);
     }
-    if curve.iter().any(|p| p.yld.is_none()) {
-        out += &format!("{DIM}수익률이 없는 국고채는 빼고 곡선을 이었습니다{RST}\n");
-    }
-    out += &format!("{DIM}수익률은 마지막 체결 기준이라 거래가 뜸한 종목은 지금 금리와 다를 수 있습니다{RST}\n");
-    out
+    out + &format!("{DIM}곡선 자료: 네이버 증권 (레피니티브){RST}\n")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn p(tenor: u32, years: f64, yld: Option<f64>) -> Point {
+    fn curve() -> Vec<TreasuryYield> {
+        [(1, 2.5), (3, 3.0), (10, 3.35), (30, 3.2)]
+            .map(|(tenor, yld)| TreasuryYield {
+                tenor,
+                yld,
+                change: Some(-0.016),
+                time: "2026-12-31T18:41:36+09:00".into(),
+            })
+            .to_vec()
+    }
+
+    fn mark(years: f64, yld: Option<f64>) -> Mark {
         let matures = format!("{}0101", 2027 + years as u32);
-        Point {
-            bond: Bond { code: "KR103501GG97".into(), name: format!("채권{tenor}"), matures, ..Default::default() },
-            tenor,
-            years,
-            yld,
-            ..Default::default()
+        Mark {
+            bond: Bond { code: "KR103501GG97".into(), name: "채권".into(), matures, ..Default::default() },
+            years: Some(years),
+            yld: yld.map(|y| (y, Source::Trade)),
+            error: None,
         }
     }
 
-    fn curve() -> Vec<Point> {
-        vec![p(1, 1.0, Some(2.5)), p(3, 3.0, Some(3.0)), p(10, 10.0, Some(3.35)), p(30, 30.0, Some(3.2))]
+    fn draw(marks: &[Mark], size: (usize, usize)) -> String {
+        let s = render(&curve(), marks, "20270101", size);
+        [RED, BLUE, GREEN, YELLOW, DIM, BOLD, RST].iter().fold(s, |s, c| s.replace(c, ""))
     }
 
-    fn draw(curve: &[Point], marks: &[Point], size: (usize, usize)) -> String {
-        let s = render(curve, marks, "20270101", "10:00:00", size).unwrap();
-        ["\x1b[31m", "\x1b[34m", GREEN, YELLOW, DIM, BOLD, RST].iter().fold(s, |s, c| s.replace(c, ""))
+    fn rows(t: &str) -> Vec<&str> {
+        t.lines().filter_map(|l| l.split_once('┤')).map(|(_, r)| r).collect()
     }
 
     #[test]
     fn mark_sits_above_the_curve_with_its_spread() {
-        let t = draw(&curve(), &[p(0, 2.0, Some(3.5))], (100, 45));
-        assert!(t.contains("2.750%") && t.contains("+0.750%p") && t.contains("10년 − 3년 +0.350%p"), "{t}");
-        let graph: Vec<&str> = t.lines().filter(|l| l.contains('┤')).collect();
-        assert_eq!(graph.iter().map(|l| l.matches('●').count()).sum::<usize>(), 4, "{t}");
-        let first = |c: char| graph.iter().position(|l| l.split('┤').nth(1).unwrap().contains(c)).unwrap();
+        let t = draw(&[mark(2.0, Some(3.5))], (100, 45));
+        for want in ["2.750%", "+0.750%p", "10년 − 3년 +0.350%p", "-0.016%p", "2026-12-31 18:41 기준"] {
+            assert!(t.contains(want), "{want}\n{t}");
+        }
+        let g = rows(&t);
+        assert_eq!(g.iter().map(|l| l.matches('●').count()).sum::<usize>(), 4, "{t}");
+        let first = |c: char| g.iter().position(|l| l.contains(c)).unwrap();
         assert!(first('1') < first('●'), "{t}");
-        assert!(t.contains("1년") && t.contains("30년") && !t.contains("50년"), "{t}");
+        assert!(t.contains(" 30년") && !t.contains("50년"), "{t}");
     }
 
     #[test]
-    fn lines_fit_the_window() {
-        let marks: Vec<Point> = (0..10).map(|_| p(0, 30.0, Some(3.2))).collect();
+    fn graph_fits_the_window_even_with_overlapping_marks() {
+        let marks = vec![mark(30.0, Some(3.2)); 10];
         for cols in [80, 200] {
-            let t = draw(&curve(), &marks, (cols, 24));
-            let graph: Vec<&str> = t.lines().filter(|l| l.contains('┤')).collect();
-            assert!(graph.iter().all(|l| vis_w(l) < cols), "{t}");
+            let t = draw(&marks, (cols, 24));
+            assert!(t.lines().filter(|l| l.contains('┤')).all(|l| vis_w(l) < cols), "{t}");
         }
     }
 
     #[test]
-    fn missing_values_are_explained_not_drawn() {
-        let mut c = curve();
-        c[1].yld = None;
-        let mut perpetual = p(0, 0.0, Some(5.0));
+    fn missing_values_are_explained() {
+        let mut perpetual = mark(1.0, Some(5.0));
         perpetual.bond.matures = "99991231".into();
-        let marks = [p(0, 2.0, None), perpetual, p(0, 40.0, Some(3.3))];
-        let t = draw(&c, &marks, (100, 45));
-        for want in ["양쪽 호가도 없어", "영구채", "그래프에 놓지 못했습니다", "곡선 밖이라", "빼고 곡선을"]
+        perpetual.years = None;
+        let mut old = mark(5.0, Some(3.3));
+        old.yld = Some((3.3, Source::LastPrice));
+        let t = draw(&[mark(2.0, None), perpetual, mark(0.4, Some(3.3)), old], (100, 45));
+        for want in ["곡선 위 만기 자리만", "영구채", "놓지 못했습니다", "곡선 밖이라", "3.300%*"]
         {
             assert!(t.contains(want), "{want}\n{t}");
         }
-        assert!(render(&c[..2], &[], "20270101", "", (100, 45)).is_err());
+        // 수익률이 없는 종목은 곡선에, 영구채는 어디에도 놓지 않는다
+        let g = rows(&t).concat();
+        assert!(g.contains('1') && !g.contains('2') && g.contains('3') && g.contains('4'), "{t}");
     }
 }

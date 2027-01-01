@@ -1,14 +1,17 @@
-//! `toss-ticker per`·`eps` 실행: 네이버에서 EPS를, 토스에서 이름과 현재가를 받아 표를 출력. 옵션과 표는 `tossinvest-tui`의 `valuation`
+//! `toss-ticker per`·`eps` 실행: 네이버에서 EPS와 업종 평균을, 토스에서 이름과 현재가를 받아 표를 출력. 옵션과 표는 `tossinvest-tui`의 `valuation`
 
-use std::{collections::HashMap, io::IsTerminal};
+use std::{
+    collections::{BTreeSet, HashMap},
+    io::IsTerminal,
+};
 
 use anyhow::Result;
 use futures_util::{stream, StreamExt};
 use tossinvest_brokers::auth::{load_credentials, TokenCache};
-use tossinvest_brokers::public::naver;
+use tossinvest_brokers::public::{industry, naver};
 use tossinvest_brokers::toss::api_get;
 use tossinvest_core::finance::Snapshot;
-use tossinvest_core::symbol::normalize_code;
+use tossinvest_core::symbol::{is_kr, normalize_code};
 use tossinvest_core::value::num;
 use tossinvest_tui::valuation::{render, Line, Opts};
 
@@ -57,7 +60,13 @@ pub async fn run(o: Opts) -> Result<()> {
         .collect::<HashMap<String, Result<Snapshot>>>();
     let (mut snaps, (names, prices)) = tokio::join!(naver, toss_names_prices(&http, &o.symbols));
 
+    // 같은 업종은 한 번만 받는다
+    let key = |sym: &str, s: &Snapshot| Some((is_kr(sym), s.industry.clone()?));
+    let keys: BTreeSet<(bool, String)> = snaps.iter().filter_map(|(sym, s)| key(sym, s.as_ref().ok()?)).collect();
+    let industries = industry::fetch_all(&http, keys.into_iter().collect()).await;
+
     let mut lines = Vec::new();
+    let mut failed = BTreeSet::new();
     for sym in &o.symbols {
         let (snap, err) = match snaps.remove(sym) {
             Some(Ok(s)) => (s, None),
@@ -65,15 +74,27 @@ pub async fn run(o: Opts) -> Result<()> {
             None => (Snapshot::default(), Some("네이버 조회 실패".into())),
         };
         let err = err.or_else(|| snap.eps.is_none().then(|| "EPS 없음: ETF 등".into()));
+        let industry = match key(sym, &snap).and_then(|k| industries.get(&k)) {
+            Some(Ok(i)) => Some(i.clone()),
+            Some(Err(e)) => {
+                failed.insert(format!("{e:#}"));
+                None
+            }
+            None => None,
+        };
         lines.push(Line {
             code: sym.clone(),
             name: names.get(sym).cloned().unwrap_or_else(|| snap.name.clone()),
             price: prices.get(sym).copied().or(snap.price),
             snap,
+            industry,
             err,
         });
     }
     let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     print!("{}", render(&lines, o.kind, color));
+    for e in failed {
+        eprintln!("업종 평균을 받지 못함: {e}");
+    }
     Ok(())
 }

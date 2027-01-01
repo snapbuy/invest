@@ -8,6 +8,7 @@ pub mod float;
 pub mod flow;
 pub mod fx;
 pub mod index;
+pub mod industry;
 pub mod marketcap;
 pub mod naver;
 pub mod quotes;

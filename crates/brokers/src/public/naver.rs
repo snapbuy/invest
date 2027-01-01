@@ -102,10 +102,19 @@ pub fn parse_snapshot(info: &Value, basic: &Value) -> Snapshot {
         price: basic["closePrice"].as_str().and_then(parse_value),
         eps: parse_eps(info),
         cns_eps: find_info(list, "cnsEps"),
+        industry: industry_code(info),
     }
 }
 
-/// 한 종목의 이름·현재가·EPS·추정EPS
+/// 국내 업종 코드 "기타". ETF와 스팩 등 1,500여 종목이 섞여 있어 업종으로 보지 않는다
+const KR_ETC: &str = "25";
+
+fn industry_code(info: &Value) -> Option<String> {
+    let code = info["industryCode"].as_str().or(info["industryCodeType"]["code"].as_str())?;
+    (!code.is_empty() && code != KR_ETC).then(|| code.to_string())
+}
+
+/// 한 종목의 이름·현재가·EPS·추정EPS·업종
 pub async fn fetch_snapshot(http: &reqwest::Client, code: &str) -> Result<Snapshot> {
     if is_kr(code) {
         let (info_url, basic_url) = (
@@ -355,19 +364,28 @@ mod tests {
 
     #[test]
     fn snapshot_from_kr_and_us() {
-        let info = json!({"stockName": "삼성전자", "totalInfos": [
+        let info = json!({"stockName": "삼성전자", "industryCode": "278", "totalInfos": [
             {"code": "eps", "value": "31,809원"}, {"code": "cnsEps", "value": "45,308원"}
         ]});
         let basic = json!({"closePrice": "177,800"});
         let s = parse_snapshot(&info, &basic);
         assert_eq!(
             s,
-            Snapshot { name: "삼성전자".into(), price: Some(177800.0), eps: Some(31809.0), cns_eps: Some(45308.0) }
+            Snapshot {
+                name: "삼성전자".into(),
+                price: Some(177800.0),
+                eps: Some(31809.0),
+                cns_eps: Some(45308.0),
+                industry: Some("278".into())
+            }
         );
+        assert_eq!(parse_snapshot(&json!({"industryCode": "25", "totalInfos": []}), &basic).industry, None); // ETF
         let us = json!({"reutersCode": "NVDA.O", "stockName": "엔비디아", "closePrice": "137.91",
+            "industryCodeType": {"code": "57101010", "industryGroupKor": "반도체"},
             "stockItemTotalInfos": [{"code": "eps", "value": "9.38"}]});
         let s = parse_snapshot(&us, &us);
         assert_eq!((s.price, s.eps, s.cns_eps), (Some(137.91), Some(9.38), None));
+        assert_eq!(s.industry.as_deref(), Some("57101010"));
         assert_eq!(parse_snapshot(&info, &Value::Null).price, None);
     }
 

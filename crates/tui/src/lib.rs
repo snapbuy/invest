@@ -30,6 +30,7 @@ pub mod montecarlo;
 pub mod picks;
 pub mod prob;
 pub mod quotes;
+pub mod risk;
 pub mod rsi;
 pub mod sd;
 pub mod shares;

@@ -144,7 +144,18 @@ pub struct Info {
     pub notes: Vec<String>,
 }
 
-fn won(x: f64) -> String {
+/// 합친 계좌를 부르는 말
+pub(crate) fn whose(toss: usize, kiwoom: usize) -> String {
+    match (toss, kiwoom) {
+        (0, _) => "내 키움 계좌".to_string(),
+        (1, 0) => "내 토스 계좌".to_string(),
+        (n, 0) => format!("내 토스 계좌 {n}개"),
+        (1, _) => "내 토스·키움 계좌".to_string(),
+        (n, _) => format!("내 토스 계좌 {n}개와 키움 계좌"),
+    }
+}
+
+pub(crate) fn won(x: f64) -> String {
     format!("{}원", fmt_price(x, true))
 }
 
@@ -173,13 +184,7 @@ pub fn render(h: &History, sim: &Sim, info: &Info, o: &Opts, v: &View) -> String
     let paths = sim.finals.len();
     let count = |n: usize| with_commas(&n.to_string()).unwrap_or_default();
 
-    let whose = match (info.toss, info.kiwoom) {
-        (0, _) => "내 키움 계좌".to_string(),
-        (1, 0) => "내 토스 계좌".to_string(),
-        (n, 0) => format!("내 토스 계좌 {n}개"),
-        (1, _) => "내 토스·키움 계좌".to_string(),
-        (n, _) => format!("내 토스 계좌 {n}개와 키움 계좌"),
-    };
+    let whose = whose(info.toss, info.kiwoom);
     let mut out = format!("{bold}{whose}{rst} · 앞으로 {}거래일 몬테카를로 시뮬레이션\n", o.hold);
     let mut parts = vec![format!("종목 {}개", info.names.len())];
     let cash = info.krw_cash + info.usd_cash;

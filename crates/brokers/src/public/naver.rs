@@ -107,7 +107,7 @@ pub fn parse_snapshot(info: &Value, basic: &Value) -> Snapshot {
 }
 
 /// 국내 업종 코드 "기타". ETF와 스팩 등 1,500여 종목이 섞여 있어 업종으로 보지 않는다
-const KR_ETC: &str = "25";
+pub(super) const KR_ETC: &str = "25";
 
 fn industry_code(info: &Value) -> Option<String> {
     let code = info["industryCode"].as_str().or(info["industryCodeType"]["code"].as_str())?;

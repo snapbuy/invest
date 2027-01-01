@@ -173,7 +173,8 @@ fn mark_table(curve: &[TreasuryYield], marks: &[Mark], today: &str) -> String {
         rpad("국고채 곡선", 13),
         rpad("차이", 11)
     );
-    let mut notes = String::new();
+    // 같은 안내는 번호를 모아 한 번만 적는다
+    let mut notes: Vec<(String, String)> = Vec::new();
     for (i, m) in marks.iter().enumerate() {
         let name = if m.bond.name.is_empty() { &m.bond.code } else { &m.bond.name };
         let base = m.years.and_then(|x| curve_at(curve, x));
@@ -208,10 +209,16 @@ fn mark_table(curve: &[TreasuryYield], marks: &[Mark], today: &str) -> String {
             why.push("물가연동채의 수익률은 물가 상승분을 뺀 값이라 곡선과 바로 비교할 수 없습니다".into());
         }
         for w in why {
-            notes += &format!("{DIM}{}  {w}{RST}\n", marker(i));
+            match notes.iter_mut().find(|(text, _)| *text == w) {
+                Some((_, who)) => *who += &format!(",{}", marker(i)),
+                None => notes.push((w, marker(i).to_string())),
+            }
         }
     }
-    out + &notes + "\n"
+    for (text, who) in notes {
+        out += &format!("{DIM}{who}  {text}{RST}\n");
+    }
+    out + "\n"
 }
 
 fn curve_table(curve: &[TreasuryYield]) -> String {
@@ -294,7 +301,9 @@ mod tests {
         perpetual.years = None;
         let mut old = mark(5.0, Some(3.3));
         old.yld = Some((3.3, Source::LastPrice));
-        let t = draw(&[mark(2.0, None), perpetual, mark(0.4, Some(3.3)), old], (100, 45));
+        let t = draw(&[mark(2.0, None), perpetual, mark(0.4, Some(3.3)), old.clone(), old], (100, 45));
+        assert_eq!(t.matches("마지막 가격으로").count(), 1, "{t}");
+        assert!(t.contains("\n4,5  * "), "{t}");
         for want in ["곡선 위 만기 자리만", "영구채", "놓지 못했습니다", "곡선 밖이라", "3.300%*"]
         {
             assert!(t.contains(want), "{want}\n{t}");

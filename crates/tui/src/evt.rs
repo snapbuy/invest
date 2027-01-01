@@ -26,6 +26,8 @@ const SHOWN_JUMPS: usize = 5;
 const TITLE_W: usize = 52;
 /// 국내 정규장 마감. 그 뒤의 공시는 다음 거래일 주가에 나타난다
 const KR_CLOSE: &str = "15:30";
+/// 네이버는 지난 공시의 시각을 대부분 그날 06:50 무렵으로 바꿔 둔다. 날짜는 맞지만 이보다 이른 시각은 믿을 수 없다
+const KR_FILING_OPENS: &str = "07:30";
 
 pub const USAGE: &str = "사용법: toss-ticker evt <종목> [-d 일 | -m 월 | -y 년] [-e 날짜]...
 
@@ -150,7 +152,12 @@ struct Paint {
     rst: &'static str,
 }
 
-/// 공시가 주가에 처음 나타나는 거래일
+/// 장중에 나왔는지 장이 끝난 뒤에 나왔는지 알 수 없는 공시인지
+fn untimed(d: &Disclosure) -> bool {
+    d.at.get(11..16).is_none_or(|t| t < KR_FILING_OPENS)
+}
+
+/// 공시가 주가에 처음 나타날 수 있는 거래일. 시각을 모르면 그날로 보고, 다음 거래일까지 함께 검정한다
 fn trading_day(dates: &[String], d: &Disclosure) -> usize {
     let (date, time) = (d.at.get(..10).unwrap_or(""), d.at.get(11..16).unwrap_or(""));
     if time < KR_CLOSE {
@@ -230,6 +237,20 @@ fn titles(ds: &[&Disclosure]) -> String {
             let tail = format!(" 외 {}건", rest.len());
             short(first, TITLE_W - crate::text::vis_w(&tail)) + &tail
         }
+    }
+}
+
+/// 크게 움직인 날의 공시. 장이 끝난 뒤에 나왔을 수 있는 전 거래일의 공시도 찾는다
+fn jump_titles<'a>(on: &dyn Fn(usize) -> Vec<&'a Disclosure>, dates: &[String], i: usize) -> String {
+    let today = on(i);
+    let mut before = i.checked_sub(1).map_or(Vec::new(), on);
+    // 쉬는 날에 나온 공시는 전 거래일 장이 열리기 전에 이미 알려졌다
+    before.retain(|d| untimed(d) && d.at.get(..10) == Some(dates[i - 1].as_str()));
+    let earnings = |ds: &[&Disclosure]| ds.iter().any(|d| is_earnings(&d.title));
+    if before.is_empty() || (!today.is_empty() && (earnings(&today) || !earnings(&before))) {
+        titles(&today)
+    } else {
+        format!("전날 {}", titles(&before))
     }
 }
 
@@ -330,8 +351,15 @@ pub fn render(input: &Input, color: bool) -> Result<String> {
             "\n{}구간 안에서 크게 움직인 날{} {}(하루 초과수익. 이슈를 찾아볼 날짜){}\n",
             c.bold, c.rst, c.dim, c.rst
         );
+        let lines = out.len();
         for (i, a) in jumps.iter().take(SHOWN_JUMPS) {
-            out += &event_line(&dates[*i], a, false, &titles(&on(*i)), &c);
+            out += &event_line(&dates[*i], a, false, &jump_titles(&on, dates, *i), &c);
+        }
+        if out[lines..].contains("전날 ") {
+            out += &format!(
+                "  {}전날 = 전 거래일의 공시. 나온 시각을 알 수 없어 장이 끝난 뒤였을 수 있습니다{}\n",
+                c.dim, c.rst
+            );
         }
     }
     Ok(out)
@@ -491,6 +519,28 @@ mod tests {
         assert!(s.contains("공시일 2일 중") && s.contains("5번보다 적습니다"), "{s}");
         assert_eq!(s.matches(&d.dates[410]).count(), 3, "{s}"); // 직접 적은 이슈, 공시, 크게 움직인 날
         assert!(!s.contains('\x1b') && render(&input, true).unwrap().contains('\x1b'));
+    }
+
+    #[test]
+    fn untimed_disclosure_is_shown_on_the_next_days_jump() {
+        let d = data();
+        let opts = Opts { code: "005930".into(), market: &KR, days: 400, events: vec![] };
+        let show = |list: &[(usize, &str, &str)]| {
+            let one = |(i, time, title): &(usize, &str, &str)| disclosure(&format!("{}T{time}:24", d.dates[*i]), title);
+            let ds = Some(Ok(list.iter().map(one).collect()));
+            let s = render(&Input { name: "", opts: &opts, data: &d, disclosures: ds }, false).unwrap();
+            let (events, jumps) = s.split_once("크게 움직인 날").unwrap();
+            let row = |part: &str| part.lines().find(|l| l.contains(&d.dates[410])).unwrap_or("").to_string();
+            (events.contains(&d.dates[409]), row(jumps))
+        };
+        let earnings = "연결재무제표기준영업(잠정)실적(공정공시)";
+        // 시각을 모르면 그날과 다음 거래일을 검정하고, 다음 날의 움직임에도 적는다
+        let (tested_on_day, jump) = show(&[(409, "06:50", earnings), (410, "06:51", "기업설명회(IR) 개최")]);
+        assert!(tested_on_day && jump.contains("전날 연결재무제표기준영업"), "{jump}");
+        let (_, jump) = show(&[(409, "06:50", "기업설명회(IR) 개최"), (410, "06:51", earnings)]);
+        assert!(jump.contains(earnings) && !jump.contains("전날"), "{jump}");
+        // 장중에 나온 것을 아는 공시는 다음 날의 일이 아니다
+        assert!(!show(&[(409, "10:00", earnings)]).1.contains("실적"));
     }
 
     #[test]

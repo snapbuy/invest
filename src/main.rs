@@ -37,6 +37,8 @@
 //! 업종별 베타: toss-ticker beta [map] [kr|us] [-d 일|-m 월|-y 년]
 //!   (업종 ETF의 시장 대비 베타와 R² 표, 기본 최근 252거래일. map은 업종 × 기간 히트맵. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker beta --help)
 //!
+//! 유난했던 구간과 이벤트 스터디: toss-ticker evt <종목> [-d 일|-m 월|-y 년] [-e 날짜]...
+//!   (우연으로 보기 어려운 수익률 구간, 그중 시장 몫, 공시·이슈일의 초과수익. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker evt --help)
 //! 평균 수익률 비교: toss-ticker anova|ancova [kr|us | 종목1 종목2...] [-d 일|-m 월|-y 년]
 //!   (업종 ETF나 종목의 하루 평균 수익률이 서로 다른지 검정. ancova는 시장의 영향을 뺀 알파와 베타를 비교. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker anova --help)
 //!
@@ -105,6 +107,7 @@ mod bol_toss;
 mod chart;
 mod covcorl_toss;
 mod doctor;
+mod evt;
 mod finance;
 mod flow;
 mod histo_toss;
@@ -150,9 +153,9 @@ use tossinvest_tui::book_box::{self, BoxView, Level, BOLD, DIM, RST};
 use tossinvest_tui::cli::{until_ctrl_c, until_ctrl_c_live};
 use tossinvest_tui::finance::{balance, capex, cashflow, chart as finance_chart, income, netprofit, overview, revenue};
 use tossinvest_tui::{
-    anova as anova_view, beta as beta_view, bollinger, covcorl, dividend, flow as flow_view, histo, lasso, ma,
-    market_map, montecarlo, rsi, sd, shares as shares_view, short as short_view, strategy, valuation, volatility,
-    weight,
+    anova as anova_view, beta as beta_view, bollinger, covcorl, dividend, evt as evt_view, flow as flow_view, histo,
+    lasso, ma, market_map, montecarlo, rsi, sd, shares as shares_view, short as short_view, strategy, valuation,
+    volatility, weight,
 };
 
 const FRAME_MS: u64 = 250; // 체결이 몰려도 화면은 초당 4번까지만
@@ -593,6 +596,7 @@ async fn run_command(args: &[String]) -> Result<bool> {
             public_table(args, valuation::parse_args(args)?, valuation::USAGE, valuation_toss::run).await?
         }
         "div" | "--div" => public_table(args, dividend::parse_args(rest)?, dividend::USAGE, finance::dividend).await?,
+        "evt" | "--evt" => public_table(args, evt_view::parse_args(rest)?, evt_view::USAGE, evt::run).await?,
         "bond" | "--bond" => bail!("채권 호가는 hantu-ticker bond로 옮겼습니다 (단축 명령 h2 bond)"),
         "flow" | "--flow" => {
             let opts = flow_view::parse_args(rest)?;
@@ -659,7 +663,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, sd, per, eps, ns, cs, flow, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, cov, corl, frontier, lasso, vol, wt, stg, map, watch, rank, doctor 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, sd, per, eps, ns, cs, flow, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, evt, cov, corl, frontier, lasso, vol, wt, stg, map, watch, rank, doctor 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

@@ -14,6 +14,7 @@ pub mod columns;
 pub mod corrmap;
 pub mod covcorl;
 pub mod dividend;
+pub mod evt;
 pub mod finance;
 pub mod flow;
 pub mod frontier;

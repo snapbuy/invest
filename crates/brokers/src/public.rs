@@ -2,6 +2,7 @@
 
 pub mod adjusted;
 pub mod analyst;
+pub mod disclosure;
 pub mod dividend;
 pub mod float;
 pub mod flow;

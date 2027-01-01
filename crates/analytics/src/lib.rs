@@ -3,6 +3,7 @@
 //! - [`anova`]: 여러 종목의 평균 수익률 비교 (분산분석, 공분산분석)
 //! - [`bollinger`]: 볼린저 밴드
 //! - [`cluster`]: 상관계수가 높은 종목끼리 묶기
+//! - [`evt`]: 수익률이 유난했던 구간 찾기와 이벤트 스터디
 //! - [`frontier`]: 효율적 투자선
 //! - [`histo`]: 일간 수익률 분포
 //! - [`lasso`]: 라쏘 회귀로 함께 움직이는 종목 고르기
@@ -21,6 +22,7 @@
 pub mod anova;
 pub mod bollinger;
 pub mod cluster;
+pub mod evt;
 pub mod frontier;
 pub mod histo;
 pub mod lasso;

@@ -9,7 +9,7 @@
 <img width="2032" height="1192" alt="Screenshot 2026-12-27 at 23 02 55" src="https://github.com/user-attachments/assets/8051024a-fae5-4f46-bc45-1ea0dc1ba6c6" />
 <img width="2032" height="1192" alt="Screenshot 2026-12-27 at 23 10 00" src="https://github.com/user-attachments/assets/7b52ea00-bc39-4d59-a8c7-6709dfa577d3" />
 <img width="826" height="640" alt="Screenshot 2026-12-28 at 17 47 35" src="https://github.com/user-attachments/assets/288b8576-042a-44a5-839e-7c3d21a7bd0f" />
-
+<img width="2032" height="1192" alt="Screenshot 2027-01-01 at 18 05 49" src="https://github.com/user-attachments/assets/4c0ca7a4-1359-43cf-96fa-3a0aeca17f05" />
 
 ## 프로그램
 

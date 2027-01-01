@@ -8,7 +8,7 @@ use anyhow::Result;
 use tokio::time::{interval, Instant, MissedTickBehavior};
 use tossinvest_brokers::kis::{fetch_bonds, load_keys, Kis};
 use tossinvest_brokers::public::bond::fetch_treasury_yields;
-use tossinvest_core::bond::{treasury_yield, years_between, BondLevel};
+use tossinvest_core::bond::{index_treasuries, treasury_yield, years_between, BondLevel};
 use tossinvest_core::date::kst_ymd;
 use tossinvest_tui::bond::Opts;
 use tossinvest_tui::book_box;
@@ -24,8 +24,13 @@ pub async fn run(o: Opts) -> Result<()> {
     let mut kis = None;
     if !o.words.is_empty() {
         let keys = load_keys()?;
-        let picked = super::bond::choose(&fetch_bonds(&http).await?, &o.words, &kst_ymd(0))?;
-        marks = picked.into_iter().map(|bond| Mark { bond, ..Default::default() }).collect();
+        let (all, today) = (fetch_bonds(&http).await?, kst_ymd(0));
+        let index = index_treasuries(&all, &today);
+        let tenor = |code: &str| index.iter().find(|(_, b)| b.code == code).map(|(t, _)| *t);
+        marks = super::bond::choose(&all, &o.words, &today)?
+            .into_iter()
+            .map(|bond| Mark { index: tenor(&bond.code), bond, ..Default::default() })
+            .collect();
         kis = Some(Kis::new(http.clone(), keys));
     }
     let mut curve = fetch_treasury_yields(&http).await?;

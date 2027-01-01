@@ -16,7 +16,7 @@ const YELLOW: &str = "\x1b[1;33m";
 /// 가로축에 적을 만기 (년)
 const TICKS: [u32; 8] = [1, 2, 3, 5, 10, 20, 30, 50];
 const MAX_W: usize = 110;
-const NAME_W: usize = 30;
+const NAME_W: usize = 33;
 
 /// 수익률을 어디서 얻었는지
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,6 +33,8 @@ pub enum Source {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Mark {
     pub bond: Bond,
+    /// 지표물이면 그 만기 (년)
+    pub index: Option<u32>,
     /// 만기까지 남은 햇수. 만기를 모르거나 영구채면 None
     pub years: Option<f64>,
     /// 수익률 (%)
@@ -185,12 +187,13 @@ fn mark_table(curve: &[TreasuryYield], marks: &[Mark], today: &str) -> String {
     let mut notes: Vec<(String, String)> = Vec::new();
     for (i, m) in marks.iter().enumerate() {
         let name = if m.bond.name.is_empty() { &m.bond.code } else { &m.bond.name };
+        let name = m.index.map_or(name.clone(), |t| format!("{name} {t}년 지표"));
         let base = m.years.and_then(|x| curve_at(curve, x));
         let yld = m.yld.map_or("-".into(), |(y, s)| format!("{y:.3}%{}", if s == Source::Trade { "" } else { "*" }));
         out += &format!(
             "{YELLOW}{}{RST}  {}{}{}{}{}\n",
             marker(i),
-            pad(&clip(name, NAME_W - 1), NAME_W),
+            pad(&clip(&name, NAME_W - 1), NAME_W),
             rpad(&term(m, today), 11),
             rpad(&yld, 10),
             rpad(&base.map_or("-".into(), |b| format!("{b:.3}%")), 13),
@@ -270,6 +273,7 @@ mod tests {
         let matures = format!("{}0101", 2027 + years as u32);
         Mark {
             bond: Bond { code: "KR103501GG97".into(), name: "채권".into(), matures, ..Default::default() },
+            index: None,
             years: Some(years),
             yld: yld.map(|y| (y, Source::Trade)),
             error: None,
@@ -287,7 +291,8 @@ mod tests {
 
     #[test]
     fn mark_sits_above_the_curve_with_its_spread() {
-        let t = draw(&[mark(2.0, Some(3.5))], (100, 45));
+        let t = draw(&[Mark { index: Some(2), ..mark(2.0, Some(3.5)) }], (100, 45));
+        assert!(t.contains("채권 2년 지표"), "{t}");
         for want in ["2.750%", "+0.750%p", "10년 − 3년 +0.350%p", "-0.016", "2026-12-31 18:41:36 기준", "2초마다"]
         {
             assert!(t.contains(want), "{want}\n{t}");

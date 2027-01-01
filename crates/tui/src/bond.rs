@@ -21,6 +21,7 @@ pub const USAGE: &str = "\
 
   종목: 표준코드 12자리(KR2033022D33) 또는 종목명의 일부(26-5, 삼성).
         이름이 여러 종목에 맞으면 목록을 보여 주니 코드나 더 긴 이름으로 다시 적으세요.
+        idx(또는 지표물)는 만기별로 가장 최근에 나온 국고채 2·3·5·10·20·30·50년 전부입니다.
         공백으로 구분해 10종목까지.
 
   yc       호가 대신 국고채 수익률 곡선(yield curve)을 실시간으로 그리고, 적은 종목을 그 위에 표시합니다.
@@ -35,7 +36,8 @@ pub const USAGE: &str = "\
   예: hantu-ticker bond
       hantu-ticker bond 26-5
       hantu-ticker bond KR2033022D33 --once
-      hantu-ticker bond 26-5 yc";
+      hantu-ticker bond 26-5 yc
+      hantu-ticker bond idx yc";
 
 #[derive(Debug, PartialEq)]
 pub struct Opts {

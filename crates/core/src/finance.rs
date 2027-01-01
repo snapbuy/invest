@@ -104,7 +104,7 @@ impl Industry {
         let eps: Vec<f64> = sane.iter().map(|p| p.eps).collect();
         Self {
             name,
-            per: (income > 0.0).then(|| cap / income),
+            per: (income > 0.0).then_some(cap / income),
             per_median: median(profit.iter().map(|p| p.price / p.eps).collect()),
             per_count: profit.len(),
             eps: (!eps.is_empty()).then(|| eps.iter().sum::<f64>() / eps.len() as f64),

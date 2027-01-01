@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use super::screen::Market;
+use super::{fraction, screen::Market};
 use crate::api::{kr_code, num, text};
 
 /// 키움처럼 수익률의 소수 셋째 자리부터 버린다
@@ -21,6 +21,11 @@ fn row(r: &Value, m: &Market, price: f64) -> Option<(f64, f64, f64)> {
     let [qty, avg, cur, eval, pl, _] = m.cols.map(|k| num(&r[k]));
     let (qty, cur, eval, pl) = (qty?, cur?.abs(), eval?, pl?);
     let buy = num(&r[m.buy]).or_else(|| Some(avg?.abs() * qty)).filter(|b| *b > 0.0)?;
+    if r["typed"] == true {
+        // 직접 입력한 소수점 잔고는 비용을 우리가 계산한 것이라 거꾸로 구하지 않는다
+        let new = qty * price;
+        return Some((new, new - buy - fraction::cost(m.usd, buy, new), buy));
+    }
     let cost = eval - buy - pl;
     if eval <= 0.0 || (qty * cur - eval).abs() > eval * 0.001 + 1.0 || cost < -1.0 || cost > (buy + eval) * 0.02 {
         return None;

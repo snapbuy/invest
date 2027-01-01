@@ -1,11 +1,101 @@
 //! 배당 자료형과 연도별 합계. 받아 오기는 `tossinvest-brokers`의 `public::dividend`에서 한다
 
+use crate::candle::Candle;
+use crate::date::day_number;
+
 /// 배당 한 번. 금액은 1주당, 액면분할을 반영한 세전 값
 #[derive(Debug, Clone, PartialEq)]
 pub struct Payment {
     /// 배당락일 "YYYY-MM-DD"
     pub date: String,
     pub amount: f64,
+}
+
+/// 배당을 되돌리지 않은 일봉과 그 기간의 배당. 분할은 반영돼 있다
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Prices {
+    /// 오래된 순. `ts`는 거래소 현지 날짜 "YYYY-MM-DD"
+    pub candles: Vec<Candle>,
+    /// 오래된 순
+    pub payments: Vec<Payment>,
+}
+
+/// 회사가 공시에 적은 배당 구분
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    Final,
+    Quarterly,
+    Interim,
+}
+
+impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Final => "결산",
+            Kind::Quarterly => "분기",
+            Kind::Interim => "중간",
+        }
+    }
+}
+
+/// 배당금을 정한 공시 (국내). 정정 공시는 처음 낸 공시에 합친다
+#[derive(Debug, Clone, PartialEq)]
+pub struct Decision {
+    /// 처음 공시한 날 "YYYY-MM-DD"
+    pub announced: String,
+    pub kind: Kind,
+    /// 보통주 1주당 금액(원). 액면분할을 반영하지 않은 그때 값
+    pub amount: Option<f64>,
+    /// 배당기준일. 공시에 적지 않는 회사도 있다
+    pub record: Option<String>,
+}
+
+/// 배당락일부터 배당기준일까지의 가장 긴 날수 (연휴가 끼면 벌어진다)
+const TO_RECORD: i64 = 10;
+/// 기준일을 적지 않은 공시와 배당락일의 가장 먼 날수
+const UNDATED: i64 = 120;
+
+impl Decision {
+    /// 배당락 전날까지 나온 공시인지. 그날까지 사야 배당을 받는다
+    pub fn before(&self, ex_date: &str) -> bool {
+        self.announced.as_str() < ex_date
+    }
+
+    /// 배당락일이 `p.date`인 배당을 정한 공시인지
+    fn decides(&self, p: &Payment) -> bool {
+        let gap = |later: &str, earlier: &str| Some(day_number(later)? - day_number(earlier)?);
+        match &self.record {
+            Some(r) => gap(r, &p.date).is_some_and(|g| (0..=TO_RECORD).contains(&g)),
+            None => {
+                let same = self.amount.is_some_and(|a| (a / p.amount - 1.0).abs() < 0.01);
+                same && gap(&self.announced, &p.date).is_some_and(|g| g.abs() <= UNDATED)
+            }
+        }
+    }
+}
+
+/// 그 배당을 정한 공시
+pub fn decision_of<'a>(list: &'a [Decision], p: &Payment) -> Option<&'a Decision> {
+    list.iter().find(|d| d.decides(p))
+}
+
+/// 정정 공시를 처음 낸 공시에 합친다: 날짜는 처음 것, 나머지는 마지막에 고친 것. `list`는 오래된 순
+pub fn merge_corrections(list: Vec<Decision>) -> Vec<Decision> {
+    let mut out: Vec<Decision> = Vec::new();
+    for d in list {
+        let same = |o: &&mut Decision| match (&o.record, &d.record) {
+            (None, None) => {
+                let gap = day_number(&d.announced).zip(day_number(&o.announced)).map(|(a, b)| a - b);
+                o.kind == d.kind && gap.is_some_and(|g| g <= UNDATED / 2)
+            }
+            (a, b) => a == b,
+        };
+        match out.iter_mut().rev().find(same) {
+            Some(o) => *o = Decision { announced: o.announced.clone(), ..d },
+            None => out.push(d),
+        }
+    }
+    out
 }
 
 /// 회사가 알린 일정과 배당성향. 자료가 없는 칸은 None
@@ -152,5 +242,32 @@ mod tests {
         assert_eq!(yearly_growth(&y, 1).unwrap().round(), 11.0);
         assert_eq!((yearly_growth(&y, 2), yearly_growth(&y, 4), yearly_growth(&y, 9)), (None, None, None));
         assert!(Dividends::default().years().is_empty());
+    }
+
+    fn decided(announced: &str, amount: f64, record: Option<&str>) -> Decision {
+        let record = record.map(str::to_string);
+        Decision { announced: announced.into(), kind: Kind::Final, amount: Some(amount), record }
+    }
+
+    #[test]
+    fn decisions_match_by_record_date() {
+        let p = |date: &str, amount| Payment { date: date.into(), amount };
+        let list = merge_corrections(vec![
+            decided("2024-01-31", 16000.0, None),
+            decided("2024-02-21", 16000.0, None),
+            decided("2025-02-04", 19000.0, None),
+            decided("2026-01-29", 560.0, Some("2025-12-31")),
+            decided("2026-02-10", 566.0, Some("2025-12-31")),
+            decided("2026-02-05", 1605.0, Some("2026-02-28")),
+        ]);
+        assert_eq!(list.len(), 4, "{list:?}");
+        // 분할 전 금액이라 달라도 기준일이 맞으면 같은 배당
+        let late = decision_of(&list, &p("2025-12-29", 11.32)).unwrap();
+        assert!(late.announced == "2026-01-29" && late.amount == Some(566.0) && !late.before("2025-12-29"));
+        assert!(decision_of(&list, &p("2026-02-26", 1605.0)).unwrap().before("2026-02-26"));
+        // 기준일을 적지 않은 공시는 금액으로 찾는다
+        assert_eq!(decision_of(&list, &p("2024-03-26", 16000.0)).unwrap().announced, "2024-01-31");
+        assert!(decision_of(&list, &p("2024-03-26", 17000.0)).is_none());
+        assert!(!decided("2026-02-26", 1.0, None).before("2026-02-26"));
     }
 }

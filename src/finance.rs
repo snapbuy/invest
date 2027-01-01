@@ -4,24 +4,30 @@
 
 use std::{future::Future, io::IsTerminal};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use futures_util::{stream, StreamExt};
 use serde_json::Value;
+use tossinvest_brokers::public::adjusted::fetch_unadjusted;
+use tossinvest_brokers::public::disclosure::fetch_dividend_decisions;
 use tossinvest_brokers::public::dividend::fetch_dividends;
 use tossinvest_brokers::public::float::Session;
 use tossinvest_brokers::public::naver::{add_estimates, fetch_history, fetch_info};
 use tossinvest_brokers::public::yahoo::{
     class_ratio, fetch_series, flow_types, newest_quarter, parse_eps_history, parse_items, parse_per_history,
-    parse_statement, series_types, EPS_FIELDS, PER_FIELDS,
+    parse_statement, series_types, yahoo_symbols, EPS_FIELDS, PER_FIELDS,
 };
+use tossinvest_core::date::{day_number, ymd};
+use tossinvest_core::dividend::{Decision, Prices};
 use tossinvest_core::finance::{Info, Statement};
 use tossinvest_core::symbol::is_kr;
-use tossinvest_tui::dividend;
 use tossinvest_tui::finance::{balance, capex, cashflow, chart, income, netprofit, overview, revenue};
 use tossinvest_tui::valuation::Kind;
 use tossinvest_tui::valuation_chart;
+use tossinvest_tui::{beta, dividend, exdiv};
 
 const CONCURRENCY: usize = 4;
+/// `div ex`가 받는 기간(달력 기준): 10년과, 첫 배당락 전에 베타를 재고 작년 배당을 찾을 1년 남짓
+const EX_DAYS: i64 = 3653 + 420;
 
 pub async fn cashflow(o: cashflow::Opts) -> Result<()> {
     show(&o.symbols, |code, info, s, color| cashflow::render(code, info, s, o.quarter, color)).await
@@ -139,17 +145,132 @@ pub async fn chart(o: chart::Opts) -> Result<()> {
     show_fetched(http, &o.symbols, fetch, |code, info, s, color| chart::render(o.kind, code, info, s, color)).await
 }
 
-/// `div`·`div chart`: 배당 내역과 일정은 야후
+/// `div`·`div chart`·`div ex`: 배당 내역과 일정은 야후
 pub async fn dividend(o: dividend::Opts) -> Result<()> {
     let http = &tossinvest_core::http::client(tossinvest_core::http::READ_TIMEOUT)?;
+    if o.view == dividend::View::Ex {
+        let markets = &Markets::fetch(http, &o.symbols).await;
+        let fetch = |code: String, info: Info| async move {
+            let found = ex_data(http, &code, &info).await;
+            (info, found)
+        };
+        return show_fetched(http, &o.symbols, fetch, |code, info, ex, color| {
+            Ok(exdiv::render(code, &markets.input(code, info, ex)?, color))
+        })
+        .await;
+    }
+    let chart = o.view == dividend::View::Chart;
     // 일정과 배당성향은 곁들이는 자료라 세션을 못 열어도 내역은 보여 준다
-    let session = &Session::open(http).await.ok();
-    let fetch = |code: String, info: Info| async move {
-        let d = fetch_dividends(http, session.as_ref(), &code, info.kosdaq).await;
-        (info, d)
+    let session = async { Session::open(http).await.ok() };
+    let markets = async {
+        if chart {
+            None
+        } else {
+            Some(Markets::fetch(http, &o.symbols).await)
+        }
     };
-    show_fetched(http, &o.symbols, fetch, |code, info, d, color| Ok(dividend::render(code, info, d, o.chart, color)))
-        .await
+    let (session, markets) = &tokio::join!(session, markets);
+    let fetch = |code: String, info: Info| async move {
+        let ex = async {
+            if chart {
+                Err(anyhow!("그래프에는 쓰지 않음"))
+            } else {
+                ex_data(http, &code, &info).await
+            }
+        };
+        let (d, ex) = tokio::join!(fetch_dividends(http, session.as_ref(), &code, info.kosdaq), ex);
+        (info, d.map(|d| (d, ex)))
+    };
+    let none = Ok(Vec::new());
+    show_fetched(http, &o.symbols, fetch, |code, info, (d, ex), color| {
+        let notices = ex.as_ref().map_or(&none, |ex| &ex.notices);
+        let mut out = dividend::render(code, info, d, notices, chart, color);
+        if let (Some(markets), false) = (markets, d.payments.is_empty()) {
+            // 배당락 분석도 곁들이는 자료라 실패하면 까닭만 적는다
+            let input = ex.as_ref().map_err(|e| anyhow!("{e:#}")).and_then(|ex| markets.input(code, info, ex));
+            out += &match input {
+                Ok(input) => exdiv::brief(code, &input, color),
+                Err(e) => format!("배당락 오차율은 계산하지 못했습니다: {e:#}\n"),
+            };
+        }
+        Ok(out)
+    })
+    .await
+}
+
+/// 배당락 오차율에 쓰는 한 종목의 자료
+struct ExData {
+    prices: Prices,
+    notices: Result<Vec<Decision>, String>,
+}
+
+/// 배당을 되돌리지 않은 일봉과 배당은 야후, 국내 배당 공시는 네이버
+async fn ex_data(http: &reqwest::Client, code: &str, info: &Info) -> Result<ExData> {
+    let mut found = Err(anyhow!("야후에 없는 종목코드"));
+    for symbol in yahoo_symbols(code, info.kosdaq) {
+        found = fetch_unadjusted(http, &symbol, EX_DAYS).await;
+        if found.is_ok() {
+            break;
+        }
+    }
+    let prices = found?;
+    // 첫 배당보다 먼저 나온 사전공시까지 담는다
+    let from = prices.payments.first().and_then(|p| day_number(&p.date));
+    let from = from.map(|d| ymd((d - dividend::NOTICE_LEAD) * 86_400));
+    // 우선주의 배당은 보통주 이름으로 공시한다
+    let issuer = match code.get(..5) {
+        Some(head) if info.name.contains('우') && !code.ends_with('0') => format!("{head}0"),
+        _ => code.to_string(),
+    };
+    let notices = match from.filter(|_| is_kr(code)) {
+        // 곁들이는 자료라 실패는 글로 바꿔 화면에 적는다
+        Some(from) => {
+            let found = fetch_dividend_decisions(http, &issuer, &from, issuer == code).await;
+            found.map_err(|e| format!("{e:#}"))
+        }
+        None => Ok(Vec::new()),
+    };
+    Ok(ExData { prices, notices })
+}
+
+/// 시장 몫을 뺄 기준 ETF의 일봉. 물어본 종목이 없는 시장은 받지 않는다
+struct Markets {
+    kr: Result<Prices>,
+    us: Result<Prices>,
+    today: String,
+}
+
+impl Markets {
+    async fn fetch(http: &reqwest::Client, symbols: &[String]) -> Self {
+        let one = |kr: bool| async move {
+            if !symbols.iter().any(|s| is_kr(s) == kr) {
+                return Ok(Prices::default());
+            }
+            let base = market_of(kr);
+            let found = fetch_unadjusted(http, &base.symbol(base.base), EX_DAYS).await;
+            found.with_context(|| format!("시장 기준({}) 일봉을 받지 못함", base.base_name))
+        };
+        let (kr, us) = tokio::join!(one(true), one(false));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        Markets { kr, us, today: ymd(now) }
+    }
+
+    fn input<'a>(&'a self, code: &str, info: &'a Info, ex: &'a ExData) -> Result<exdiv::Input<'a>> {
+        let base = market_of(is_kr(code));
+        let prices = if is_kr(code) { &self.kr } else { &self.us };
+        let prices = prices.as_ref().map_err(|e| anyhow!("{e:#}"))?;
+        // 시장 기준 ETF 자신에게서 시장 몫을 빼면 아무것도 남지 않는다
+        let market = (code != base.base).then_some((base.base_name, prices));
+        Ok(exdiv::Input { info, prices: &ex.prices, market, decisions: &ex.notices, today: &self.today })
+    }
+}
+
+fn market_of(kr: bool) -> &'static beta::Market {
+    if kr {
+        &beta::KR
+    } else {
+        &beta::US
+    }
 }
 
 /// `eps chart`·`per chart`: 국내는 네이버(추정 포함), 해외는 야후

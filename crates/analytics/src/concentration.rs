@@ -37,7 +37,7 @@ pub fn by_sector(holdings: &[(f64, Sector)]) -> Vec<Slice> {
 pub fn effective_count(values: &[f64]) -> Option<f64> {
     let sum: f64 = values.iter().sum();
     let squares: f64 = values.iter().map(|v| v * v).sum();
-    (sum > 0.0).then(|| sum * sum / squares)
+    (sum > 0.0).then_some(sum * sum / squares)
 }
 
 #[cfg(test)]

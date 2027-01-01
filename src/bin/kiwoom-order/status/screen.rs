@@ -155,7 +155,8 @@ impl Screen {
         }
         let rows: Vec<&Value> = rows.into_iter().flatten().collect();
         let title = self.style(if m.usd { "미국 소수점 (직접 입력)" } else { "국내 소수점 (직접 입력)" }, BOLD);
-        let date = rows.iter().map(|r| text(r, "date")).max().map(|d| format!("마지막 입력 {d}, 수수료·세금 빼기 전"));
+        let date =
+            rows.iter().map(|r| text(r, "date")).max().map(|d| format!("마지막 입력 {d}, 수수료·세금 뺀 추정값"));
         let note = self.style(&date.unwrap_or_default(), DIM);
         self.line(&format!("\n  {title}  {note}"));
         self.holdings(r, m, "소수점 종목");
@@ -435,7 +436,7 @@ pub mod tests {
         let s = render(&Account { us_fraction: Ok(us), ..sample() }, "t", false);
         let at = s.find("소수점 (직접 입력)  마지막 입력 2026-12-28").expect(&s);
         assert!(at > s.find("(달러)").unwrap() && s[at..].contains("소수점 종목 1"), "{s}");
-        for want in ["NVDA", "0.25", "$160.00", "$200.00", "+$10.00 (+25.00%)"] {
+        for want in ["NVDA", "0.25", "$160.00", "$200.00", "+$9.91 (+24.77%)"] {
             assert!(s[at..].contains(want), "{want:?} 없음\n{s}");
         }
         assert!(s[..at].contains("-$1,599.66 (-1.01%)"), "키움이 준 합계는 그대로\n{s}");

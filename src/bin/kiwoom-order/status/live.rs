@@ -626,7 +626,7 @@ mod tests {
         l.on_account(Account { us_fraction: Ok(us), ..sample() }, Instant::now());
         assert_eq!(l.us.items, BTreeSet::from([us_item("ND", "NVDA")]), "입력할 때 찾은 거래소로 바로 등록");
         l.on_event(true, real("FE", "NVDA", &[("10", "-120.0000")]));
-        assert!(l.body(false).contains("-$10.00 (-25.00%)"), "{}", l.body(false));
+        assert!(l.body(false).contains("-$10.07 (-25.17%)"), "{}", l.body(false));
     }
 
     #[test]

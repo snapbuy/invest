@@ -21,6 +21,7 @@ pub mod finance;
 pub mod flow;
 pub mod frontier;
 pub mod futopt;
+pub mod gap;
 pub mod histo;
 pub mod keys;
 pub mod lasso;

@@ -13,13 +13,16 @@ use tossinvest_brokers::public::naver::fetch_info;
 use tossinvest_brokers::public::yahoo::yahoo_symbols;
 use tossinvest_core::candle::Candle;
 use tossinvest_core::watchlist::Market;
-use tossinvest_tui::gap::{render, Line, Opts, Screen, Target};
+use tossinvest_tui::gap::{chart, render, Line, Opts, Screen, Target};
+use tossinvest_tui::tty;
 
 use crate::beta::{calendar_days, CONCURRENCY};
 
 /// 미국 변수의 야후 심볼. 순서는 `analytics::gap`과 같다
 const US: [&str; 4] = ["^GSPC", "^SOX", "^VIX", "EWY"];
 const KODEX200: &str = "069500";
+/// 터미널이 아닐 때의 그림 폭
+const DEFAULT_WIDTH: usize = 110;
 
 struct Stock {
     name: String,
@@ -98,7 +101,12 @@ pub async fn run(o: Opts) -> Result<()> {
         .collect::<Result<Vec<_>>>()?;
     let days = UsDays::new(std::array::from_fn(|i| us[i].candles.as_slice()));
     let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-    print!("{}", render(&build(stocks, &days, us[0].running)?, color));
+    let screen = build(stocks, &days, us[0].running)?;
+    let text = match o.chart {
+        true => chart::render(&screen, color, tty::size().map_or(DEFAULT_WIDTH, |(w, _)| w)),
+        false => render(&screen, color),
+    };
+    print!("{text}");
     Ok(())
 }
 

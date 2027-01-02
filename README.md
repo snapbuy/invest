@@ -190,7 +190,7 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 | [시장 지도와 추천 종목](docs/toss-ticker.md#map-시장-지도) | `tt map kr`, `tt map us` |
 | [버는 힘에 비해 비싼지(ROE·PBR)](docs/toss-ticker.md#sc-roepbr-산점도) | `tt sc kr`, `tt sc us` |
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
-| [한국 시가 갭 예상](docs/toss-ticker.md#gap-한국-시가-갭-예상) | `tt gap` |
+| [한국 시가 갭 예상](docs/toss-ticker.md#gap-한국-시가-갭-예상) | `tt gap`, `gap chart` |
 | [변동성에 맞춘 목표 비중](docs/toss-ticker.md#wt-변동성에-맞춘-목표-비중) | `tt wt` |
 | [매매 전략 신호와 과거 성과](docs/toss-ticker.md#stg-매매-전략-신호와-백테스트) | `tt stg`, `stg bt` |
 | [업종별 베타](docs/toss-ticker.md#beta-업종별-베타) | `tt beta`, `beta map` |
@@ -297,8 +297,11 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 |---|---|
 | `예상 시가`, `예상 갭` | 전날 종가에서 이만큼 벌어져 시작할 것으로 예상 |
 | `80% 범위` | 실제 갭이 들어갈 것으로 보는 범위. 다섯 번에 한 번은 벗어남 |
+| `오를 확률` | 전날 종가보다 높게 시작할 확률. 나머지가 내릴 확률 |
 | `설명력` | 지난 갭의 변동 중 예상이 맞힌 몫. 1이면 완벽, 0 이하면 쓸모없음 |
 | `방향` | 오를지 내릴지를 맞힌 비율 |
+
+`tt gap chart`는 내려서 시작할 확률(파랑)과 올라서 시작할 확률(빨강)을 분포 그림으로 보여 줍니다. 색칠한 넓이가 확률이고, 넓게 퍼질수록 예상이 불확실합니다. 그냥 치면 KODEX 200과 상위 2종목, `tt gap chart 005930`이면 적은 종목입니다.
 
 - S&P 500, 미국 반도체지수, VIX, 미국에 상장된 한국 ETF(EWY)와 그 종목의 전날 등락으로 계산합니다. 한국이 쉬는 동안 열린 미국장은 모두 합칩니다.
 - 12종목의 지난 날 8,317번으로 확인했을 때 80% 범위에 79.6%가 들어갔고, 방향은 71% 맞았습니다.

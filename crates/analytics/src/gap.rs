@@ -10,6 +10,7 @@ use tossinvest_core::candle::Candle;
 
 use crate::frontier::solve;
 use crate::lasso::std_dev;
+use crate::prob::norm_cdf;
 
 /// 미국 쪽 변수의 수: S&P 500, 반도체지수, VIX, 한국 ETF(EWY)
 pub const US: usize = 4;
@@ -197,6 +198,40 @@ pub struct Forecast {
     pub hit: f64,
     /// 그 기간의 거래일 수
     pub tested: usize,
+    /// 갭의 확률 분포
+    pub dist: Dist,
+}
+
+/// 시가 갭의 확률 분포. 예상에 그 기간의 오차를 오늘 크기로([`outcomes`]) 맞춰 더한 값들을 정규 커널로 매끄럽게 이었다
+#[derive(Clone, Debug)]
+pub struct Dist {
+    /// 나올 수 있는 갭들 (오름차순)
+    gaps: Vec<f64>,
+    /// 커널의 폭
+    width: f64,
+}
+
+impl Dist {
+    pub fn new(mut gaps: Vec<f64>) -> Self {
+        gaps.sort_by(f64::total_cmp);
+        // 실버만의 폭. 꼬리가 두꺼우므로 표준편차 대신 사분위 범위도 본다
+        let spread = match gaps.len() {
+            0 => 0.0,
+            _ => std_dev(&gaps).min((quantile(&gaps, 0.75) - quantile(&gaps, 0.25)) / 1.34),
+        };
+        let width = (0.9 * spread * (gaps.len() as f64).powf(-0.2)).max(1e-6);
+        Self { gaps, width }
+    }
+
+    /// 갭이 `log`보다 작을 확률
+    pub fn below(&self, log: f64) -> f64 {
+        self.gaps.iter().map(|g| norm_cdf((log - g) / self.width)).sum::<f64>() / self.gaps.len() as f64
+    }
+
+    /// 전날 종가보다 높게 시작할 확률
+    pub fn up(&self) -> f64 {
+        1.0 - self.below(0.0)
+    }
 }
 
 /// 마지막 `target`번째 봉의 시가 갭 예상 (`target`이 봉 수와 같으면 다음 시가). 그 봉과 그 뒤의 값은 쓰지 않는다.
@@ -229,7 +264,8 @@ pub fn forecast(kr: &[Candle], target: usize, us: &UsDays) -> Option<Forecast> {
         return None;
     }
     let gap = filter.predict(&x);
-    let (low, high) = band(&preds, &errs, gap)?;
+    let dist = Dist::new(outcomes(&preds, &errs, gap)?);
+    let tail = (1.0 - BAND) / 2.0;
     let moved: Vec<bool> = preds
         .iter()
         .zip(&rows[n - tested..])
@@ -238,17 +274,18 @@ pub fn forecast(kr: &[Candle], target: usize, us: &UsDays) -> Option<Forecast> {
         .collect();
     Some(Forecast {
         gap,
-        low: gap + low,
-        high: gap + high,
+        low: quantile(&dist.gaps, tail),
+        high: quantile(&dist.gaps, 1.0 - tail),
         r2: 1.0 - dot(&errs, &errs) / base,
         hit: moved.iter().filter(|h| **h).count() as f64 / moved.len().max(1) as f64,
         tested,
+        dist,
     })
 }
 
-/// 예상이 `gap`일 때 오차의 80% 범위. 오차는 요즘 오차가 클수록, 예상 갭이 클수록 커지므로 그 크기에 맞춰 늘리고 줄인다.
+/// 예상이 `gap`일 때 나올 수 있는 갭들: 예상 + 지난 오차. 오차는 요즘 오차가 클수록, 예상 갭이 클수록 커지므로 그 크기에 맞춰 늘리고 줄인다.
 /// 지난 오차의 분위수를 그대로 쓰면 예상이 큰 날 범위가 좁아 80%가 아니라 62%만 들어갔다
-fn band(preds: &[f64], errs: &[f64], gap: f64) -> Option<(f64, f64)> {
+fn outcomes(preds: &[f64], errs: &[f64], gap: f64) -> Option<Vec<f64>> {
     let n = errs.len();
     let keep = 0.5_f64.powf(1.0 / HALF_LIFE);
     let avg = errs.iter().map(|e| e.abs()).sum::<f64>() / n as f64;
@@ -260,11 +297,8 @@ fn band(preds: &[f64], errs: &[f64], gap: f64) -> Option<(f64, f64)> {
     }
     let b = ols(xs.iter().zip(errs).map(|(x, e)| (*x, e.abs())))?;
     let size = |x: &[f64]| dot(&b, x).max(0.2 * avg);
-    let mut z: Vec<f64> = xs.iter().zip(errs).map(|(x, e)| e / size(x)).collect();
-    z.sort_by(f64::total_cmp);
     let s = size(&[1.0, recent, gap.abs()]);
-    let tail = (1.0 - BAND) / 2.0;
-    Some((s * quantile(&z, tail), s * quantile(&z, 1.0 - tail)))
+    Some(xs.iter().zip(errs).map(|(x, e)| gap + s * e / size(x)).collect())
 }
 
 #[cfg(test)]
@@ -363,6 +397,18 @@ mod tests {
         rows[750..].iter().for_each(|r| f.learn(r));
         // 1500일 전체 회귀라면 0.5쯤
         assert!((slope(&f) - 0.8).abs() < 0.1, "{}", slope(&f));
+    }
+
+    #[test]
+    fn distribution_matches_the_band_and_direction() {
+        let d = Dist::new((-50..=150).map(|i| i as f64 / 50.0).collect());
+        // -1~3에 고르게 퍼진 갭
+        assert!((d.up() - 0.75).abs() < 0.01 && (d.below(1.0) - 0.5).abs() < 0.01, "{}", d.up());
+        assert!(d.below(-5.0) < 1e-6 && d.below(7.0) > 1.0 - 1e-6);
+        let (kr, us) = market(900, 0.3, |_| false);
+        let f = forecast(&kr, kr.len(), &days(&us)).unwrap();
+        let inside = f.dist.below(f.high) - f.dist.below(f.low);
+        assert!((inside - BAND).abs() < 0.05, "{inside}");
     }
 
     #[test]

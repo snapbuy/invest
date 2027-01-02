@@ -22,9 +22,6 @@
 //! `kiwoom-ticker ma 30 005930`: 키움 일봉·현재가로 N일 종가 이동평균과 괴리를 한 줄씩 보인다
 //! (계산·표는 `tossinvest_tui::ma`, toss-ticker ma와 같음).
 //!
-//! `kiwoom-ticker sml kr`: 키움 일봉·실시간 체결로 증권시장선(β 대비 수익률)을 그린다 ([`sml`],
-//! 계산·그래프는 `tossinvest_tui::sml`, toss-ticker sml과 같음).
-//!
 //! 국내와 미국 종목을 함께 보면 한쪽만 실시간이고 다른 쪽은 [`live::POLL_EVERY`]마다 REST로 갱신한다. 키움이 앱키당
 //! 웹소켓을 하나만 둬서 국내·미국 연결이 서로 끊기 때문이다. 시각으로 고르고 `m` 키로 바꾼다.
 //!
@@ -40,9 +37,8 @@ mod live;
 mod ma;
 mod prob;
 mod sd;
-mod sml;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use tossinvest_tui::cli::until_ctrl_c;
 
 #[tokio::main]
@@ -67,12 +63,9 @@ async fn main() -> Result<()> {
         };
         return until_ctrl_c(ma::run(opts)).await;
     }
-    if args.first().is_some_and(|a| sml::is_cmd(a)) {
-        let Some(opts) = sml::parse_args(&args[1..])? else {
-            println!("{}", sml::usage());
-            return Ok(());
-        };
-        return sml::run(opts).await;
+    // 없앤 명령을 미국 티커로 알고 찾지 않게
+    if args.first().is_some_and(|a| a == "sml") {
+        bail!("증권시장선은 toss-ticker sml에서 봅니다 (단축 명령 tt sml)");
     }
     let Some(opts) = args::parse_args(args)? else {
         println!("{}", args::HELP);

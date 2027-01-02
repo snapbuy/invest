@@ -8,7 +8,6 @@ use crate::tty::{self, RawMode};
 pub enum Key {
     Pick(usize), // 종목 기호(1~9, A~Z. 소문자로 눌러도 같음) → 종목 번호
     Clear,       // Esc
-    Enter,       // 끊긴 실시간 다시 접속 (kiwoom-ticker)
 }
 
 /// 한 번에 읽은 바이트 → 키. Esc 하나만 오면 해제, 화살표 같은 이스케이프 열은 무시
@@ -17,7 +16,6 @@ pub fn parse_keys(buf: &[u8]) -> Option<Key> {
         [] => None,
         [0x1b] => Some(Key::Clear),
         [0x1b, ..] => None,
-        [b'\r' | b'\n'] => Some(Key::Enter),
         // 대소문자 구분 없이 대문자 기호(A~Z)로: Shift 없이 소문자로 눌러도 됨 (m은 시장 표시라 없음)
         _ => buf.iter().rev().find_map(|&b| marker_index((b as char).to_ascii_uppercase())).map(Key::Pick),
     }
@@ -29,7 +27,6 @@ pub fn apply_key(sel: Option<usize>, k: Key) -> Option<usize> {
         Key::Pick(i) if sel == Some(i) => None,
         Key::Pick(i) => Some(i),
         Key::Clear => None,
-        Key::Enter => sel,
     }
 }
 

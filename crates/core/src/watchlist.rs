@@ -1,4 +1,4 @@
-//! 관심종목 목록: 기본 시가총액 상위 목록과 저장 파일 읽기 (toss-ticker watch·sml, kiwoom-ticker sml 공용)
+//! 관심종목 목록: 기본 시가총액 상위 목록과 저장 파일 읽기 (toss-ticker watch·sml 공용)
 //!
 //! 고치기(add/rm/reset)는 `toss-ticker watch`가 한다.
 

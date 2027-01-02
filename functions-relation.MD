@@ -79,7 +79,6 @@ flowchart TD
         KD -->|prob| KP[prob::parse_args → prob::run]
         KD -->|sd| KSD[sd::parse_args → sd::run]
         KD -->|ma| KMA[ma::parse_args → ma::run]
-        KD -->|sml| KSM[sml::parse_args → sml::run: load → tossinvest_tui::sml::screen, 0B·FE·0J 실시간]
     end
     subgraph KiwoomOrder[ kiwoom-order · src/bin/kiwoom-order/ ]
         KOM[main] --> KOP[parse] --> KOL[login: 실전 서버 토큰] --> KOD{명령}

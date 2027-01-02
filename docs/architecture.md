@@ -78,7 +78,7 @@
 | `kiwoom/seat.rs` | 같은 앱키의 웹소켓을 서로 끊지 않게 하는 잠금 파일 |
 | `kiwoom/symbol.rs` | 국내·미국 종목코드 구분 |
 
-`kiwoom-ticker`의 `main.rs`는 명령만 고르고, 명령마다 파일 하나(`prob`, `sd`, `ma`, `sml`)를 둡니다.
+`kiwoom-ticker`의 `main.rs`는 명령만 고르고, 명령마다 파일 하나(`prob`, `sd`, `ma`)를 둡니다.
 호가 화면은 `args`(옵션), `fetch`(REST 조회), `book`(종목 상태, 네트워크 없음), `live`(실행 흐름)로 나눴습니다.
 
 ## 응답 형식 테스트

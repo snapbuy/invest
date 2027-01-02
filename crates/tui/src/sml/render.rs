@@ -121,9 +121,16 @@ pub fn pctf(x: f64) -> String {
     format!("{:+.1}%", x * 100.0)
 }
 
-/// 하루 평균 수익률: 값이 작아 소수 셋째 자리까지
-fn daily(x: f64) -> String {
-    format!("{:+.3}%", x * 100.0)
+/// 수익률(%)의 글자와 색. 소수 `prec`자리로 보이는 값이 양수면 빨강, 음수면 파랑, 0이면 색 없음
+fn signed(x: f64, prec: usize) -> (String, &'static str) {
+    let unit = 10f64.powi(prec as i32);
+    let v = (x * 100.0 * unit).round() / unit;
+    let c = match v {
+        v if v > 0.0 => RED,
+        v if v < 0.0 => BLUE,
+        _ => "",
+    };
+    (format!("{:+.prec$}%", v + 0.0), c)
 }
 
 /// 눈금 간격: range를 ticks개쯤으로 나누는 1·2·2.5·5×10ⁿ
@@ -568,21 +575,30 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         let rc = col(r2_color(p.r2));
         let (t, tc) = t_cell(s.alpha_t(p));
         let tc = col(tc);
+        let ((ym, yc), (xm, xc)) = (signed(p.means.0, 3), signed(p.means.1, 3));
+        let (yc, xc) = (col(yc), col(xc));
+        let none = || ("-".to_string(), "");
+        let sd = p.resid.map_or("-".to_string(), |(s, _)| format!("{:.2}%", s * 100.0));
+        let (e, ec) = p.resid.map_or_else(none, |(_, e)| signed(e, 2));
+        let ec = col(ec);
+        let (exp, xpc) = signed(exp, 1);
+        let (ret, rtc) = signed(p.ret, 1);
+        let (xpc, rtc) = (col(xpc), col(rtc));
         out += &format!(
-            "{c}{:<3}{r}{name_cell}{code_cell}{bc}{:>6.2}{r}{rc}{:>6.2}{r}{:>9}{:>9}{:>10}{cc}{:>8}{r}{c}{:>8}{r}{tc}{:>6}{r}{:>8}{:>8}{:>7}{:>8}{}\n",
+            "{c}{:<3}{r}{name_cell}{code_cell}{bc}{:>6.2}{r}{rc}{:>6.2}{r}{rtc}{:>9}{r}{xpc}{:>9}{r}{:>10}{cc}{:>8}{r}{c}{:>8}{r}{tc}{:>6}{r}{yc}{:>8}{r}{xc}{:>8}{r}{:>7}{ec}{:>8}{r}{}\n",
             marker(i),
             p.beta,
             p.r2,
-            pctf(p.ret),
-            pctf(exp),
+            ret,
+            exp,
             price,
             chg,
             pctf(alpha),
             t,
-            daily(p.means.0),
-            daily(p.means.1),
-            p.resid.map_or("-".into(), |(s, _)| format!("{:.2}%", s * 100.0)),
-            p.resid.map_or("-".into(), |(_, e)| format!("{:+.2}%", e * 100.0 + 0.0)),
+            ym,
+            xm,
+            sd,
+            e,
             if !plotted(s, p) {
                 String::new()
             } else if p.short && py > yhi {
@@ -749,6 +765,26 @@ mod tests {
             let (graph, table) = render_parts(&s, 80, 16, true, None);
             assert!(graph.contains("t값 없음") && table.contains("\x1b[2m     -\x1b[0m"), "{table:?}");
         }
+    }
+
+    #[test]
+    fn returns_means_and_last_residual_are_red_when_positive_and_blue_when_negative() {
+        let mut p = pt("NVDA", 1.2, 0.1, 0.14, 250);
+        p.means = (0.00123, -0.00056);
+        p.resid = Some((0.0152, -0.0235));
+        let (_, table) = render_parts(&sml_with(vec![p.clone()]), 80, 16, true, None);
+        assert!(
+            table.contains("\x1b[31m +0.123%\x1b[0m\x1b[34m -0.056%\x1b[0m  1.52%\x1b[34m  -2.35%\x1b[0m"),
+            "{table:?}"
+        );
+        // SML기대: 4.3 + 1.2 × 9.7 = +15.9%, 베타 −1이면 −5.4%
+        assert!(table.contains("\x1b[31m   +10.0%\x1b[0m\x1b[31m   +15.9%\x1b[0m"), "{table:?}");
+        let (_, t) = render_parts(&sml_with(vec![pt("INV", -1.0, -0.1, 0.14, 250)]), 80, 16, true, None);
+        assert!(t.contains("\x1b[34m   -10.0%\x1b[0m\x1b[34m    -5.4%\x1b[0m"), "{t:?}");
+        // 0.000%로 보이면 색이 없다
+        p.means = (-0.000001, 0.000001);
+        let (_, table) = render_parts(&sml_with(vec![p]), 80, 16, true, None);
+        assert!(table.contains("\x1b[0m +0.000%\x1b[0m +0.000%\x1b[0m"), "{table:?}");
     }
 
     #[test]

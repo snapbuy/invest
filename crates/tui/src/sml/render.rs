@@ -576,7 +576,9 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         let (t, tc) = t_cell(s.alpha_t(p));
         let tc = col(tc);
         let ((ym, yc), (xm, xc)) = (signed(p.means.0, 3), signed(p.means.1, 3));
-        let (yc, xc) = (col(yc), col(xc));
+        // ȳ·x̄는 음수만 파랑으로 표시하고 양수는 색을 넣지 않는다
+        let mean_col = |c| if c == RED { "" } else { col(c) };
+        let (yc, xc) = (mean_col(yc), mean_col(xc));
         let none = || ("-".to_string(), "");
         let sd = p.resid.map_or("-".to_string(), |(s, _)| format!("{:.2}%", s * 100.0));
         let (e, ec) = p.resid.map_or_else(none, |(_, e)| signed(e, 2));
@@ -768,19 +770,23 @@ mod tests {
     }
 
     #[test]
-    fn returns_means_and_last_residual_are_red_when_positive_and_blue_when_negative() {
+    fn returns_and_last_residual_are_red_or_blue_and_means_are_blue_only_when_negative() {
         let mut p = pt("NVDA", 1.2, 0.1, 0.14, 250);
         p.means = (0.00123, -0.00056);
         p.resid = Some((0.0152, -0.0235));
         let (_, table) = render_parts(&sml_with(vec![p.clone()]), 80, 16, true, None);
         assert!(
-            table.contains("\x1b[31m +0.123%\x1b[0m\x1b[34m -0.056%\x1b[0m  1.52%\x1b[34m  -2.35%\x1b[0m"),
+            table.contains("\x1b[0m +0.123%\x1b[0m\x1b[34m -0.056%\x1b[0m  1.52%\x1b[34m  -2.35%\x1b[0m"),
             "{table:?}"
         );
         // SML기대: 4.3 + 1.2 × 9.7 = +15.9%, 베타 −1이면 −5.4%
         assert!(table.contains("\x1b[31m   +10.0%\x1b[0m\x1b[31m   +15.9%\x1b[0m"), "{table:?}");
         let (_, t) = render_parts(&sml_with(vec![pt("INV", -1.0, -0.1, 0.14, 250)]), 80, 16, true, None);
         assert!(t.contains("\x1b[34m   -10.0%\x1b[0m\x1b[34m    -5.4%\x1b[0m"), "{t:?}");
+        // ȳ·x̄는 양수면 색이 없다
+        p.means = (-0.00123, 0.00056);
+        let (_, table) = render_parts(&sml_with(vec![p.clone()]), 80, 16, true, None);
+        assert!(table.contains("\x1b[34m -0.123%\x1b[0m +0.056%\x1b[0m"), "{table:?}");
         // 0.000%로 보이면 색이 없다
         p.means = (-0.000001, 0.000001);
         let (_, table) = render_parts(&sml_with(vec![p]), 80, 16, true, None);

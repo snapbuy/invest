@@ -207,7 +207,7 @@ fn pairs(values: &[f64], cov: &[Vec<f64>], nu: f64) -> Vec<Pair> {
 }
 
 /// ln Γ(x), x > 0 (란초스 근사)
-fn ln_gamma(x: f64) -> f64 {
+pub(crate) fn ln_gamma(x: f64) -> f64 {
     const C: [f64; 6] = [
         76.18009172947146,
         -86.50532032941677,

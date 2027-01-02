@@ -501,15 +501,15 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
     out += &format!(
         "{b}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{r}\n",
         pad("", 3),
-        pad("종목", 16),
-        pad("종목코드", 10),
-        rpad("β", 7),
+        pad("종목", 15),
+        pad("종목코드", 9),
+        rpad("β", 6),
         rpad("R²", 6),
-        rpad("실현(연)", 10),
-        rpad("SML기대", 10),
-        rpad("현재가", 12),
-        rpad("등락률", 9),
-        rpad("알파", 10),
+        rpad("실현(연)", 9),
+        rpad("SML기대", 9),
+        rpad("현재가", 10),
+        rpad("등락률", 8),
+        rpad("알파", 8),
         rpad("t값", 6),
         rpad("ȳ", 8),
         rpad("x\u{304}", 8),
@@ -528,8 +528,8 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
             (false, true) => col(SEL_BLUE),
         };
         let name: String = p.name.chars().take(7).collect();
-        let name_cell = pad(&name, 16);
-        let code_cell = pad(&p.code, 10);
+        let name_cell = pad(&name, 15);
+        let code_cell = pad(&p.code, 9);
         let krw = is_kr(&p.code);
         let price = if p.price > 0.0 {
             let v = fmt_price(p.price, krw);
@@ -558,7 +558,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         let (t, tc) = t_cell(s.alpha_t(p));
         let tc = col(tc);
         out += &format!(
-            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{tc}{:>6}{r}{:>8}{:>8}{:>7}{:>8}{}\n",
+            "{c}{:<3}{r}{name_cell}{code_cell}{:>6.2}{rc}{:>6.2}{r}{:>9}{:>9}{:>10}{cc}{:>8}{r}{c}{:>8}{r}{tc}{:>6}{r}{:>8}{:>8}{:>7}{:>8}{}\n",
             marker(i),
             p.beta,
             p.r2,

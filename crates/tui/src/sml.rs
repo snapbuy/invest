@@ -68,6 +68,8 @@ pub fn usage(cmd: &str, notes: &Notes) -> String {
   증권시장선(SML, CAPM)을 그립니다.
     선:  E(R) = rf + β × (Rm − rf)
     점:  각 종목의 (베타, 같은 기간 실현수익률). 선보다 위면 알파 +, 아래면 알파 −
+    알파:  α = 실현수익률 − [rf + β × (Rm − rf)]  (점과 선의 세로 거리)
+    t값:  알파가 우연인지 보는 값. ±2 이상이면(빨강·파랑) 우연으로 보기 어렵고, 그보다 작으면 흐리게 표시
   종목을 생략하면 관심종목(toss-ticker watch)을 씁니다. 국내·해외가 섞이면 시장별로 따로 그립니다.
     kr   국내 SML만 (관심종목의 국내 종목). 종목 표 옆에 코스피·코스피200 지수·
          코스피200 선물·코스닥 지수 시세 상자를 붙입니다
@@ -106,6 +108,8 @@ pub fn usage(cmd: &str, notes: &Notes) -> String {
   계산:
     β = Cov(종목 일간수익률, 시장 일간수익률) / Var(시장 일간수익률)  (같은 날짜끼리 맞춤)
     수익률은 기간 수익률을 연율화: (끝/처음)^(252/거래일수) − 1  (수정주가, 배당 미포함)
+    t값 = a / a의 표준오차.  (종목 − rf) = a + β × (시장 − rf) 를 하루 수익률로 회귀한 절편 a로 구함
+          알파는 연율화한 복리 수익률이라 0 근처에서는 t값과 부호가 다를 수 있음. --rm을 지정하면 표시하지 않음
     단, 60거래일 미만(상장 직후 등)은 연율화하지 않고 그 기간의 수익률·알파를 그대로 표시
 {source}
 
@@ -291,8 +295,8 @@ pub fn screen(
     let mut out = String::new();
     for (i, g) in groups.iter().enumerate() {
         let s = build(g, names, o.rm);
-        // 그래프 높이 외의 줄: 그래프 머리 3 + 축·라벨·β·범례·빈 줄 5 + 표 머리 1 + 종목·제외 종목
-        let reserve = 9 + s.points.len() + s.skipped.len();
+        // 그래프 높이 외의 줄: 그래프 머리 4 + 축·라벨·β·범례·빈 줄 5 + 표 머리 1 + 종목·제외 종목
+        let reserve = 10 + s.points.len() + s.skipped.len();
         let mut h = o.height.unwrap_or_else(|| avail.saturating_sub(reserve).clamp(8, 30));
         let w = tw.min(140);
         let bx =

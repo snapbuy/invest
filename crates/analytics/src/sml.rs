@@ -77,6 +77,32 @@ pub fn beta(rets: &[(f64, f64)]) -> Option<(f64, f64)> {
     Some((b, r2))
 }
 
+/// 알파의 t값: 하루 초과수익률 회귀 (종목 − rf) = a + β(시장 − rf) + 오차 에서 a ÷ a의 표준오차 (보통최소제곱).
+/// `rf`는 연율(소수). 오차가 거의 없으면(시장을 그대로 따라간 종목) 나눌 수 없어 None
+pub fn alpha_t(rets: &[(f64, f64)], rf: f64) -> Option<f64> {
+    if rets.len() < 3 {
+        return None;
+    }
+    let (b, _) = beta(rets)?;
+    let n = rets.len() as f64;
+    let rf_day = (1.0 + rf).powf(1.0 / TRADING_DAYS) - 1.0;
+    let ms = rets.iter().map(|r| r.0 - rf_day).sum::<f64>() / n;
+    let mm = rets.iter().map(|r| r.1 - rf_day).sum::<f64>() / n;
+    let a = ms - b * mm;
+    let (mut sse, mut vs, mut vm) = (0.0, 0.0, 0.0);
+    for (s, m) in rets {
+        let (y, x) = (s - rf_day, m - rf_day);
+        sse += (y - a - b * x).powi(2);
+        vs += (y - ms).powi(2);
+        vm += (x - mm).powi(2);
+    }
+    if sse <= vs * 1e-12 {
+        return None;
+    }
+    let se = (sse / (n - 2.0) * (1.0 / n + mm * mm / vm)).sqrt();
+    Some(a / se)
+}
+
 /// 최근 `days`거래일의 시장 대비 베타
 #[derive(Clone, Debug, PartialEq)]
 pub struct Beta {
@@ -110,6 +136,7 @@ pub struct Point {
     pub name: String,
     pub beta: f64,
     pub r2: f64,
+    pub alpha_t: Option<f64>,   // 알파의 t값 ([`alpha_t`])
     pub ret: f64,               // 실현수익률 (소수). periodic이면 기간 수익률, 아니면 연율화
     pub mret: f64,              // 같은 기간 시장수익률 (ret과 같은 단위)
     pub days: usize,            // 쓰인 일간 수익률 개수
@@ -156,6 +183,11 @@ impl Sml {
         p.ret - self.expected_for(p)
     }
 
+    /// 알파의 t값. 시장수익률을 직접 지정하면 알파가 실제 시장 일봉과 다른 기준이라 없음
+    pub fn alpha_t(&self, p: &Point) -> Option<f64> {
+        p.alpha_t.filter(|_| !self.rm_given)
+    }
+
     /// 그래프 위치: 연율 SML 위에서 알파만큼 위/아래. 전체 기간 종목은 실현수익률과 같고,
     /// 짧은 종목은 선과의 거리가 자기 기간 알파가 되도록 놓는다
     pub fn plot_y(&self, p: &Point) -> f64 {
@@ -163,8 +195,14 @@ impl Sml {
     }
 }
 
-/// 종목 하나의 점. 데이터가 부족하면 Err(이유)
-pub fn point(code: &str, name: &str, stock: &[Candle], market: &[Candle]) -> std::result::Result<Point, String> {
+/// 종목 하나의 점. `rf`는 연율(소수)로 알파의 t값에만 쓴다. 데이터가 부족하면 Err(이유)
+pub fn point(
+    code: &str,
+    name: &str,
+    stock: &[Candle],
+    market: &[Candle],
+    rf: f64,
+) -> std::result::Result<Point, String> {
     let closes = align(stock, market);
     let rets = returns(&closes);
     if rets.len() < MIN_PAIRS {
@@ -190,6 +228,7 @@ pub fn point(code: &str, name: &str, stock: &[Candle], market: &[Candle]) -> std
         name: name.to_string(),
         beta: b,
         r2,
+        alpha_t: alpha_t(&rets, rf),
         ret,
         mret,
         days: n,
@@ -325,7 +364,7 @@ pub fn build_at(g: &Group, names: &HashMap<String, String>, rm: Option<f64>, end
             continue;
         }
         let name = names.get(code).cloned().unwrap_or_default();
-        match point(code, &name, cs, m) {
+        match point(code, &name, cs, m, g.rf) {
             Ok(p) => s.points.push(p),
             Err(why) => s.skipped.push((code.clone(), why)),
         }
@@ -365,7 +404,7 @@ mod tests {
     fn beta_of_levered_stock() {
         let m = market_path(120);
         for k in [0.5, 1.0, 2.0, -0.7] {
-            let p = point("X", "", &cs(&levered(&m, k), 0), &cs(&m, 0)).unwrap();
+            let p = point("X", "", &cs(&levered(&m, k), 0), &cs(&m, 0), 0.03).unwrap();
             assert!((p.beta - k).abs() < 1e-9, "k={k} beta={}", p.beta);
             assert!((p.r2 - 1.0).abs() < 1e-9);
             assert!(!p.short);
@@ -373,15 +412,33 @@ mod tests {
     }
 
     #[test]
+    fn alpha_t_matches_reference() {
+        // 기준값: numpy 최소제곱으로 따로 계산
+        let rets: Vec<(f64, f64)> = (0..40)
+            .map(|i| {
+                let i = i as f64;
+                let m = 0.01 * (i * 1.3).sin() + 0.0005;
+                (0.002 + 1.4 * m + 0.008 * (i * 2.1).cos(), m)
+            })
+            .collect();
+        let t = alpha_t(&rets, 0.036).unwrap();
+        assert!((t - 2.438159841).abs() < 1e-6, "{t}");
+        // 시장을 그대로 따라가면 오차가 없어 t값도 없다
+        let exact: Vec<(f64, f64)> = rets.iter().map(|&(_, m)| (1.5 * m, m)).collect();
+        assert_eq!(alpha_t(&exact, 0.036), None);
+        assert_eq!(alpha_t(&rets[..2], 0.036), None);
+    }
+
+    #[test]
     fn aligns_by_date_and_flags_short_history() {
         let m = market_path(120);
         let s = levered(&m[60..], 1.5);
-        let p = point("NEW", "", &cs(&s, 60), &cs(&m, 0)).unwrap();
+        let p = point("NEW", "", &cs(&s, 60), &cs(&m, 0), 0.03).unwrap();
         assert!((p.beta - 1.5).abs() < 1e-9);
         assert_eq!(p.days, 59);
         assert!(p.short);
         // 겹치는 날이 너무 적으면 제외
-        assert!(point("NEW", "", &cs(&m[110..], 110), &cs(&m, 0)).is_err());
+        assert!(point("NEW", "", &cs(&m[110..], 110), &cs(&m, 0), 0.03).is_err());
     }
 
     #[test]
@@ -456,18 +513,18 @@ mod tests {
     fn point_marks_period_returns_for_new_listings() {
         let m = market_path(120);
         let st = levered(&m[100..], 1.0);
-        let p = point("ANT", "", &cs(&st, 100), &cs(&m, 0)).unwrap();
+        let p = point("ANT", "", &cs(&st, 100), &cs(&m, 0), 0.03).unwrap();
         assert!(p.periodic && p.short);
         assert!((p.ret - (st[st.len() - 1] / st[0] - 1.0)).abs() < 1e-12);
         assert!((p.mret - (m[119] / m[100] - 1.0)).abs() < 1e-12);
-        let full = point("X", "", &cs(&levered(&m, 1.0), 0), &cs(&m, 0)).unwrap();
+        let full = point("X", "", &cs(&levered(&m, 1.0), 0), &cs(&m, 0), 0.03).unwrap();
         assert!(!full.periodic);
     }
 
     #[test]
     fn ten_overlapping_days_is_enough() {
         let m = market_path(120);
-        let p = point("ANT", "", &cs(&levered(&m[109..], 1.2), 109), &cs(&m, 0)).unwrap();
+        let p = point("ANT", "", &cs(&levered(&m[109..], 1.2), 109), &cs(&m, 0), 0.03).unwrap();
         assert_eq!(p.days, 10);
         assert!(p.short);
     }

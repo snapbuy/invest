@@ -112,6 +112,7 @@ mod tests {
             name: String::new(),
             beta,
             r2: 0.5,
+            alpha_t: None,
             ret,
             mret: 0.10,
             days: 250,

@@ -140,11 +140,11 @@ pub struct PerShare {
 impl PerShare {
     /// 자기자본이익률(%). 자본잠식이면 뜻이 없어 None
     pub fn roe(&self) -> Option<f64> {
-        (self.bps > 0.0).then(|| self.eps / self.bps * 100.0)
+        (self.bps > 0.0).then_some(self.eps / self.bps * 100.0)
     }
 
     pub fn pbr(&self, price: f64) -> Option<f64> {
-        (self.bps > 0.0 && price > 0.0).then(|| price / self.bps)
+        (self.bps > 0.0 && price > 0.0).then_some(price / self.bps)
     }
 }
 

@@ -35,6 +35,16 @@ pub(crate) fn r2_color(r2: f64) -> &'static str {
     }
 }
 
+/// 표의 β 색: 1 이상(시장만큼 또는 더 크게 움직임)이면 빨강, 0.5 이상 1 미만이면 녹색, 그 아래는 색 없음.
+/// 표에 보이는 소수 둘째 자리로 반올림해 나눈다
+fn beta_color(beta: f64) -> &'static str {
+    match (beta * 100.0).round() {
+        x if x >= 100.0 => RED,
+        x if x >= 50.0 => GREEN,
+        _ => "",
+    }
+}
+
 /// t값의 절댓값이 이 이상이면 알파가 우연으로 보기 어렵다고 보고 색을 칠한다 (5% 수준의 어림값)
 const T_CUT: f64 = 2.0;
 
@@ -554,11 +564,12 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
             ),
             None => ("-".to_string(), ""),
         };
+        let bc = col(beta_color(p.beta));
         let rc = col(r2_color(p.r2));
         let (t, tc) = t_cell(s.alpha_t(p));
         let tc = col(tc);
         out += &format!(
-            "{c}{:<3}{r}{name_cell}{code_cell}{:>6.2}{rc}{:>6.2}{r}{:>9}{:>9}{:>10}{cc}{:>8}{r}{c}{:>8}{r}{tc}{:>6}{r}{:>8}{:>8}{:>7}{:>8}{}\n",
+            "{c}{:<3}{r}{name_cell}{code_cell}{bc}{:>6.2}{r}{rc}{:>6.2}{r}{:>9}{:>9}{:>10}{cc}{:>8}{r}{c}{:>8}{r}{tc}{:>6}{r}{:>8}{:>8}{:>7}{:>8}{}\n",
             marker(i),
             p.beta,
             p.r2,
@@ -741,6 +752,21 @@ mod tests {
     }
 
     #[test]
+    fn beta_is_red_from_one_and_green_from_half() {
+        for (beta, cell) in [
+            (1.0, "\x1b[31m  1.00\x1b[0m"),
+            (0.996, "\x1b[31m  1.00\x1b[0m"),
+            (0.994, "\x1b[32m  0.99\x1b[0m"),
+            (0.5, "\x1b[32m  0.50\x1b[0m"),
+            (0.494, "     0.49\x1b[0m"),
+            (-1.2, "  -1.20\x1b[0m"),
+        ] {
+            let (_, table) = render_parts(&sml_with(vec![pt("NVDA", beta, 0.1, 0.14, 250)]), 80, 16, true, None);
+            assert!(table.contains(cell), "{beta}\n{table:?}");
+        }
+    }
+
+    #[test]
     fn r2_is_red_from_half_and_green_from_0_3() {
         // 경계는 표에 보이는 값 기준
         for (r2, shown, color) in [
@@ -756,8 +782,8 @@ mod tests {
             p.r2 = r2;
             let s = sml_with(vec![p]);
             let (_, table) = render_parts(&s, 80, 16, true, None);
-            // 바로 앞 칸은 색 없는 β
-            assert!(table.contains(&format!("   1.90{color}  {shown}\x1b[0m")), "{r2}\n{table}");
+            // 바로 앞 칸은 빨간 β (1 이상)
+            assert!(table.contains(&format!("\x1b[31m  1.90\x1b[0m{color}  {shown}\x1b[0m")), "{r2}\n{table}");
             // 색을 끄면 색 코드가 없다
             assert!(!render_parts(&s, 80, 16, false, None).1.contains('\x1b'));
         }

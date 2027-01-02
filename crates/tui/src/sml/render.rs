@@ -35,6 +35,22 @@ pub(crate) fn r2_color(r2: f64) -> &'static str {
     }
 }
 
+/// t값의 절댓값이 이 이상이면 알파가 우연으로 보기 어렵다고 보고 색을 칠한다 (5% 수준의 어림값)
+const T_CUT: f64 = 2.0;
+
+/// t값 칸의 글자와 색: 기준 이상이면 부호에 따라 빨강·파랑, 아니면 흐리게.
+/// 2.0으로 보이는데 색이 다르지 않게, 표에 보이는 소수 첫째 자리로 반올림해 나눈다
+fn t_cell(t: Option<f64>) -> (String, &'static str) {
+    let Some(t) = t else { return ("-".into(), DIM) };
+    let t = (t * 10.0).round() / 10.0;
+    let c = match t {
+        t if t >= T_CUT => RED,
+        t if t <= -T_CUT => BLUE,
+        _ => DIM,
+    };
+    (format!("{:+.1}", t + 0.0), c)
+}
+
 fn plotted(s: &Sml, p: &Point) -> bool {
     s.alpha(p) <= MAX_PLOT_ALPHA
 }
@@ -186,12 +202,20 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
     out +=
         &format!("{b}{}{r}  {d}{} ~ {} · {}거래일 · 시장 {}{r}\n", s.title, s.period.0, s.period.1, s.days, s.market);
     out += &format!(
-        "{}SML: E(R) = {:.2}% + β × ({:.2}% − {:.2}%){r}   {d}rf 무위험수익률, Rm 시장수익률{}{r}\n\n",
+        "{}SML: E(R) = {:.2}% + β × ({:.2}% − {:.2}%){r}   {d}rf 무위험수익률, Rm 시장수익률{}{r}\n",
         col(SEL_RED),
         s.rf * 100.0,
         s.rm * 100.0,
         s.rf * 100.0,
         if s.rm_given { " (직접 지정)" } else { " (기간 실현, 연율화)" },
+    );
+    out += &format!(
+        "{b}알파: α = R − [rf + β × (Rm − rf)]{r}   {d}R 실현수익률, 점과 선의 세로 거리 · {}{r}\n\n",
+        if s.rm_given {
+            "Rm을 직접 지정하면 t값 없음"
+        } else {
+            "t값이 ±2 이상이면 우연으로 보기 어려움"
+        },
     );
 
     // 범위
@@ -428,7 +452,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
     // 표
     let graph = std::mem::take(&mut out);
     out += &format!(
-        "{b}{}{}{}{}{}{}{}{}{}{}{r}\n",
+        "{b}{}{}{}{}{}{}{}{}{}{}{}{r}\n",
         pad("", 3),
         pad("종목", 16),
         pad("종목코드", 10),
@@ -438,7 +462,8 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         rpad("SML기대", 10),
         rpad("현재가", 12),
         rpad("등락률", 9),
-        rpad("알파", 10)
+        rpad("알파", 10),
+        rpad("t값", 6)
     );
     for (i, p) in s.points.iter().enumerate() {
         let exp = s.expected_for(p);
@@ -479,8 +504,10 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
             None => ("-".to_string(), ""),
         };
         let rc = col(r2_color(p.r2));
+        let (t, tc) = t_cell(s.alpha_t(p));
+        let tc = col(tc);
         out += &format!(
-            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{}\n",
+            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{tc}{:>6}{r}{}\n",
             marker(i),
             p.beta,
             p.r2,
@@ -489,6 +516,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
             price,
             chg,
             pctf(alpha),
+            t,
             if !plotted(s, p) {
                 String::new()
             } else if p.short && py > yhi {
@@ -528,6 +556,7 @@ mod tests {
                     name: "삼성전자".into(),
                     beta: 1.2,
                     r2: 0.6,
+                    alpha_t: Some(2.34),
                     ret: 0.30,
                     mret: 0.12,
                     days: 250,
@@ -542,6 +571,7 @@ mod tests {
                     name: "NAVER".into(),
                     beta: 0.8,
                     r2: 0.4,
+                    alpha_t: Some(-1.1),
                     ret: -0.05,
                     mret: 0.12,
                     days: 250,
@@ -583,6 +613,7 @@ mod tests {
             ("현재가", "55,300"),
             ("등락률", "+1.23%"),
             ("알파", "+16.3%"),
+            ("t값", "+2.3"),
         ] {
             assert_eq!(end(head, h), end(row, v), "{h} 열 어긋남\n{head}\n{row}");
         }
@@ -596,6 +627,29 @@ mod tests {
         assert!(!out.contains('\x1b'));
         assert_eq!(marker(0), '1');
         assert_eq!(marker(9), 'A');
+    }
+
+    #[test]
+    fn shows_alpha_formula_and_t_value() {
+        for (t, cell) in [
+            (Some(2.04), "\x1b[31m  +2.0"),
+            (Some(1.96), "\x1b[31m  +2.0"),
+            (Some(-2.5), "\x1b[34m  -2.5"),
+            (Some(1.94), "\x1b[2m  +1.9"),
+            (Some(-0.04), "\x1b[2m  +0.0"),
+            (None, "\x1b[2m     -"),
+        ] {
+            let mut p = pt("NVDA", 1.9, 0.55, 0.14, 250);
+            p.alpha_t = t;
+            let mut s = sml_with(vec![p]);
+            let (graph, table) = render_parts(&s, 80, 16, true, None);
+            assert!(graph.contains("알파: α = R − [rf + β × (Rm − rf)]") && graph.contains("t값이 ±2 이상"), "{graph}");
+            assert!(table.contains(&format!("{cell}\x1b[0m")), "{t:?}\n{table:?}");
+            // 시장수익률을 직접 지정하면 t값을 보이지 않는다
+            s.rm_given = true;
+            let (graph, table) = render_parts(&s, 80, 16, true, None);
+            assert!(graph.contains("t값 없음") && table.contains("\x1b[2m     -\x1b[0m"), "{table:?}");
+        }
     }
 
     #[test]

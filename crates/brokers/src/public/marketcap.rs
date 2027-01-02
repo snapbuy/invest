@@ -161,8 +161,13 @@ pub async fn fetch(http: &reqwest::Client, m: Market, n: usize) -> Result<Vec<St
 
 /// 시가총액 상위 n종목 (큰 순서). 네이버 조회가 실패하면 30종목까지는 내장 목록을 쓰고 그 사실을 알린다
 pub async fn top(http: &reqwest::Client, m: Market, n: usize) -> Result<Vec<String>> {
+    Ok(top_named(http, m, n).await?.into_iter().map(|s| s.0).collect())
+}
+
+/// [`top`]과 같고 (종목코드, 이름). 내장 목록을 쓸 때는 이름 자리에도 코드가 온다
+pub async fn top_named(http: &reqwest::Client, m: Market, n: usize) -> Result<Vec<(String, String)>> {
     match fetch(http, m, n).await {
-        Ok(v) => Ok(v.into_iter().map(|s| s.code).collect()),
+        Ok(v) => Ok(v.into_iter().map(|s| (s.code, s.name)).collect()),
         Err(e) => {
             let saved = match m {
                 Market::Kr => KR_TOP30,
@@ -172,7 +177,7 @@ pub async fn top(http: &reqwest::Client, m: Market, n: usize) -> Result<Vec<Stri
                 return Err(e).context("네이버 시가총액 순위 조회 실패");
             }
             eprintln!("네이버 시가총액 순위 조회 실패({e:#}) → 2026-12-18 기준 내장 목록을 씁니다");
-            Ok(saved[..n].iter().map(|s| s.to_string()).collect())
+            Ok(saved[..n].iter().map(|s| (s.to_string(), s.to_string())).collect())
         }
     }
 }

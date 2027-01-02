@@ -1,7 +1,8 @@
 //! `toss-ticker evt detail`: 크게 움직인 날 그 종목에 무슨 일이 있었는지 보는 화면의 옵션과 표
 
 use anyhow::{bail, Result};
-use tossinvest_analytics::evt::{abnormal, Aligned};
+use tossinvest_analytics::evt::Aligned;
+use tossinvest_analytics::expected::Expected;
 use tossinvest_core::date::day_number;
 use tossinvest_core::disclosure::{Article, Disclosure};
 use tossinvest_core::flow::FlowDay;
@@ -27,7 +28,7 @@ pub const USAGE: &str = "사용법: toss-ticker evt detail [종목] [날짜]...
 
   종목을 생략하면 마지막으로 본 toss-ticker evt의 종목, 날짜까지 생략하면 그 화면의 '크게 움직인 날' 모두
 
-  주가       그날 수익률, 시장(미국 SPY, 한국 KODEX 200)을 뺀 초과수익과 그 뒤 5거래일의 초과수익
+  주가       그날 수익률, 비슷하게 움직이는 종목들의 몫을 뺀 초과수익과 그 뒤 5거래일의 초과수익
   주제       공시·리포트·뉴스 제목에 많이 나온 이야기. 그 일 때문에 움직였다는 증거는 아닙니다
   국내       공시, 증권사 리포트, 외국인·기관 수급. 큰 종목의 뉴스는 최근 며칠 치뿐입니다
   미국       뉴스 (큰 종목은 2년 넘게, 그 밖은 몇 달 치)
@@ -206,7 +207,8 @@ pub struct Input<'a> {
 pub fn render(input: &Input, color: bool) -> String {
     let col = |s: &'static str| if color { s } else { "" };
     let c = Paint { bold: col("\x1b[1m"), dim: col("\x1b[2m"), rst: col("\x1b[0m") };
-    let days: Vec<String> = input.days.iter().map(|d| one(input, d, &c)).collect();
+    let expected = Expected::new(input.data);
+    let days: Vec<String> = input.days.iter().map(|d| one(input, &expected, d, &c)).collect();
     format!(
         "{}\n{}제목으로 묶은 주제와 이슈는 움직인 이유의 후보입니다. 같은 날 나온 소식이라도 그 때문에 움직였다는 증거는 아닙니다.{}\n",
         days.join("\n"),
@@ -215,7 +217,7 @@ pub fn render(input: &Input, color: bool) -> String {
     )
 }
 
-fn one(input: &Input, d: &Day, c: &Paint) -> String {
+fn one(input: &Input, expected: &Expected, d: &Day, c: &Paint) -> String {
     let Input { name, code, data, .. } = input;
     let market = market_of(code);
     let (i, date) = (d.index, data.dates[d.index].as_str());
@@ -223,7 +225,7 @@ fn one(input: &Input, d: &Day, c: &Paint) -> String {
     let mut out = format!("{}{label}  {date} ({}){}\n", c.bold, weekday(date), c.rst);
 
     out += &format!("  주가  {} · {} {}", signed(data.stock[i]), market.base_name, signed(data.market[i]));
-    match abnormal(&data.stock, &data.market, i, 1) {
+    match expected.abnormal(i, 1) {
         Some(a) => {
             let verdict = if a.z.abs() >= UNUSUAL {
                 "유난히 크게 움직였습니다"
@@ -239,7 +241,11 @@ fn one(input: &Input, d: &Day, c: &Paint) -> String {
                 a.z.abs(),
                 c.rst
             );
-            out += &match abnormal(&data.stock, &data.market, i + 1, AFTER) {
+            let peers: Vec<&str> =
+                expected.compared(i, i + 1).iter().take(SHOWN).map(|p| data.peers[*p].name.as_str()).collect();
+            let peers = if peers.is_empty() { market.base_name.to_string() } else { peers.join(", ") };
+            out += &format!("  비교  {peers}\n");
+            out += &match expected.abnormal(i + 1, AFTER) {
                 Some(after) => {
                     let text = if after.z.abs() < UNUSUAL {
                         "그 뒤로 뚜렷한 움직임은 없었습니다"
@@ -375,7 +381,7 @@ mod tests {
         let mut stock: Vec<f64> = (0..300).map(|i| market[i] + wave(i, 4) * 0.5).collect();
         stock[280] += 0.08;
         let date = |i: i64| tossinvest_core::date::ymd((day_number("2024-10-21").unwrap() + i) * 86_400);
-        let data = Aligned { dates: (0..300).map(date).collect(), stock, market };
+        let data = Aligned { dates: (0..300).map(date).collect(), stock, market, peers: vec![] };
         let day = |index, news| Day {
             index,
             disclosures: Some(Ok(vec![Disclosure {

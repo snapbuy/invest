@@ -29,6 +29,7 @@ pub mod cluster;
 pub mod concentration;
 pub mod evt;
 pub mod exdiv;
+pub mod expected;
 pub mod frontier;
 pub mod gap;
 pub mod garch;

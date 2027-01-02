@@ -21,6 +21,7 @@ use tossinvest_core::symbol::is_kr;
 use tossinvest_tui::evt_detail::{index_of, market_of, rank_news, render, Day, Input, Opts};
 
 use crate::beta::calendar_days;
+use crate::evt::fetch_peers;
 
 /// 날짜마다 요청이 열 번쯤 나가므로 한꺼번에 많이 보내지 않는다
 const CONCURRENCY: usize = 2;
@@ -134,7 +135,8 @@ pub async fn run(o: Opts) -> Result<()> {
         tokio::join!(fetch_first(http, &symbols, span), fetch_daily(http, &base, span), disclosures);
     let stock = stock.map_err(|e| anyhow!("{code} 일봉 조회 실패: {e:#}"))?;
     let base = base.map_err(|e| anyhow!("시장 기준({}) 일봉 조회 실패: {e:#}", market.base_name))?;
-    let data = &align(&stock, &base).ok_or_else(|| anyhow!("{code} 일봉이 모자랍니다"))?;
+    let peers = fetch_peers(http, &code, (market.base_name, &base), span).await;
+    let data = &align(&stock, &base, &peers).ok_or_else(|| anyhow!("{code} 일봉이 모자랍니다"))?;
 
     let mut indexes = Vec::new();
     for d in &dates {

@@ -2,9 +2,9 @@
 
 use anyhow::{anyhow, bail, Result};
 use tossinvest_analytics::evt::{
-    abnormal, percent, pooled, relation, strongest, Abnormal, Aligned, Window, ESTIMATION, GAP, MIN_POOLED, MIN_WINDOW,
-    SPAN,
+    percent, pooled, relation, strongest, Abnormal, Aligned, Window, ESTIMATION, GAP, MIN_POOLED, MIN_WINDOW, SPAN,
 };
+use tossinvest_analytics::expected::Expected;
 use tossinvest_analytics::volatility::YEAR;
 use tossinvest_core::date::{civil, days_from_civil};
 use tossinvest_core::disclosure::Disclosure;
@@ -23,6 +23,7 @@ const LEVEL: f64 = 0.05;
 /// 공시일과 크게 움직인 날을 몇 개까지 보일지
 const SHOWN_EVENTS: usize = 8;
 const SHOWN_JUMPS: usize = 5;
+const SHOWN_PEERS: usize = 6;
 const TITLE_W: usize = 52;
 /// 국내 정규장 마감. 그 뒤의 공시는 다음 거래일 주가에 나타난다
 const KR_CLOSE: &str = "15:30";
@@ -48,7 +49,8 @@ pub const USAGE: &str = "사용법: toss-ticker evt <종목> [-d 일 | -m 월 | 
   p값      아무 일이 없어도 이만큼 강한 구간이나 날이 나올 확률. 0.05보다 작으면 우연으로 보기 어렵습니다.
            구간의 p값은 많은 구간을 뒤진 만큼 이미 보정한 값입니다
   시장 몫  찾은 구간의 수익률 중 시장을 따라 움직인 비율 (베타 × 시장 수익률)
-  초과수익 시장(미국 SPY, 한국 KODEX 200)을 따라 움직인 몫과 평소 추세를 뺀 수익률
+  초과수익 비슷하게 움직이는 종목들을 따라 움직인 몫과 평소 추세를 뺀 수익률. 비교할 종목은 시가총액 상위 30종목
+           가운데 사건 전 1년의 움직임이 비슷한 몇 개를 저절로 고릅니다. 없으면 시장(SPY, KODEX 200)과 비교합니다
 
   지난 움직임을 설명할 뿐, 앞으로의 수익률을 알려 주지 않습니다.
 
@@ -320,6 +322,8 @@ pub fn screen(input: &Input, color: bool) -> Result<(String, Vec<String>)> {
         c.rst
     );
 
+    let expected = Expected::new(data);
+    out += &compared_line(data, &expected.compared(w.from, w.to), opts.market.base_name, &c);
     if !opts.events.is_empty() {
         out += &format!("\n{}직접 적은 이슈{} {}(그날과 다음 거래일의 초과수익){}\n", c.bold, c.rst, c.dim, c.rst);
         for d in &opts.events {
@@ -328,7 +332,7 @@ pub fn screen(input: &Input, color: bool) -> Result<(String, Vec<String>)> {
                 out += &format!("  {d}  아직 주가 자료가 없습니다\n");
                 continue;
             };
-            out += &match abnormal(stock, market, i, SPAN) {
+            out += &match expected.abnormal(i, SPAN) {
                 Some(a) => {
                     let moved =
                         if day == d { String::new() } else { format!("{d} 휴장, 다음 거래일로 계산") };
@@ -346,13 +350,13 @@ pub fn screen(input: &Input, color: bool) -> Result<(String, Vec<String>)> {
     };
     let on = |i: usize| -> Vec<&Disclosure> { found.iter().filter(|(j, _)| *j == i).map(|(_, d)| *d).collect() };
     match disclosures {
-        Some(Ok(_)) => out += &disclosed(data, &w, &found, begin, &on, &c),
+        Some(Ok(_)) => out += &disclosed(data, &expected, &w, &found, begin, &on, &c),
         Some(Err(e)) => out += &format!("\n공시를 받지 못했습니다: {e}\n"),
         None => {}
     }
 
     let mut jumps: Vec<(usize, Abnormal)> =
-        (w.from..w.to).filter_map(|i| Some((i, abnormal(stock, market, i, 1)?))).collect();
+        (w.from..w.to).filter_map(|i| Some((i, expected.abnormal(i, 1)?))).collect();
     let mut shown = Vec::new();
     if !jumps.is_empty() {
         jumps.sort_by(|a, b| b.1.z.abs().total_cmp(&a.1.z.abs()));
@@ -376,16 +380,29 @@ pub fn screen(input: &Input, color: bool) -> Result<(String, Vec<String>)> {
     Ok((out, shown))
 }
 
+/// 초과수익을 구할 때 견준 종목
+fn compared_line(data: &Aligned, peers: &[usize], market: &str, c: &Paint) -> String {
+    let names: Vec<&str> = peers.iter().take(SHOWN_PEERS).map(|i| data.peers[*i].name.as_str()).collect();
+    let more = if peers.len() > SHOWN_PEERS { format!(" 외 {}개", peers.len() - SHOWN_PEERS) } else { String::new() };
+    let list =
+        if names.is_empty() { format!("{market} (비슷하게 움직인 종목이 없음)") } else { names.join(", ") };
+    format!(
+        "\n{}비교한 종목{} {}(초과수익 = 이 종목들을 따라 움직인 몫과 평소 추세를 뺀 수익률){}\n  {list}{more}\n",
+        c.bold, c.rst, c.dim, c.rst
+    )
+}
+
 /// 구간 안의 공시일별 검정과 실적 공시를 모은 검정
 fn disclosed<'a>(
     data: &Aligned,
+    expected: &Expected,
     w: &Window,
     found: &[(usize, &'a Disclosure)],
     begin: usize,
     on: &dyn Fn(usize) -> Vec<&'a Disclosure>,
     c: &Paint,
 ) -> String {
-    let (stock, market, dates) = (&data.stock, &data.market, &data.dates);
+    let dates = &data.dates;
     let distinct = |keep: &dyn Fn(usize, &Disclosure) -> bool| {
         let mut v: Vec<usize> = found.iter().filter(|(i, d)| keep(*i, d)).map(|(i, _)| *i).collect();
         v.sort_unstable();
@@ -396,7 +413,7 @@ fn disclosed<'a>(
         format!("\n{}구간 안의 공시{} {}(공시일과 다음 거래일의 초과수익, 큰 순서){}\n", c.bold, c.rst, c.dim, c.rst);
     let days = distinct(&|i, _| (w.from..w.to).contains(&i));
     let mut tested: Vec<(usize, Abnormal)> =
-        days.iter().filter_map(|i| Some((*i, abnormal(stock, market, *i, SPAN)?))).collect();
+        days.iter().filter_map(|i| Some((*i, expected.abnormal(*i, SPAN)?))).collect();
     if tested.is_empty() {
         out += if days.is_empty() {
             "  이 구간에는 공시가 없습니다\n"
@@ -419,7 +436,7 @@ fn disclosed<'a>(
     }
     let earnings = distinct(&|i, d| i >= begin && is_earnings(&d.title));
     out += &format!("\n{}잠정실적 공시 전체{} {}(찾은 기간의 모든 분기){}\n", c.bold, c.rst, c.dim, c.rst);
-    match pooled(stock, market, &earnings, begin) {
+    match pooled(expected, &earnings, begin, dates.len()) {
         Some(p) => {
             let verdict = if p.p < LEVEL {
                 "평소보다 크게 움직입니다"
@@ -549,7 +566,7 @@ mod tests {
             let (y, m, d) = civil(days_from_civil(2024, 1, 1) + i);
             format!("{y:04}-{m:02}-{d:02}")
         };
-        Aligned { dates: (0..700).map(day).collect(), stock, market }
+        Aligned { dates: (0..700).map(day).collect(), stock, market, peers: vec![] }
     }
 
     #[test]
@@ -640,7 +657,12 @@ mod tests {
         {
             assert!(s.contains(part), "{part}\n{s}");
         }
-        let few = Aligned { dates: d.dates[..59].into(), stock: d.stock[..59].into(), market: d.market[..59].into() };
+        let few = Aligned {
+            dates: d.dates[..59].into(),
+            stock: d.stock[..59].into(),
+            market: d.market[..59].into(),
+            peers: vec![],
+        };
         assert!(render(&Input { data: &few, disclosures: None, ..input }, false).is_err());
     }
 }

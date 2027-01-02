@@ -2,7 +2,7 @@
 //!
 //! 화면마다 폭 규칙이 다르면 `…`·`·`·`▲` 같은 기호가 낀 줄만 어긋난다. 폭은 여기서만 정한다.
 
-/// 터미널 표시 폭: ANSI 색 코드는 0, 한글·CJK는 2, 나머지(선 그리기 문자·기호 포함)는 1
+/// 터미널 표시 폭: ANSI 색 코드와 앞 글자에 붙는 결합 문자(x̄의 윗줄)는 0, 한글·CJK는 2, 나머지(선 그리기 문자·기호 포함)는 1
 pub fn vis_w(s: &str) -> usize {
     let mut w = 0;
     let mut esc = false;
@@ -20,6 +20,7 @@ pub fn vis_w(s: &str) -> usize {
 
 fn char_w(ch: char) -> usize {
     match ch as u32 {
+        0x0300..=0x036F => 0,
         0x1100..=0x115F | 0x2E80..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFF00..=0xFF60 => 2,
         _ => 1,
     }
@@ -108,6 +109,7 @@ mod tests {
         assert_eq!(vis_w("\x1b[31m삼성\x1b[0m│"), 5);
         assert_eq!(vis_w("▲▼…·─→★σβ²"), 10);
         assert_eq!(vis_w("Ａ株"), 4);
+        assert_eq!(vis_w("x\u{304} ȳ"), 3);
     }
 
     #[test]

@@ -22,6 +22,7 @@ use crate::quotes;
 use crate::text::fit_screen;
 
 pub mod keys;
+pub mod panel;
 pub mod render;
 #[cfg(test)]
 #[path = "../../../tests/support/sml_data.rs"]

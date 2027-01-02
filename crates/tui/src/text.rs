@@ -56,6 +56,28 @@ pub fn short(s: &str, w: usize) -> String {
     }
 }
 
+/// 색 코드는 두고 표시 폭 w까지 자르기. 색이 있는 줄을 잘랐으면 끝에서 색을 초기화한다
+pub fn clip_ansi(line: &str, w: usize) -> String {
+    let mut out = String::with_capacity(line.len());
+    let (mut used, mut esc) = (0, false);
+    for ch in line.chars() {
+        if esc {
+            esc = !ch.is_ascii_alphabetic();
+        } else if ch == '\x1b' {
+            esc = true;
+        } else if used + char_w(ch) > w {
+            if line.contains('\x1b') {
+                out.push_str("\x1b[0m");
+            }
+            break;
+        } else {
+            used += char_w(ch);
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// 실시간 화면 한 프레임을 터미널 크기에 맞춤: 각 줄을 `cols - 1` 표시 폭까지 자르고(색 코드는 유지, 잘랐으면
 /// 색 초기화) `rows`줄까지만 남긴다. 줄 끝마다 남은 칸을 지우고(`ESC[K`), 마지막 줄 뒤에는 줄바꿈을 넣지 않는다.
 /// 줄이 넘쳐 자동 줄바꿈되거나 마지막 줄의 개행으로 화면이 한 줄 스크롤되면, 매 프레임 위로 밀렸다가
@@ -67,34 +89,7 @@ pub fn fit_screen(s: &str, cols: usize, rows: usize) -> String {
         if i > 0 {
             out.push('\n');
         }
-        let mut w = 0;
-        let mut esc = false;
-        let mut cut = false;
-        for ch in line.chars() {
-            if esc {
-                out.push(ch);
-                if ch.is_ascii_alphabetic() {
-                    esc = false;
-                }
-                continue;
-            }
-            if ch == '\x1b' {
-                esc = true;
-                out.push(ch);
-                continue;
-            }
-            let mut buf = [0u8; 4];
-            let cw = vis_w(ch.encode_utf8(&mut buf));
-            if w + cw > max_w {
-                cut = true;
-                break;
-            }
-            w += cw;
-            out.push(ch);
-        }
-        if cut && line.contains('\x1b') {
-            out.push_str("\x1b[0m");
-        }
+        out.push_str(&clip_ansi(line, max_w));
         out.push_str("\x1b[K");
     }
     out

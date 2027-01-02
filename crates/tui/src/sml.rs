@@ -109,8 +109,8 @@ pub fn usage(cmd: &str, notes: &Notes) -> String {
     β = Cov(종목 일간수익률, 시장 일간수익률) / Var(시장 일간수익률)  (같은 날짜끼리 맞춤)
     수익률은 기간 수익률을 연율화: (끝/처음)^(252/거래일수) − 1  (수정주가, 배당 미포함)
     t값 = a / a의 표준오차.  (종목 − rf) = a + β × (시장 − rf) 를 하루 수익률로 회귀한 절편 a로 구함
-          표의 최근 y·x는 가장 최근 거래일의 (종목 − rf)와 (시장 − rf)
           표의 ȳ와 x\u{304}는 하루 (종목 − rf)와 (시장 − rf)의 기간 평균. a = ȳ − β × x\u{304}
+          표의 s(e)는 회귀 잔차 e = (종목 − rf) − [a + β × (시장 − rf)] 의 표준편차(하루)
           그래프 오른쪽 아래 빈 자리에 이 식을 보여 줌 (자리가 없으면 생략)
           알파는 연율화한 복리 수익률이라 0 근처에서는 t값과 부호가 다를 수 있음. --rm을 지정하면 표시하지 않음
     단, 60거래일 미만(상장 직후 등)은 연율화하지 않고 그 기간의 수익률·알파를 그대로 표시
@@ -302,18 +302,19 @@ pub fn screen(
         let reserve = 10 + s.points.len() + s.skipped.len();
         let mut h = o.height.unwrap_or_else(|| avail.saturating_sub(reserve).clamp(8, 30));
         let w = tw.min(140);
+        let box_w = tw.saturating_sub(1); // 실시간 화면은 마지막 칸을 비운다 (fit_screen)
         let bx =
             board.filter(|(m, _)| (*m == watch::Market::Kr) == is_kr(&g.mcode)).map(|(_, b)| quotes::render(b, color));
         let (mut graph, mut table) = render_parts(&s, w, h, color, sel);
         if let Some(bx) = bx {
             let pair = 1 + s.points.len() + s.skipped.len();
-            let mut joined = quotes::beside(&table, pair, &bx, tw, BOX_GAP);
+            let mut joined = quotes::beside(&table, pair, &bx, box_w, BOX_GAP);
             // 상자 때문에 늘어난 줄만큼 그래프를 줄여 한 화면에 맞춤
             let extra = joined.lines().count().saturating_sub(table.lines().count());
             if extra > 0 && o.height.is_none() && h > 8 {
                 h = h.saturating_sub(extra).max(8);
                 (graph, table) = render_parts(&s, w, h, color, sel);
-                joined = quotes::beside(&table, pair, &bx, tw, BOX_GAP);
+                joined = quotes::beside(&table, pair, &bx, box_w, BOX_GAP);
             }
             table = joined;
         }

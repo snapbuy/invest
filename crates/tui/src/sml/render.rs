@@ -51,14 +51,15 @@ fn t_cell(t: Option<f64>) -> (String, &'static str) {
     (format!("{:+.1}", t + 0.0), c)
 }
 
-/// 그래프 오른쪽 아래에 넣는 회귀식. 표의 β와 t값을 이 식으로 구한다 (첫 줄은 제목, 자리가 모자라면 뺌).
+/// 그래프 오른쪽 아래에 넣는 회귀식. 표의 β와 t값을 이 식으로 구한다 (첫 줄은 제목, 자리가 모자라면 제목, 그다음 마지막 줄을 뺌).
 /// 표의 알파는 연율화한 복리 수익률로 구하므로 이 α(하루 수익률)와 값이 다르다
-const FORMULA: [&str; 5] = [
+const FORMULA: [&str; 6] = [
     "β·t값 계산 (하루 수익률)",
     "y = 종목 수익률 − 무위험 수익률",
     "x = 시장 수익률 − 무위험 수익률",
     "β = Σ(x − x\u{304})(y − ȳ) / Σ(x − x\u{304})²",
     "α = ȳ − β × x\u{304}   (ȳ·x\u{304} 기간 평균)",
+    "e = y − (α + β × x)  s(e) 표준편차",
 ];
 
 /// `w`×`h`칸 글 상자를 놓을 (열, 행). 오른쪽 아래부터 위로, 그다음 왼쪽으로 찾고,
@@ -425,7 +426,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
 
     // 오른쪽 아래 빈 자리에 회귀식
     let fw = FORMULA.iter().map(|l| vis_w(l)).max().unwrap_or(0);
-    let formula = [&FORMULA[..], &FORMULA[1..]]
+    let formula = [&FORMULA[..], &FORMULA[1..], &FORMULA[1..5]]
         .into_iter()
         .find_map(|lines| free_spot(&grid, fw, lines.len()).map(|(x, y)| (x, y, lines)));
     let formula_at = |ri: usize| {
@@ -498,7 +499,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
     // 표
     let graph = std::mem::take(&mut out);
     out += &format!(
-        "{b}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{r}\n",
+        "{b}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{r}\n",
         pad("", 3),
         pad("종목", 16),
         pad("종목코드", 10),
@@ -510,10 +511,9 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         rpad("등락률", 9),
         rpad("알파", 10),
         rpad("t값", 6),
-        rpad("최근 y", 8),
-        rpad("최근 x", 8),
         rpad("ȳ", 8),
-        rpad("x\u{304}", 8)
+        rpad("x\u{304}", 8),
+        rpad("s(e)", 7)
     );
     for (i, p) in s.points.iter().enumerate() {
         let exp = s.expected_for(p);
@@ -557,7 +557,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         let (t, tc) = t_cell(s.alpha_t(p));
         let tc = col(tc);
         out += &format!(
-            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{tc}{:>6}{r}{:>8}{:>8}{:>8}{:>8}{}\n",
+            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{tc}{:>6}{r}{:>8}{:>8}{:>7}{}\n",
             marker(i),
             p.beta,
             p.r2,
@@ -567,10 +567,9 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
             chg,
             pctf(alpha),
             t,
-            format!("{:+.2}%", p.last.0 * 100.0),
-            format!("{:+.2}%", p.last.1 * 100.0),
             daily(p.means.0),
             daily(p.means.1),
+            p.resid.map_or("-".into(), |s| format!("{:.2}%", s * 100.0)),
             if !plotted(s, p) {
                 String::new()
             } else if p.short && py > yhi {
@@ -611,8 +610,8 @@ mod tests {
                     beta: 1.2,
                     r2: 0.6,
                     alpha_t: Some(2.34),
+                    resid: Some(0.01523),
                     means: (0.001234, -0.00056),
-                    last: (0.0312, -0.0045),
                     ret: 0.30,
                     mret: 0.12,
                     days: 250,
@@ -628,8 +627,8 @@ mod tests {
                     beta: 0.8,
                     r2: 0.4,
                     alpha_t: Some(-1.1),
+                    resid: Some(0.01523),
                     means: (0.001234, -0.00056),
-                    last: (0.0312, -0.0045),
                     ret: -0.05,
                     mret: 0.12,
                     days: 250,
@@ -672,10 +671,9 @@ mod tests {
             ("등락률", "+1.23%"),
             ("알파", "+16.3%"),
             ("t값", "+2.3"),
-            ("최근 y", "+3.12%"),
-            ("최근 x", "-0.45%"),
             ("ȳ", "+0.123%"),
             ("x\u{304}", "-0.056%"),
+            ("s(e)", "1.52%"),
         ] {
             assert_eq!(end(head, h), end(row, v), "{h} 열 어긋남\n{head}\n{row}");
         }
@@ -701,7 +699,7 @@ mod tests {
         for l in FORMULA {
             assert!(at(&rows, l).is_some(), "{l}\n{g}");
         }
-        assert!(rows.last().unwrap().contains("α = ȳ − β × x\u{304}"), "{g}");
+        assert!(rows.last().unwrap().contains("e = y − (α + β × x)"), "{g}");
         let line = rows[at(&rows, "y = 종목").unwrap()];
         assert!(vis_w(&line[..line.find("y = ").unwrap()]) > 80, "{g}");
         assert!(rows.iter().all(|l| vis_w(l) <= 120), "{g}");

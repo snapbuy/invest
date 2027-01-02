@@ -73,7 +73,7 @@
 //!   (최근 250거래일 일간 수익률의 종목 간 공분산·상관계수 표. 자세한 옵션은 toss-ticker cov --help)
 //! 효율적 투자선: toss-ticker frontier [기간] <종목1> <종목2> [종목...] | [--kr|--us] --top N
 //!   (변동성·수익률 그래프와 최대샤프·최소위험 비중 표. 자세한 옵션은 toss-ticker frontier --help)
-//! 한국 시가 갭 예상: toss-ticker gap [종목...] [--top N]
+//! 한국 시가 갭 예상: toss-ticker gap [종목...] [--top N], 확률 분포 그림: toss-ticker gap chart [종목...]
 //!   (간밤 미국장으로 다음 시가가 전날 종가보다 얼마나 벌어져 시작할지. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker gap --help)
 //! 주가 예측: toss-ticker prd <종목...> [-d 거래일]
 //!   (BSTS 모형으로 본 앞으로의 가격 범위와 분포. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker prd --help)

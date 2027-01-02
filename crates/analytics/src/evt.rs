@@ -8,11 +8,12 @@ use std::collections::HashMap;
 
 use tossinvest_core::candle::Candle;
 
+use crate::expected::Expected;
 use crate::montecarlo::Rng;
 
 /// 찾는 구간의 가장 짧은 길이 (거래일)
 pub const MIN_WINDOW: usize = 20;
-/// 시장모형을 맞추는 사건 전 기간과, 사건과의 간격 (거래일)
+/// 평소 움직임을 맞추는 사건 전 기간과, 사건과의 간격 (거래일)
 pub const ESTIMATION: usize = 250;
 pub const GAP: usize = 10;
 /// 사건일을 포함한 사건 창의 길이: 그날과 다음 거래일
@@ -23,6 +24,14 @@ const LANES: usize = 8;
 const BATCHES: usize = 250;
 const SEED: u64 = 20_270_101;
 
+/// 평소 움직임을 견줄 후보
+#[derive(Clone, Debug, PartialEq)]
+pub struct Peer {
+    pub name: String,
+    /// `Aligned::dates`와 같은 날의 로그 수익률. 거래가 없던 날은 NaN
+    pub returns: Vec<f64>,
+}
+
 /// 같은 날짜로 맞춘 로그 수익률
 #[derive(Debug, PartialEq)]
 pub struct Aligned {
@@ -30,12 +39,20 @@ pub struct Aligned {
     pub dates: Vec<String>,
     pub stock: Vec<f64>,
     pub market: Vec<f64>,
+    pub peers: Vec<Peer>,
 }
 
-/// 두 종목이 모두 거래된 날만 남긴다. 수익률이 하나도 안 나오면 None
-pub fn align(stock: &[Candle], market: &[Candle]) -> Option<Aligned> {
-    let day = |c: &Candle| c.ts.get(..10).unwrap_or(&c.ts).to_string();
-    let base: HashMap<String, f64> = market.iter().filter(|c| c.c > 0.0).map(|c| (day(c), c.c)).collect();
+fn day(c: &Candle) -> String {
+    c.ts.get(..10).unwrap_or(&c.ts).to_string()
+}
+
+fn closes(candles: &[Candle]) -> HashMap<String, f64> {
+    candles.iter().filter(|c| c.c > 0.0).map(|c| (day(c), c.c)).collect()
+}
+
+/// 종목과 시장이 모두 거래된 날만 남긴다. 수익률이 하나도 안 나오면 None. `peers`는 (이름, 일봉)
+pub fn align(stock: &[Candle], market: &[Candle], peers: &[(String, Vec<Candle>)]) -> Option<Aligned> {
+    let base = closes(market);
     let mut both: Vec<(String, f64, f64)> = stock
         .iter()
         .filter(|c| c.c > 0.0)
@@ -50,6 +67,17 @@ pub fn align(stock: &[Candle], market: &[Candle]) -> Option<Aligned> {
         dates: both[1..].iter().map(|x| x.0.clone()).collect(),
         stock: both.windows(2).map(|w| (w[1].1 / w[0].1).ln()).collect(),
         market: both.windows(2).map(|w| (w[1].2 / w[0].2).ln()).collect(),
+        peers: peers
+            .iter()
+            .map(|(name, candles)| {
+                let close = closes(candles);
+                let at = |d: &str| close.get(d).copied().unwrap_or(f64::NAN);
+                Peer {
+                    name: name.clone(),
+                    returns: both.windows(2).map(|w| (at(&w[1].0) / at(&w[0].0)).ln()).collect(),
+                }
+            })
+            .collect(),
     })
 }
 
@@ -185,33 +213,14 @@ pub fn relation(stock: &[f64], market: &[f64]) -> Option<Relation> {
     Some(Relation { beta: sm / mm2, corr, low: edge(-half), high: edge(half) })
 }
 
-/// 사건 창의 초과수익: 시장을 따라 움직인 몫과 평소 추세를 뺀 누적 로그 수익률
+/// 사건 창의 초과수익: 평소 움직임([`Expected`])을 뺀 누적 로그 수익률
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Abnormal {
     pub total: f64,
     /// 평소의 흔들림(표준편차)으로 나눈 값
     pub z: f64,
-    /// 사건 전 250일에서 같은 길이의 초과수익이 이만큼 컸던 비율
+    /// 평소 움직임을 맞춘 250일에서 같은 길이의 초과수익이 이만큼 컸던 비율
     pub p: f64,
-}
-
-/// `day`번째 날부터 `span`일의 초과수익. 앞뒤 자료가 모자라면 None
-pub fn abnormal(stock: &[f64], market: &[f64], day: usize, span: usize) -> Option<Abnormal> {
-    let end = day.checked_sub(GAP)?;
-    let start = end.checked_sub(ESTIMATION)?;
-    if span == 0 || day + span > stock.len() {
-        return None;
-    }
-    let (s, m) = (&stock[start..end], &market[start..end]);
-    let beta = relation(s, m)?.beta;
-    let alpha = mean(s) - beta * mean(m);
-    let rest = |i: usize| stock[i] - alpha - beta * market[i];
-    let usual: Vec<f64> = (start..end).map(rest).collect();
-    let sd = (usual.iter().map(|r| r * r).sum::<f64>() / (ESTIMATION - 2) as f64).sqrt();
-    let total: f64 = (day..day + span).map(rest).sum();
-    let bigger = usual.windows(span).filter(|w| w.iter().sum::<f64>().abs() >= total.abs()).count();
-    let p = (bigger + 1) as f64 / (ESTIMATION - span + 2) as f64;
-    (sd > 0.0).then(|| Abnormal { total, z: total / (sd * (span as f64).sqrt()), p })
 }
 
 /// 같은 종류의 사건 여럿(분기 실적 등)에서 평소보다 크게 움직였는지
@@ -230,12 +239,12 @@ pub struct Pooled {
 /// 사건이 이보다 적으면 모아서 판정하지 않는다
 pub const MIN_POOLED: usize = 5;
 
-/// `from`번째 날 뒤의 사건만 쓴다. 크기는 그때의 평소 흔들림으로 나눠 비교한다
-pub fn pooled(stock: &[f64], market: &[f64], days: &[usize], from: usize) -> Option<Pooled> {
-    let at = |d: usize| abnormal(stock, market, d, SPAN);
-    let hits: Vec<Abnormal> = days.iter().filter(|d| **d >= from).filter_map(|d| at(*d)).collect();
+/// `from..to`번째 날의 사건만 쓴다. 크기는 그때의 평소 흔들림으로 나눠 비교한다
+pub fn pooled(expected: &Expected, days: &[usize], from: usize, to: usize) -> Option<Pooled> {
+    let at = |d: usize| expected.abnormal(d, SPAN);
+    let hits: Vec<Abnormal> = days.iter().filter(|d| (from..to).contains(d)).filter_map(|d| at(*d)).collect();
     let near = |d: usize| days.iter().any(|e| e.abs_diff(d) <= 3);
-    let quiet: Vec<Abnormal> = (from..stock.len()).step_by(SPAN).filter(|d| !near(*d)).filter_map(at).collect();
+    let quiet: Vec<Abnormal> = (from..to).step_by(SPAN).filter(|d| !near(*d)).filter_map(at).collect();
     if hits.len() < MIN_POOLED || quiet.len() < 2 * hits.len() {
         return None;
     }
@@ -312,39 +321,32 @@ mod tests {
     }
 
     #[test]
-    fn event_return_excludes_market_move() {
-        let m = noise(400, 0.01, 5);
-        let e = noise(400, 0.005, 6);
-        let mut s: Vec<f64> = m.iter().zip(&e).map(|(m, e)| 1.5 * m + e).collect();
-        s[300] += 0.1;
-        let a = abnormal(&s, &m, 300, SPAN).unwrap();
-        assert!((a.total - 0.1).abs() < 0.03 && a.z > 8.0, "{a:?}");
-        assert!((a.p - 1.0 / 250.0).abs() < 1e-12);
-        assert!(abnormal(&s, &m, 259, SPAN).is_none() && abnormal(&s, &m, 260, SPAN).is_some());
-        assert!(abnormal(&s, &m, 399, SPAN).is_none() && abnormal(&s, &m, 399, 1).is_some());
-    }
-
-    #[test]
     fn pooled_events_move_more_than_usual() {
         let m = noise(900, 0.01, 7);
         let mut s = noise(900, 0.01, 8);
         let days: Vec<usize> = (0..10).map(|i| 300 + i * 60).collect();
-        let calm = pooled(&s, &m, &days, 270).unwrap();
+        let test = |s: &[f64], days: &[usize]| {
+            let data = Aligned { dates: vec![], stock: s.to_vec(), market: m.clone(), peers: vec![] };
+            pooled(&Expected::new(&data), days, 270, s.len())
+        };
+        let calm = test(&s, &days).unwrap();
         assert!(calm.p > 0.05 && calm.count == 10, "{calm:?}");
         for (i, d) in days.iter().enumerate() {
             s[*d] += if i % 2 == 0 { 0.05 } else { -0.05 };
         }
-        let p = pooled(&s, &m, &days, 270).unwrap();
+        let p = test(&s, &days).unwrap();
         assert!(p.p < 0.01 && p.size > 2.0 * p.usual && p.ups == 5, "{p:?}");
-        assert!(pooled(&s, &m, &days[..4], 270).is_none());
+        assert!(test(&s, &days[..4]).is_none());
     }
 
     #[test]
     fn aligns_common_days() {
         let c = |d: u32, v: f64| Candle { ts: format!("2026-12-{d:02}"), o: v, h: v, l: v, c: v, v: 0.0 };
-        let a = align(&[c(1, 10.0), c(2, 11.0), c(4, 12.0)], &[c(1, 5.0), c(3, 9.0), c(4, 6.0)]).unwrap();
+        let peers = [("가".to_string(), vec![c(1, 1.0), c(4, 1.5)]), ("나".to_string(), vec![c(4, 2.0)])];
+        let a = align(&[c(1, 10.0), c(2, 11.0), c(4, 12.0)], &[c(1, 5.0), c(3, 9.0), c(4, 6.0)], &peers).unwrap();
         assert_eq!(a.dates, ["2026-12-04"]);
         assert!((percent(a.stock[0]) - 20.0).abs() < 1e-9 && (percent(a.market[0]) - 20.0).abs() < 1e-9);
-        assert!(align(&[c(1, 1.0)], &[c(1, 1.0)]).is_none());
+        assert!((percent(a.peers[0].returns[0]) - 50.0).abs() < 1e-9 && a.peers[1].returns[0].is_nan());
+        assert!(align(&[c(1, 1.0)], &[c(1, 1.0)], &[]).is_none());
     }
 }

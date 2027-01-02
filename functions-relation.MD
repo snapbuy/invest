@@ -27,6 +27,7 @@ flowchart TD
         D -->|anova / ancova| AN[anova::parse_args → anova::run]
         D -->|evt| EV[evt::parse_args → evt::run]
         D -->|gap| GP[gap::parse_args → gap::run]
+        D -->|prd| PD[prd::parse_args → prd::run]
         D -->|vol| VO[volatility::parse_args → vol::live / once]
         D -->|wt| WT[weight::parse_args → wt_toss::run]
         D -->|risk| RK[risk::parse_args → risk::run]
@@ -146,6 +147,7 @@ flowchart LR
 | 평균 수익률 비교 | `main → tui anova::parse_args → anova::run → public::adjusted::fetch_daily` | 야후 수정 종가를 `returns::common_returns`로 같은 날짜에 맞추고 `analytics::anova`의 `anova`·`ancova`가 분산분석표와 같은 날끼리의 검정을 계산한다. `tui::anova::render`가 표와 판정을 그린다. |
 | 유난했던 구간과 이벤트 스터디 | `main → tui evt::parse_args → evt::run → public::adjusted::fetch_first, fetch_daily / public::disclosure::fetch_disclosures` | 야후 수정 종가를 `analytics::evt::align`으로 시장과 같은 날짜에 맞추고 `strongest`(구간), `relation`(상관·베타), `abnormal`·`pooled`(이벤트 스터디)를 계산한다. 국내 공시는 네이버에서 받는다. `tui::evt::screen`이 화면을 그리고, 터미널이면 `evt::browse`가 크게 움직인 날의 번호를 받아 `evt_detail::run`을 부른다. |
 | 한국 시가 갭 예상 | `main → tui gap::parse_args → gap::run → public::adjusted::fetch_live, fetch_live_unadjusted` | 미국 지표 넷을 `analytics::gap::UsDays`로 같은 날짜에 맞추고, 한국이 닫힌 사이의 미국장을 `between`으로 합친다. `forecast`가 종목마다 칼만 필터(`Filter`)로 계수를 날마다 고치며 예상 갭과 80% 범위, 확률 분포(`Dist`), 지난 500거래일 설명력을 구하고 `tui::gap::render`가 표를, `gap chart`면 `tui::gap::chart::render`가 분포 그림을 그린다. 한국 장이 이미 열렸으면 `gap::build`가 그날의 예상과 실제를 견주게 한다. |
+| 주가 예측 | `main → tui prd::parse_args → prd::run → public::adjusted::fetch_live` | 야후 수정 종가 250개로 `analytics::prd::forecast`가 BSTS 모형을 깁스 표본추출(8줄기를 스레드로 나눠)해 날짜별 백분위와 마지막 날의 표본을 만들고, `tui::prd::render`가 범위 그림·분포 막대·표를 그린다. 앞으로 주가 예측 기능은 이 명령에 넣는다. |
 | 배당락 오차율 | `main → tui dividend::parse_args → finance::dividend → finance::ex_data → public::adjusted::fetch_unadjusted / public::disclosure::fetch_dividend_decisions` | 배당을 되돌리지 않은 야후 일봉과 배당을 종목과 시장 ETF에서 받는다. `tui::exdiv`의 `brief`(`div` 요약)와 `render`(`div ex`)가 `analytics::exdiv`의 `events`(배당락마다 이론과 실제), `overall`(합친 오차율과 95% 구간), `next`(다음 예상)로 표를 그린다. |
 | 크게 움직인 날의 이슈 | `main → tui evt_detail::parse_args → evt_detail::run → public::article::fetch_reports, fetch_news / public::disclosure::fetch_disclosures / public::flow::fetch_stock_before` | 종목·날짜를 생략하면 `evt`가 `evt_detail::remember`로 저장한 마지막 화면에서 가져온다. 주가는 `analytics::evt::abnormal`로 계산하고 `tui::evt_detail::render`가 그린다. |
 | 외국인·기관 수급 | `main → tui flow::parse_args → flow::run → brokers flow::fetch_days / public::flow::fetch_stock, fetch_market` | 종목은 토스의 투자자별 매매에 `candles::fetch_daily_cached`의 종가를 날짜로 맞추고, 키가 없거나 실패한 종목은 네이버에서 받는다. 시장 전체는 네이버에서 하루씩 받는다. `tui::flow::render`가 표와 합계를 그린다. |

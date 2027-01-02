@@ -114,7 +114,7 @@ impl Rng {
     }
 
     /// (0, 1) 균등분포 (0은 나오지 않아 로그를 취할 수 있음)
-    fn uniform(&mut self) -> f64 {
+    pub(crate) fn uniform(&mut self) -> f64 {
         ((self.next() >> 12) as f64 + 0.5) / (1u64 << 52) as f64
     }
 

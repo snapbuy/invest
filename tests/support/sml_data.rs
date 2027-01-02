@@ -61,6 +61,8 @@ pub fn pt(c: &str, b: f64, ret: f64, mret: f64, days: usize) -> Point {
         beta: b,
         r2: 0.5,
         alpha_t: None,
+        resid: None,
+        means: (0.0, 0.0),
         ret,
         mret,
         days,

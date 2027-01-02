@@ -1,7 +1,7 @@
 //! 간밤 미국장으로 본 한국 시가 갭 (전날 종가 → 시가)
 //!
-//! 지난 1000거래일의 갭을 그 사이 끝난 미국장의 등락([`US`])과 그 종목의 전날 등락으로 회귀한 식이다(시차 변수만 쓰는
-//! VAR의 한 줄). 한국이 쉬는 동안 미국장이 여러 번 열렸으면 모두 더한다. 마지막 하루만 쓰면 연휴 뒤 설명력이 0.16에서 0.07로 준다.
+//! 갭을 그 사이 끝난 미국장의 등락([`US`])과 그 종목의 전날 등락으로 회귀한 식이다(시차 변수만 쓰는 VAR의 한 줄).
+//! 계수는 고정하지 않고 칼만 필터([`Filter`])로 하루가 지날 때마다 조금씩 고친다. 한국이 쉬는 동안 미국장이 여러 번 열렸으면 모두 더한다. 마지막 하루만 쓰면 연휴 뒤 설명력이 0.16에서 0.07로 준다.
 //! 시가 이후의 방향은 같은 변수로 맞히지 못했다(설명력 약 0).
 //!
 //! 모든 등락은 로그 수익률(%)이다. 화면에 낼 때 [`pct`]로 바꾼다.
@@ -16,14 +16,20 @@ pub const US: usize = 4;
 /// 상수항, 미국 변수, 그 종목의 전날 등락
 const K: usize = US + 2;
 
-/// 식을 구하는 데 쓰는 거래일 수
+/// 시험 기간([`TEST`]) 전에 계수를 맞춰 두는 데 쓰는 거래일 수
 pub const TRAIN: usize = 1000;
+/// 변수의 크기를 재고 계수를 처음 맞추는 거래일 수
 const MIN_TRAIN: usize = 250;
 /// 설명력과 예상 범위를 재는 최근 거래일 수. 그날 전 자료로만 구한 식의 예상과 실제를 견준다
 pub const TEST: usize = 500;
 const MIN_TEST: usize = 100;
-/// 식을 다시 구하는 간격
-const REFIT: usize = 20;
+/// 계수가 하루에 변하는 정도 (표준화한 변수 기준, 하루 분산 ÷ 오차 분산).
+/// 2016~2019년 자료로 골랐고 2020~2026년에도 1000일 회귀보다 나았다
+const DRIFT: f64 = 1e-5;
+/// 첫 계수(0)의 불확실한 정도 (분산 ÷ 갭 분산)
+const PRIOR: f64 = 0.02;
+/// 계수의 변화 폭을 정하는 장기 오차 분산의 지수이동평균 비율
+const LONG: f64 = 0.002;
 /// 오차 크기의 지수이동평균 반감기(거래일)
 const HALF_LIFE: f64 = 20.0;
 /// 예상 범위가 담는 비율
@@ -115,6 +121,64 @@ fn ols<const N: usize>(rows: impl Iterator<Item = ([f64; N], f64)>) -> Option<[f
     Some(std::array::from_fn(|i| s[i][0]))
 }
 
+/// 계수가 날마다 조금씩 변한다고 보는 회귀(칼만 필터). 하루의 오차를 보고 계수를 그만큼 고친다.
+/// 요즘 오차가 크면 그날의 오차를 덜 믿는다
+struct Filter {
+    /// 상수항을 뺀 변수마다 처음 [`MIN_TRAIN`]일의 평균과 표준편차. 상수항은 (0, 1)
+    scale: [(f64, f64); K],
+    b: [f64; K],
+    /// 계수의 공분산
+    p: [[f64; K]; K],
+    /// 오차 분산: 장기, 요즘
+    long: f64,
+    recent: f64,
+}
+
+impl Filter {
+    /// 변수의 크기만 잰 처음 상태. 갭이나 어떤 변수가 전혀 움직이지 않으면 None
+    fn new(first: &[Row]) -> Option<Self> {
+        let spread = |v: Vec<f64>| {
+            let sd = std_dev(&v);
+            (sd > 0.0).then(|| (v.iter().sum::<f64>() / v.len() as f64, sd))
+        };
+        let mut scale = [(0.0, 1.0); K];
+        for (i, s) in scale.iter_mut().enumerate().skip(1) {
+            *s = spread(first.iter().map(|r| r.x[i]).collect())?;
+        }
+        let var = spread(first.iter().map(|r| r.gap).collect())?.1.powi(2);
+        let p = std::array::from_fn(|i| std::array::from_fn(|j| if i == j { PRIOR * var } else { 0.0 }));
+        Some(Self { scale, b: [0.0; K], p, long: var, recent: var })
+    }
+
+    fn scaled(&self, x: &[f64; K]) -> [f64; K] {
+        std::array::from_fn(|i| (x[i] - self.scale[i].0) / self.scale[i].1)
+    }
+
+    fn predict(&self, x: &[f64; K]) -> f64 {
+        dot(&self.b, &self.scaled(x))
+    }
+
+    /// 하루의 실제 갭으로 계수를 고친다
+    fn learn(&mut self, r: &Row) {
+        let x = self.scaled(&r.x);
+        let e = r.gap - dot(&self.b, &x);
+        for (i, row) in self.p.iter_mut().enumerate() {
+            row[i] += DRIFT * self.long;
+        }
+        let px: [f64; K] = std::array::from_fn(|i| dot(&self.p[i], &x));
+        let total = dot(&px, &x) + self.recent;
+        for i in 0..K {
+            self.b[i] += px[i] / total * e;
+            for j in 0..K {
+                self.p[i][j] -= px[i] * px[j] / total;
+            }
+        }
+        let keep = 0.5_f64.powf(1.0 / HALF_LIFE);
+        self.long += LONG * (e * e - self.long);
+        self.recent = keep * self.recent + (1.0 - keep) * e * e;
+    }
+}
+
 fn quantile(sorted: &[f64], q: f64) -> f64 {
     let at = q * (sorted.len() - 1) as f64;
     let (i, f) = (at as usize, at.fract());
@@ -148,26 +212,23 @@ pub fn forecast(kr: &[Candle], target: usize, us: &UsDays) -> Option<Forecast> {
     if tested < MIN_TEST {
         return None;
     }
-    let train = |end: usize| &rows[end.saturating_sub(TRAIN)..end];
-    let fit = |end: usize| ols(train(end).iter().map(|r| (r.x, r.gap)));
-    // 지난 날마다 그 전 자료로만 예상해 본다
-    let (mut preds, mut errs, mut base) = (Vec::new(), Vec::new(), 0.0);
-    let mut at = n - tested;
-    while at < n {
-        let (b, t) = (fit(at)?, train(at));
-        let mean = t.iter().map(|r| r.gap).sum::<f64>() / t.len() as f64;
-        for r in &rows[at..(at + REFIT).min(n)] {
-            let p = dot(&b, &r.x);
+    let mut filter = Filter::new(&rows[..MIN_TRAIN])?;
+    // 지난 날마다 그 전 자료로만 예상해 본 뒤 그날의 실제로 계수를 고친다
+    let (mut preds, mut errs, mut base, mut sum) = (Vec::new(), Vec::new(), 0.0, 0.0);
+    for (i, r) in rows.iter().enumerate() {
+        if i >= n - tested {
+            let p = filter.predict(&r.x);
             preds.push(p);
             errs.push(r.gap - p);
-            base += (r.gap - mean).powi(2);
+            base += (r.gap - sum / i as f64).powi(2);
         }
-        at += REFIT;
+        filter.learn(r);
+        sum += r.gap;
     }
     if std_dev(&errs) <= 0.0 || base <= 0.0 {
         return None;
     }
-    let gap = dot(&fit(n)?, &x);
+    let gap = filter.predict(&x);
     let (low, high) = band(&preds, &errs, gap)?;
     let moved: Vec<bool> = preds
         .iter()
@@ -283,6 +344,25 @@ mod tests {
         assert!(f.r2 > 0.6 && f.hit > 0.8 && f.tested == TEST, "{f:?}");
         // 잡음은 ±0.3에 고르게 퍼져 있으므로 80% 범위는 ±0.24쯤
         assert!((f.high - f.low - 0.48).abs() < 0.1, "{f:?}");
+    }
+
+    /// 미국장과의 관계가 중간에 바뀌면 계수가 따라간다
+    #[test]
+    fn follows_a_changing_relation() {
+        let mut r = noise();
+        let rows: Vec<Row> = (0..1500)
+            .map(|i| {
+                let x = [1.0, r(), r(), r(), r(), r()];
+                Row { x, gap: if i < 750 { 0.2 } else { 0.8 } * x[1] + 0.3 * r() }
+            })
+            .collect();
+        let mut f = Filter::new(&rows[..MIN_TRAIN]).unwrap();
+        let slope = |f: &Filter| f.b[1] / f.scale[1].1;
+        rows[..750].iter().for_each(|r| f.learn(r));
+        assert!((slope(&f) - 0.2).abs() < 0.05, "{}", slope(&f));
+        rows[750..].iter().for_each(|r| f.learn(r));
+        // 1500일 전체 회귀라면 0.5쯤
+        assert!((slope(&f) - 0.8).abs() < 0.1, "{}", slope(&f));
     }
 
     #[test]

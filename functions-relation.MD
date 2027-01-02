@@ -22,6 +22,7 @@ flowchart TD
         D -->|mon| MN[montecarlo::parse_args → mon_toss::run]
         D -->|mon account| MA[montecarlo::account::parse_args → mon_account::run]
         D -->|map| MP[market_map::parse_args → map::run]
+        D -->|sc| SC[scatter::parse_args → sc::run]
         D -->|beta| BT[beta::parse_args → beta::run]
         D -->|anova / ancova| AN[anova::parse_args → anova::run]
         D -->|evt| EV[evt::parse_args → evt::run]
@@ -139,6 +140,7 @@ flowchart LR
 | 계좌 전체 몬테카를로 | `main → montecarlo::account::parse_args → mon_account::run → my_account::load(account::fetch_balance + kiwoom_account::fetch_balance) → candles::fetch_daily_many + fx::fetch_daily` | `montecarlo::account::History::new`가 한국 날짜 하루에 국내 등락·환율과 전날 미국 등락을 묶고, `simulate`가 하루를 통째로 뽑는다. `tui::montecarlo::account::render`가 화면을 그린다. |
 | 시장 지도 | `main → market_map::parse_args → map::run → public::marketcap::fetch` | 순위와 칸 크기는 네이버, 현재가는 `fetch_prices`(토스 REST, 1초), 등락 기준은 `fetch_daily`로 받아 `Board`가 합친다. 토스가 안 되면 네이버 등락률을 쓴다. 증권사 추천은 `fetch_picks → analyst::fetch`로 1시간마다 받는다. `analytics::treemap::layout`이 칸을 나누고 `tui::market_map::render`가 칠한다. |
 | 시장 변동성 | `main → volatility::parse_args → vol::live(파이프나 --once면 vol::once) → public::index::fetch_daily / fetch_now` | `analytics::volatility`의 `rolling`·`Zones`가 20일 변동성과 단계를 구하고 `tui::volatility`의 `render_vix`·`render_index`가 막대와 선그래프를 그린다. 실시간 화면은 10초마다 현재값을, 30분마다와 거래일이 바뀔 때 일봉을 다시 받는다. |
+| ROE·PBR 산점도 | `main → scatter::parse_args → sc::run → map::Board` | 순위·현재가는 시장 지도의 `Board`를 같이 쓰고, `public::bookvalue::fetch`가 EPS·BPS를, `fetch_past`가 고른 종목의 지난 결산을 받는다. `analytics::scatter::Fit`이 선을 맞추고 `tui::scatter::render`가 그린다. 고른 종목의 호가는 `sml_book::Books`와 `sml::panel`을 같이 쓴다. |
 | 업종별 베타 | `main → tui beta::parse_args → beta::run → public::adjusted::fetch_daily` | 야후 수정 종가로 `analytics::sml::recent_beta`가 업종 ETF마다 시장 ETF 대비 베타와 R²를 구하고 `tui::beta::render`가 베타 큰 순으로 표를 그린다. `beta map`이면 `render_map`이 업종 × 기간 히트맵을 그린다(색은 `corrmap`과 공용). |
 | 평균 수익률 비교 | `main → tui anova::parse_args → anova::run → public::adjusted::fetch_daily` | 야후 수정 종가를 `returns::common_returns`로 같은 날짜에 맞추고 `analytics::anova`의 `anova`·`ancova`가 분산분석표와 같은 날끼리의 검정을 계산한다. `tui::anova::render`가 표와 판정을 그린다. |
 | 유난했던 구간과 이벤트 스터디 | `main → tui evt::parse_args → evt::run → public::adjusted::fetch_first, fetch_daily / public::disclosure::fetch_disclosures` | 야후 수정 종가를 `analytics::evt::align`으로 시장과 같은 날짜에 맞추고 `strongest`(구간), `relation`(상관·베타), `abnormal`·`pooled`(이벤트 스터디)를 계산한다. 국내 공시는 네이버에서 받는다. `tui::evt::screen`이 화면을 그리고, 터미널이면 `evt::browse`가 크게 움직인 날의 번호를 받아 `evt_detail::run`을 부른다. |

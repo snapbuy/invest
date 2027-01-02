@@ -130,6 +130,33 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
     (n > 0).then(|| (v[(n - 1) / 2] + v[n / 2]) / 2.0)
 }
 
+/// 주당 순이익(최근 4분기)과 주당 순자산
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PerShare {
+    pub eps: f64,
+    pub bps: f64,
+}
+
+impl PerShare {
+    /// 자기자본이익률(%). 자본잠식이면 뜻이 없어 None
+    pub fn roe(&self) -> Option<f64> {
+        (self.bps > 0.0).then(|| self.eps / self.bps * 100.0)
+    }
+
+    pub fn pbr(&self, price: f64) -> Option<f64> {
+        (self.bps > 0.0 && price > 0.0).then(|| price / self.bps)
+    }
+}
+
+/// 지난 결산 때의 ROE(%)와 PBR(배)
+#[derive(Debug, Clone, PartialEq)]
+pub struct PastValue {
+    /// "YYYY-MM"
+    pub month: String,
+    pub roe: f64,
+    pub pbr: f64,
+}
+
 /// 한 연도·분기의 EPS 또는 PER
 #[derive(Debug, Clone, PartialEq)]
 pub struct Point {

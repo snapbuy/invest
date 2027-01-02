@@ -34,13 +34,13 @@ use crate::chart::term_size;
 use crate::watch::{build_row, new_session, parse_daily, Daily};
 
 /// 토스 현재가 조회 간격. MARKET_DATA 한도(초당 15회) 중 1회만 쓴다
-const PRICE_SECS: u64 = 1;
+pub(crate) const PRICE_SECS: u64 = 1;
 /// 토스 조회가 실패했을 때 다시 시도하기까지
-const RETRY: Duration = Duration::from_secs(10);
+pub(crate) const RETRY: Duration = Duration::from_secs(10);
 /// 토스를 못 쓸 때의 네이버 조회 간격
-const NAVER: Duration = Duration::from_secs(10);
+pub(crate) const NAVER: Duration = Duration::from_secs(10);
 /// 시가총액 순위와 칸 크기를 다시 정하는 간격. 자주 바꾸면 칸이 자리를 옮겨 다녀 읽기 어렵다
-const RANK: Duration = Duration::from_secs(600);
+pub(crate) const RANK: Duration = Duration::from_secs(600);
 /// 새 거래일의 일봉을 다시 확인하는 간격
 const DAILY: Duration = Duration::from_secs(300);
 /// 증권사 추천을 다시 받는 간격. 종목마다 따로 조회해 요청이 많고, 리포트는 하루에 몇 번만 바뀐다
@@ -49,18 +49,18 @@ const PICKS: Duration = Duration::from_secs(3600);
 const PICKS_RETRY: Duration = Duration::from_secs(300);
 const DAILY_CONCURRENCY: usize = 8;
 
-type Client = (reqwest::Client, TokenCache);
+pub(crate) type Client = (reqwest::Client, TokenCache);
 
 #[derive(Default)]
-struct Board {
+pub(crate) struct Board {
     stocks: Vec<marketcap::Stock>,
-    ranked_at: Option<Instant>,
+    pub(crate) ranked_at: Option<Instant>,
     prices: HashMap<String, Value>,
-    daily: HashMap<String, (Daily, Instant)>,
+    pub(crate) daily: HashMap<String, (Daily, Instant)>,
     /// 마지막 토스 현재가 조회가 성공했는지
-    toss_ok: bool,
+    pub(crate) toss_ok: bool,
     toss_err: String,
-    naver_err: String,
+    pub(crate) naver_err: String,
     /// 증권사 추천 (추천 순)과 그 종목들의 네이버 시세
     picks: Vec<Pick>,
     pick_stocks: Vec<marketcap::Stock>,
@@ -68,7 +68,7 @@ struct Board {
 }
 
 impl Board {
-    fn codes(&self) -> Vec<String> {
+    pub(crate) fn codes(&self) -> Vec<String> {
         let mut out: Vec<String> = self.stocks.iter().map(|s| s.code.clone()).collect();
         for p in &self.picks {
             if !out.contains(&p.code) {
@@ -109,7 +109,7 @@ impl Board {
     }
 
     /// 네이버 순위 반영. 종목이 그대로이고 [`RANK`]가 지나지 않았으면 순서와 칸 크기는 두고 시세만 바꾼다
-    fn set_stocks(&mut self, fresh: Vec<marketcap::Stock>, now: Instant) {
+    pub(crate) fn set_stocks(&mut self, fresh: Vec<marketcap::Stock>, now: Instant) {
         let keep = self.ranked_at.is_some_and(|t| now.duration_since(t) < RANK)
             && fresh.len() == self.stocks.len()
             && fresh.iter().all(|f| self.stocks.iter().any(|s| s.code == f.code));
@@ -127,7 +127,7 @@ impl Board {
         }
     }
 
-    fn set_prices(&mut self, r: Result<Value>) {
+    pub(crate) fn set_prices(&mut self, r: Result<Value>) {
         self.toss_ok = r.is_ok();
         match r {
             Ok(v) => {
@@ -143,7 +143,7 @@ impl Board {
     }
 
     /// 일봉을 받아야 할 종목: 아직 없거나, 받은 뒤 새 거래일이 시작된 종목
-    fn daily_due(&self) -> Vec<String> {
+    pub(crate) fn daily_due(&self) -> Vec<String> {
         let due = |c: &String| match self.daily.get(c) {
             None => true,
             Some((d, at)) => at.elapsed() >= DAILY && new_session(d, self.prices.get(c)),
@@ -166,7 +166,7 @@ impl Board {
         }
     }
 
-    fn tiles(&self) -> Vec<Tile> {
+    pub(crate) fn tiles(&self) -> Vec<Tile> {
         let tile = |s: &marketcap::Stock| {
             let (price, pct) = self.quote(&s.code, Some(s));
             let pick = self.picks.iter().any(|p| p.code == s.code);
@@ -194,7 +194,7 @@ impl Board {
     }
 
     /// 지금 칠한 값이 어디서 온 언제 시세인지
-    fn status(&self, today: &str) -> String {
+    pub(crate) fn status(&self, today: &str) -> String {
         let toss = self.stocks.iter().filter(|s| self.toss(&s.code).is_some()).count();
         let toss_at = self.prices.values().filter_map(|v| date::unix(v["timestamp"].as_str()?)).max();
         // 국내 장이 열리기 전에는 체결 시각이 오늘 0시로 온다
@@ -227,7 +227,7 @@ fn kst(t: i64, today: &str) -> String {
     }
 }
 
-fn today() -> String {
+pub(crate) fn today() -> String {
     let ymd = date::kst_ymd(0);
     format!("{}-{}-{}", &ymd[..4], &ymd[4..6], &ymd[6..])
 }
@@ -246,12 +246,12 @@ async fn fetch_picks(http: &reqwest::Client, m: Market, n: usize) -> Result<(Pic
     Ok((got, stocks.unwrap_or_default()))
 }
 
-async fn fetch_prices((http, mut auth): Client, codes: Vec<String>) -> (Client, Result<Value>) {
+pub(crate) async fn fetch_prices((http, mut auth): Client, codes: Vec<String>) -> (Client, Result<Value>) {
     let r = api_get(&http, &mut auth, "/api/v1/prices", &[("symbols", &codes.join(","))]).await;
     ((http, auth), r)
 }
 
-async fn fetch_daily((http, mut auth): Client, codes: Vec<String>) -> (Client, Vec<(String, Daily)>) {
+pub(crate) async fn fetch_daily((http, mut auth): Client, codes: Vec<String>) -> (Client, Vec<(String, Daily)>) {
     let client = &http;
     let got = fetch_all(&mut auth, codes, DAILY_CONCURRENCY, |code, token| async move {
         let q = [("symbol", code.as_str()), ("interval", "1d"), ("count", "2"), ("adjusted", "true")];

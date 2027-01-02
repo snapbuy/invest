@@ -106,7 +106,7 @@ fn kr_codes(page: &Value) -> impl Iterator<Item = &str> {
 }
 
 /// 종목명이 EUC-KR이라 [`get_json`]으로는 읽지 못한다
-async fn kr_quotes(http: &reqwest::Client, codes: &str) -> Result<Value> {
+pub(super) async fn kr_quotes(http: &reqwest::Client, codes: &str) -> Result<Value> {
     let url = "https://polling.finance.naver.com/api/realtime";
     with_retry(Retry::READ, || async {
         let resp = http

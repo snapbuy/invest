@@ -32,6 +32,7 @@ pub mod prob;
 pub mod quotes;
 pub mod risk;
 pub mod rsi;
+pub mod scatter;
 pub mod sd;
 pub mod shares;
 pub mod short;

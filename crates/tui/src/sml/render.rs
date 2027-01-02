@@ -16,7 +16,7 @@ const YELLOW: &str = "\x1b[33m";
 const DIM: &str = "\x1b[2m";
 const BOLD: &str = "\x1b[1m";
 const RST: &str = "\x1b[0m";
-const SEL_TRAIL: &str = "\x1b[1;33m"; // 선택한 종목 궤적: 굵은 노랑
+pub(crate) const SEL_TRAIL: &str = "\x1b[1;33m"; // 선택한 종목 궤적: 굵은 노랑
 /// 증권시장선: 빨강. 이 값으로 시장선 칸을 알아보므로 종목 기호의 RED와 문자열이 달라야 한다 (보이는 색은 같음)
 const SML_LINE: &str = "\x1b[0;31m";
 const SEL_RED: &str = "\x1b[1;31m"; // 선택한 종목 기호와 머리의 SML 식
@@ -97,7 +97,7 @@ pub fn marker(i: usize) -> char {
 }
 
 /// 선택한 종목 기호 둘레에 그리는 원 (글자 크기는 그대로, 5칸×3줄 둥근 테두리)
-const RING: [(isize, isize, char); 12] = [
+pub(crate) const RING: [(isize, isize, char); 12] = [
     (-2, -1, '╭'),
     (-1, -1, '─'),
     (0, -1, '─'),
@@ -176,7 +176,7 @@ pub fn line_cells(a: (usize, usize), b: (usize, usize)) -> Vec<(usize, usize)> {
 }
 
 /// 진행 방향 화살표 (dy는 화면 아래가 +)
-pub(super) fn arrow(dx: isize, dy: isize) -> char {
+pub(crate) fn arrow(dx: isize, dy: isize) -> char {
     match (dx.signum(), dy.signum()) {
         (1, 0) => '→',
         (-1, 0) => '←',

@@ -184,6 +184,7 @@ impl Minutes {
             samples: moves.len(),
             sigma: var.sqrt(),
             mu: 0.0,
+            ahead: None,
         };
         Some(Forecast { sim, minutes: steps.len(), next_open })
     }

@@ -26,6 +26,8 @@ struct Scene<'a> {
     heading: String,
     /// 현재가 옆 설명
     info: String,
+    /// 그 아래 한 줄. 비어 있으면 쓰지 않음
+    note: String,
     /// 지금까지의 종가 (마지막이 현재가)
     closes: &'a [f64],
     /// "거래일" 또는 "분"
@@ -136,7 +138,8 @@ pub(super) fn checkpoints(hold: usize) -> Vec<usize> {
 
 pub fn render(title: &str, cs: &[Candle], sim: &Sim, o: &Opts, v: &View) -> String {
     let model = match o.model {
-        Model::Bootstrap => "등락을 무작위로 다시 뽑음",
+        Model::Garch if sim.ahead.is_some() => "등락을 예상 변동성에 맞춰 다시 뽑음",
+        Model::Bootstrap | Model::Garch => "등락을 무작위로 다시 뽑음",
         Model::Normal => "변동성의 정규분포",
     };
     let annual = (sim.mu * 252.0).exp_m1() * 100.0;
@@ -145,10 +148,30 @@ pub fn render(title: &str, cs: &[Candle], sim: &Sim, o: &Opts, v: &View) -> Stri
         Drift::Annual(p) => format!("추세 연 {p:+}%"),
         Drift::History => format!("과거 평균 추세(연 {annual:+.0}%)"),
     };
+    let garch = match sim.ahead {
+        Some(a) => {
+            let how = match a / sim.sigma {
+                x if x > 1.1 => "보다 큼, 범위를 넓힘",
+                x if x < 0.9 => "보다 작음, 범위를 좁힘",
+                _ => "와 비슷함",
+            };
+            format!(
+                "예상 변동성(GARCH) 하루 {:.2}% · 최근 {}거래일의 {:.2}%{how}",
+                a * 100.0,
+                sim.samples,
+                sim.sigma * 100.0
+            )
+        }
+        None if o.model == Model::Garch => "일봉이 모자라거나 거래가 뜸해 변동성은 예상하지 못함".to_string(),
+        None => String::new(),
+    };
+    let sigma =
+        if sim.ahead.is_some() { String::new() } else { format!(" (하루 변동성 {:.2}%)", sim.sigma * 100.0) };
     let closes: Vec<f64> = cs.iter().map(|c| c.c).collect();
     let scene = Scene {
         heading: format!("{title}\n앞으로 {}거래일 몬테카를로 시뮬레이션", o.hold),
-        info: format!("최근 {}거래일 {model} (하루 변동성 {:.2}%) · {drift}", sim.samples, sim.sigma * 100.0),
+        info: format!("최근 {}거래일 {model}{sigma} · {drift}", sim.samples),
+        note: garch,
         closes: &closes,
         unit: "거래일",
         end: format!("{}거래일 뒤", o.hold),
@@ -171,6 +194,7 @@ pub fn render_minutes(title: &str, closes: &[f64], f: &Forecast, asked: usize, o
     let scene = Scene {
         heading: format!("{title}\n{when} 몬테카를로 시뮬레이션"),
         info: format!("같은 시간대의 1분 등락을 무작위로 뽑음 ({n}분 변동성 {:.2}%)", f.sim.sigma * 100.0),
+        note: String::new(),
         closes,
         unit: "분",
         end: format!("{}{n}분 뒤", if f.next_open { "개장 " } else { "" }),
@@ -209,7 +233,11 @@ fn draw(s: &Scene, sim: &Sim, v: &View) -> String {
     let paths = with_commas(&sim.finals.len().to_string()).unwrap_or_default();
     let (name, what) = s.heading.split_once('\n').unwrap_or((&s.heading, ""));
     let mut out = format!("{bold}{name}{rst} · {what}\n");
-    out += &format!("현재가 {bold}{}{rst}  {dim}경로 {paths}개 · {}{rst}\n\n", price(1.0), s.info);
+    out += &format!("현재가 {bold}{}{rst}  {dim}경로 {paths}개 · {}{rst}\n", price(1.0), s.info);
+    if !s.note.is_empty() {
+        out += &format!("{dim}{}{rst}\n", s.note);
+    }
+    out.push('\n');
     out += &fan(s.closes, &sim.bands, &s.end, "현재가", v);
     out += &format!("  {dim}· 지금까지의 종가  ● 현재가  ━ 중앙값  ▒ 경로의 50%  ░ 경로의 90%{rst}\n\n");
 
@@ -256,7 +284,7 @@ fn draw(s: &Scene, sim: &Sim, v: &View) -> String {
         }
         out += &line(if both { "둘 다 안 닿음" } else { "안 닿음" }, rate(sim.touch.neither), "");
     }
-    out += &format!("\n{dim}최근의 변동성이 이어진다는 가정의 참고치이며 예측이 아닙니다.{rst}\n");
+    out += &format!("\n{dim}지난 등락의 모습이 이어진다는 가정의 참고치이며 예측이 아닙니다.{rst}\n");
     // 설명이 없는 줄 끝의 공백 정리
     out.lines().map(|l| format!("{}\n", l.trim_end())).collect()
 }
@@ -269,8 +297,12 @@ mod tests {
     use tossinvest_analytics::montecarlo::{simulate, Params, Touch};
 
     fn screen(args: &str, flat: bool, color: bool, width: usize) -> String {
+        screen_of(251, args, flat, color, width)
+    }
+
+    fn screen_of(bars: usize, args: &str, flat: bool, color: bool, width: usize) -> String {
         let mut c = 70_000.0;
-        let cs: Vec<Candle> = (0..251)
+        let cs: Vec<Candle> = (0..bars)
             .map(|i| {
                 if !flat {
                     c *= if i % 2 == 0 { 1.02 } else { 0.981 };
@@ -284,6 +316,7 @@ mod tests {
         let p = Params {
             days: o.hold,
             paths: 2000,
+            past: o.days,
             model: o.model,
             drift: o.drift,
             target: o.target.map(|t| multiple(t, v.fee)),
@@ -305,6 +338,16 @@ mod tests {
         let s = screen("mon 005930 -s 5", false, false, 100);
         assert!(s.contains("거래일 안에 닿을 확률") && !s.contains("목표가"), "{s}");
         assert!(!screen("mon 005930", false, false, 100).contains("닿을 확률"));
+    }
+
+    #[test]
+    fn says_how_volatility_was_forecast() {
+        let s = screen_of(751, "mon 005930", false, false, 80);
+        assert!(s.contains("예상 변동성(GARCH) 하루 ") && s.contains("예상 변동성에 맞춰 다시 뽑음"), "{s}");
+        assert!(s.lines().filter(|l| l.contains("GARCH")).all(|l| vis_w(l) <= 80), "{s}");
+        assert!(screen("mon 005930", false, false, 80).contains("변동성은 예상하지 못함"));
+        let s = screen_of(751, "mon 005930 --normal", false, false, 80);
+        assert!(!s.contains("GARCH") && !s.contains("예상하지 못함"), "{s}");
     }
 
     #[test]
@@ -331,6 +374,7 @@ mod tests {
             samples: 1950,
             sigma: 0.005,
             mu: 0.0,
+            ahead: None,
             bands,
         };
         let closes: Vec<f64> = (0..60).map(|i| 180.0 + (i % 7) as f64 * 0.1).collect();

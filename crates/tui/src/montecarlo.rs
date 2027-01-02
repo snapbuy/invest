@@ -36,6 +36,8 @@ pub const USAGE: &str = "\
 
   종목의 몬테카를로 시뮬레이션. 최근 하루 등락을 무작위로 다시 뽑아 앞으로의 가격 경로를 10,000개 만들고,
   날짜별 가격 범위와 손익 확률을 보여 줍니다.
+  요즘 시장이 요동치면 범위가 넓어지고 잔잔하면 좁아지게, 등락의 크기를 GARCH 모형으로 예상한 앞으로의 변동성에
+  맞춥니다. 일봉이 500개보다 적은 종목은 맞추지 않고 그대로 뽑습니다.
 
   종목      국내 6자리 코드(005930) 또는 해외 티커(NVDA). 여러 개면 차례로 계산
 
@@ -64,7 +66,7 @@ pub const USAGE: &str = "\
 
   손익은 현재가에 사서 마지막 날 종가에 판다고 보고 비용을 뺀 값입니다.
   목표가·손절가는 장중 고가·저가가 닿으면 닿은 것으로 보고, 하루에 둘 다 닿으면 손절로 셉니다.
-  최근의 변동성이 이어진다는 가정의 참고치이지 예측이 아닙니다. 실적 발표 같은 예정된 일정은 반영하지 않습니다.
+  지난 등락의 모습이 이어진다는 가정의 참고치이지 예측이 아닙니다. 실적 발표 같은 예정된 일정은 반영하지 않습니다.
 
   예: toss-ticker mon NVDA
       toss-ticker mon 005930 -d 60
@@ -123,7 +125,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<Opts>> {
         stop: None,
         fee: None,
         drift: Drift::Annual(0.0),
-        model: Model::Bootstrap,
+        model: Model::Garch,
         seed: 1,
         tick: None,
         once: false,
@@ -214,7 +216,7 @@ mod tests {
     fn defaults_and_options() {
         let o = parse("mon nvda").unwrap().unwrap();
         assert_eq!((o.symbols.clone(), o.days, o.hold, o.paths), (vec!["NVDA".to_string()], 250, 20, 10_000));
-        assert_eq!((o.drift, o.model, o.target, o.stop), (Drift::Annual(0.0), Model::Bootstrap, None, None));
+        assert_eq!((o.drift, o.model, o.target, o.stop), (Drift::Annual(0.0), Model::Garch, None, None));
         let o = parse("mon 005930,nvda NVDA -d 60 -n 500 -t 10% -s 5 -p 50,000 --drift -20 --normal --seed 7 -f 0")
             .unwrap()
             .unwrap();

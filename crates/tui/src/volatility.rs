@@ -15,6 +15,8 @@ const MONTH: usize = 21;
 const WINDOWS: std::ops::RangeInclusive<usize> = 5..=HISTORY;
 /// 지금과 견줄 과거 시점 (거래일)
 const AGO: usize = 20;
+/// 변동성을 예상할 앞으로의 거래일 수. 20거래일 뒤까지로 검증했다
+pub const AHEAD: usize = 20;
 const MAX_WIDTH: usize = 100;
 /// 그림 오른쪽 눈금 글자 폭
 const LABEL_W: usize = 12;
@@ -29,6 +31,7 @@ pub const USAGE: &str = "\
             20 미만 평온, 20~30 주의, 30 이상 불안
   코스피·나스닥
             하루 등락의 표준편차를 1년치로 환산한 변동성(%)의 최근 1년 추이. 오늘 장중 등락도 들어갑니다
+            '앞으로' 줄은 최근 6년 등락에 맞춘 GARCH 모형으로 예상한 앞으로 20거래일의 변동성 (기간 옵션과 무관)
             최근 3년의 상위 25%부터 주의, 상위 10%부터 불안
 
   기간      코스피·나스닥 변동성을 며칠 치 등락으로 계산할지 (기본 20거래일, 5거래일~3년)
@@ -116,6 +119,8 @@ pub struct Vix {
 pub struct Now {
     pub price: f64,
     pub prev: Option<f64>,
+    /// GARCH로 예상한 앞으로 [`AHEAD`]거래일의 변동성(연 %). 일봉이 모자라면 None
+    pub ahead: Option<f64>,
     /// 시점 설명
     pub at: String,
 }
@@ -236,6 +241,14 @@ pub fn render_index(name: &str, x: &Now, series: &[(String, f64)], o: &Opts, v: 
     );
     let change = x.prev.filter(|p| *p > 0.0).map(|p| format!("  전일 대비 {:+.2}%", (x.price / p - 1.0) * 100.0));
     out += &format!("  지수 {}{}  {dim}{}{rst}\n", fmt_price(x.price, false), change.unwrap_or_default(), x.at);
+    if let Some(a) = x.ahead {
+        let how = match a / now {
+            r if r > 1.1 => "지금보다 높음",
+            r if r < 0.9 => "지금보다 낮음",
+            _ => "지금과 비슷함",
+        };
+        out += &format!("  앞으로 {AHEAD}거래일 예상 {bold}연 {a:.1}%{rst}  {dim}{how} (GARCH){rst}\n");
+    }
     let years = if past.len() == HISTORY { "3년".to_string() } else { format!("{}거래일", past.len()) };
     let Zones { caution, alert } = zones;
     out += &format!(
@@ -297,7 +310,7 @@ fn squeeze(values: Vec<f64>, max: usize) -> Vec<f64> {
 
 pub fn footer(color: bool) -> String {
     let Style { dim, rst, .. } = Style::new(color);
-    format!("{dim}VIX는 앞으로의 예상, 나머지는 지나간 등락입니다. 크기만 재고 방향은 모릅니다.{rst}\n")
+    format!("{dim}VIX와 '앞으로' 줄은 예상, 나머지는 지나간 등락입니다. 크기만 재고 방향은 모릅니다.{rst}\n")
 }
 
 #[cfg(test)]
@@ -313,7 +326,7 @@ mod tests {
     }
 
     fn now() -> Now {
-        Now { price: 5139.09, prev: Some(5246.43), at: "2026-12-28 종가".into() }
+        Now { price: 5139.09, prev: Some(5246.43), ahead: Some(18.2), at: "2026-12-28 종가".into() }
     }
 
     fn view(width: usize, color: bool) -> View {

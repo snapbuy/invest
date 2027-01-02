@@ -4,11 +4,15 @@
 
 use tossinvest_core::candle::Candle;
 
+use crate::garch::{self, Garch};
+
 pub mod account;
 pub mod intraday;
 
 /// 하루 등락 표본이 이보다 적으면 시뮬레이션하지 않음
 pub const MIN_SAMPLES: usize = 30;
+/// [`Model::Garch`]가 모형을 맞추는 최근 거래일 수. 1500일과 견줘 적중률이 비슷하고 500일보다 오차가 작다
+pub const GARCH_DAYS: usize = 750;
 const TRADING_DAYS: f64 = 252.0;
 /// [`Band`]가 담는 백분위
 pub const QUANTILES: [f64; 5] = [0.05, 0.25, 0.5, 0.75, 0.95];
@@ -20,6 +24,9 @@ pub enum Model {
     Bootstrap,
     /// 같은 변동성의 정규분포 (기하 브라운 운동)
     Normal,
+    /// 과거 하루를 다시 뽑되, 그날의 변동성으로 나눠 크기를 고르게 한 뒤 GARCH로 예상한 앞으로의 변동성을 곱한다.
+    /// 모형을 맞출 수 없으면 [`Model::Bootstrap`]과 같다
+    Garch,
 }
 
 /// 추세: 하루 로그수익률의 평균
@@ -36,6 +43,8 @@ pub struct Params {
     /// 앞으로 며칠(거래일)
     pub days: usize,
     pub paths: usize,
+    /// 최근 며칠의 등락을 쓸지. 봉이 더 많아도 [`Model::Garch`]의 추정에만 쓴다
+    pub past: usize,
     pub model: Model,
     pub drift: Drift,
     /// 목표가·손절가 (지금 가격의 배수)
@@ -68,6 +77,8 @@ pub struct Sim {
     pub samples: usize,
     pub sigma: f64,
     pub mu: f64,
+    /// GARCH로 예상한 앞으로 days일의 하루 변동성. 쓰지 않았으면 None
+    pub ahead: Option<f64>,
 }
 
 /// 전일 종가 대비 하루의 로그 고가·저가·종가
@@ -131,9 +142,20 @@ pub fn tail_mean(sorted: &[f64], q: f64) -> f64 {
     sorted[..n].iter().sum::<f64>() / n as f64
 }
 
+/// 과거 하루들을 그날의 변동성으로 나눠 평균 0, 표준편차 1로 맞춘 것. `vars`는 `past`와 같은 날들의 분산
+fn standardized(past: &[Day], vars: &[f64]) -> Option<Vec<Day>> {
+    let scale = |d: &Day, m: f64, s: f64| Day { h: (d.h - m) / s, l: (d.l - m) / s, c: (d.c - m) / s };
+    let z: Vec<Day> = past.iter().zip(vars).map(|(d, v)| scale(d, 0.0, v.sqrt())).collect();
+    let n = z.len() as f64;
+    let mean = z.iter().map(|d| d.c).sum::<f64>() / n;
+    let sd = (z.iter().map(|d| (d.c - mean).powi(2)).sum::<f64>() / n).sqrt();
+    (sd > 0.0 && sd.is_finite()).then(|| z.iter().map(|d| scale(d, mean, sd)).collect())
+}
+
 /// 일봉(오래된 봉이 먼저)으로 시뮬레이션. 하루 등락 표본이 [`MIN_SAMPLES`]보다 적으면 None
 pub fn simulate(cs: &[Candle], p: &Params) -> Option<Sim> {
-    let past = history(cs);
+    let all = history(cs);
+    let past = &all[all.len().saturating_sub(p.past)..];
     if past.len() < MIN_SAMPLES || p.paths == 0 {
         return None;
     }
@@ -146,8 +168,21 @@ pub fn simulate(cs: &[Candle], p: &Params) -> Option<Sim> {
     };
     let shift = mu - mean;
     let mut rng = Rng(p.seed);
+    if let Some((g, z)) = (p.model == Model::Garch).then(|| fitted(&all, past)).flatten() {
+        // 경로마다의 오늘 분산. run_paths는 걸음마다 모든 경로를 차례로 부른다
+        let mut vars = vec![g.next; p.paths];
+        let mut turn = (0..p.paths).cycle();
+        let draw = |_: usize| {
+            let var = &mut vars[turn.next().unwrap_or(0)];
+            let (d, sd) = (z[rng.index(z.len())], var.sqrt());
+            *var = g.step(*var, d.c * sd);
+            Day { h: d.h * sd + mu, l: d.l * sd + mu, c: d.c * sd + mu }
+        };
+        let r = run_paths(p.days, p.paths, p.target, p.stop, draw);
+        return Some(r.into_sim(past.len(), sigma, mu, Some(g.ahead(p.days))));
+    }
     let draw = |_: usize| match p.model {
-        Model::Bootstrap => {
+        Model::Bootstrap | Model::Garch => {
             let d = past[rng.index(past.len())];
             Day { h: d.h + shift, l: d.l + shift, c: d.c + shift }
         }
@@ -159,15 +194,15 @@ pub fn simulate(cs: &[Candle], p: &Params) -> Option<Sim> {
         }
     };
     let r = run_paths(p.days, p.paths, p.target, p.stop, draw);
-    Some(Sim {
-        bands: r.bands,
-        finals: r.finals,
-        drawdowns: r.drawdowns,
-        touch: r.touch,
-        samples: past.len(),
-        sigma,
-        mu,
-    })
+    Some(r.into_sim(past.len(), sigma, mu, None))
+}
+
+/// 최근 [`GARCH_DAYS`]일에 맞춘 모형과, `past`(끝의 며칠)를 그날의 변동성으로 나눈 것
+fn fitted(all: &[Day], past: &[Day]) -> Option<(Garch, Vec<Day>)> {
+    let days = &all[all.len().saturating_sub(GARCH_DAYS.max(past.len()))..];
+    let g = garch::fit(&days.iter().map(|d| d.c).collect::<Vec<_>>())?;
+    let z = standardized(past, &g.vars[days.len() - past.len()..])?;
+    Some((g, z))
 }
 
 struct Paths {
@@ -175,6 +210,13 @@ struct Paths {
     finals: Vec<f64>,
     drawdowns: Vec<f64>,
     touch: Touch,
+}
+
+impl Paths {
+    fn into_sim(self, samples: usize, sigma: f64, mu: f64, ahead: Option<f64>) -> Sim {
+        let Paths { bands, finals, drawdowns, touch } = self;
+        Sim { bands, finals, drawdowns, touch, samples, sigma, mu, ahead }
+    }
 }
 
 /// 경로를 한 걸음씩 함께 나아가게 하며 분포를 모은다. `draw(k)`는 k번째 걸음의 등락 하나
@@ -242,6 +284,7 @@ mod tests {
         Params {
             days: 20,
             paths: 20_000,
+            past: 250,
             model: Model::Bootstrap,
             drift: Drift::Annual(0.0),
             target: None,
@@ -282,6 +325,50 @@ mod tests {
                 assert!((s.bands[20][4].ln() / want - 1.645).abs() < 0.06, "{}", s.bands[20][4]);
             }
         }
+    }
+
+    /// 평소 하루 1%로 흔들리다가 250일마다 끝의 `wild`일은 3%로 흔들리는 일봉. `n`이 250의 배수면 요동친 채로 끝난다
+    fn restless(n: usize, wild: usize) -> Vec<Candle> {
+        let mut rng = Rng(11);
+        let mut c = 100.0;
+        (0..n)
+            .map(|i| {
+                let o = c;
+                c *= (rng.normal() * if i % 250 + wild >= 250 { 0.03 } else { 0.01 }).exp();
+                Candle { ts: format!("d{i}"), o, h: o.max(c) * 1.002, l: o.min(c) * 0.998, c, v: 1.0 }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn garch_widens_after_turbulence_only() {
+        let p = Params { model: Model::Garch, ..params() };
+        let width = |cs: &[Candle], p: &Params| {
+            let b = simulate(cs, p).unwrap().bands[20];
+            (b[4] / b[0]).ln()
+        };
+        let calm = restless(750, 0);
+        let ratio = width(&calm, &p) / width(&calm, &params());
+        assert!((ratio - 1.0).abs() < 0.15, "{ratio}");
+        let wild = restless(750, 60);
+        let ratio = width(&wild, &p) / width(&wild, &params());
+        assert!(ratio > 1.15, "{ratio}");
+        // 끝 분포의 폭이 예상 변동성과 맞고, 추세 0이면 가운데는 제자리
+        let s = simulate(&calm, &p).unwrap();
+        let sd = (s.finals.iter().map(|x| x.ln().powi(2)).sum::<f64>() / s.finals.len() as f64).sqrt();
+        assert!((sd / (s.ahead.unwrap() * 20f64.sqrt()) - 1.0).abs() < 0.05, "{sd} {:?}", s.ahead);
+        assert!((s.bands[20][2] - 1.0).abs() < 0.01);
+        assert_eq!(s, simulate(&calm, &p).unwrap());
+    }
+
+    #[test]
+    fn garch_without_enough_history_is_bootstrap() {
+        let cs = candles(300);
+        let s = simulate(&cs, &Params { model: Model::Garch, ..params() }).unwrap();
+        assert_eq!((s.ahead, s.samples), (None, 250));
+        assert_eq!(s, simulate(&cs, &params()).unwrap());
+        // 봉이 더 있어도 다시 뽑기는 최근 `past`일만
+        assert_eq!(s, simulate(&cs[49..], &params()).unwrap());
     }
 
     #[test]

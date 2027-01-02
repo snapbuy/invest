@@ -11,6 +11,7 @@ use std::{
 
 use anyhow::{bail, Result};
 use tokio::time::{interval, MissedTickBehavior};
+use tossinvest_analytics::garch;
 use tossinvest_analytics::volatility::{rolling, HISTORY, YEAR};
 use tossinvest_brokers::live::Background;
 use tossinvest_brokers::public::index::{fetch_daily, fetch_now, KOSPI, NASDAQ, VIX};
@@ -20,7 +21,7 @@ use tossinvest_core::date::{market_hms, unix};
 use tossinvest_core::quotes::Quote;
 use tossinvest_tui::book_box::now_hms;
 use tossinvest_tui::text::fit_screen;
-use tossinvest_tui::volatility::{footer, render_index, render_vix, Now, Opts, View, Vix};
+use tossinvest_tui::volatility::{footer, render_index, render_vix, Now, Opts, View, Vix, AHEAD};
 
 use crate::chart::term_size;
 
@@ -30,9 +31,18 @@ const DAILY: Duration = Duration::from_secs(1800);
 const DAILY_RETRY: Duration = Duration::from_secs(60);
 const NAMES: [&str; 3] = ["VIX", "코스피", "나스닥"];
 
-/// 3년치 변동성에 첫 `window`거래일을 더한 기간의 달력 날짜 수. 휴장이 많은 한국도 1거래일이 달력 1.55일을 넘지 않는다
+/// GARCH 모형을 맞추는 최근 거래일 수. 코스피는 750일보다 1500일이 오차가 작았다
+const GARCH_DAYS: usize = 6 * YEAR;
+
+/// 3년치 변동성에 첫 `window`거래일을 더한 기간(GARCH 모형에 더 필요하면 그만큼)의 달력 날짜 수. 휴장이 많은 한국도 1거래일이 달력 1.55일을 넘지 않는다
 fn calendar_days(window: usize) -> i64 {
-    ((HISTORY + window + 1) as f64 * 1.55) as i64
+    (((HISTORY + window).max(GARCH_DAYS) + 1) as f64 * 1.55) as i64
+}
+
+/// 앞으로 [`AHEAD`]거래일의 예상 변동성(연 %)
+fn ahead(cs: &[Candle]) -> Option<f64> {
+    let g = garch::fit(&garch::log_returns(&cs[cs.len().saturating_sub(GARCH_DAYS + 1)..]))?;
+    Some(g.ahead(AHEAD) * (YEAR as f64).sqrt() * 100.0)
 }
 
 async fn load_daily(http: &reqwest::Client, window: usize) -> [Result<Vec<Candle>>; 3] {
@@ -153,20 +163,20 @@ impl Board {
                 let year = cs[cs.len().saturating_sub(YEAR)..].iter().map(|c| c.c).collect();
                 render_vix(&Vix { now: price, prev, year, at }, v)
             } else {
-                render_index(NAMES[i], &Now { price, prev, at }, &rolling(&cs, o.window), o, v)
+                render_index(NAMES[i], &Now { price, prev, ahead: ahead(&cs), at }, &rolling(&cs, o.window), o, v)
                     .unwrap_or_else(|e| format!("{}: {e:#}\n", NAMES[i]))
             });
         }
         if blocks.is_empty() {
             return String::new();
         }
-        format!("{}\n{}", blocks.join("\n"), footer(v.color))
+        blocks.join("\n") + &footer(v.color)
     }
 }
 
-/// 그림 둘과 나머지 줄(18줄)이 한 화면에 들어오게
+/// 그림 둘과 나머지 줄(19줄)이 한 화면에 들어오게
 fn view((width, rows): (usize, usize), color: bool) -> View {
-    View { width, height: (rows.saturating_sub(18) / 2).clamp(3, 12), color }
+    View { width, height: (rows.saturating_sub(19) / 2).clamp(3, 12), color }
 }
 
 fn use_color() -> bool {
@@ -342,7 +352,11 @@ mod tests {
         let o = Opts { window: 20, label: "20일".into(), once: false };
         for rows in [24, 30, 42] {
             let s = b.screen(&o, &view((80, rows), false));
-            assert!(s.lines().count() < rows, "{rows}: {}\n{s}", s.lines().count());
+            assert!(
+                s.contains("앞으로 20거래일 예상") && s.lines().count() < rows,
+                "{rows}: {}\n{s}",
+                s.lines().count()
+            );
         }
     }
 }

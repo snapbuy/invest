@@ -293,6 +293,7 @@ mod tests {
             &super::super::Params {
                 days: 20,
                 paths: 20_000,
+                past: 250,
                 model: super::super::Model::Bootstrap,
                 drift: Drift::Annual(0.0),
                 target: None,

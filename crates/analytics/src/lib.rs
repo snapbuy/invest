@@ -6,6 +6,7 @@
 //! - [`evt`]: 수익률이 유난했던 구간 찾기와 이벤트 스터디
 //! - [`exdiv`]: 예상 배당금으로 계산한 배당락과 실제 하락의 오차
 //! - [`frontier`]: 효율적 투자선
+//! - [`gap`]: 간밤 미국장으로 본 한국 시가 갭
 //! - [`garch`]: GARCH(1,1)로 앞으로의 변동성 예상
 //! - [`histo`]: 일간 수익률 분포
 //! - [`lasso`]: 라쏘 회귀로 함께 움직이는 종목 고르기
@@ -29,6 +30,7 @@ pub mod concentration;
 pub mod evt;
 pub mod exdiv;
 pub mod frontier;
+pub mod gap;
 pub mod garch;
 pub mod histo;
 pub mod lasso;

@@ -1,0 +1,306 @@
+//! 간밤 미국장으로 본 한국 시가 갭 (전날 종가 → 시가)
+//!
+//! 지난 1000거래일의 갭을 그 사이 끝난 미국장의 등락([`US`])과 그 종목의 전날 등락으로 회귀한 식이다(시차 변수만 쓰는
+//! VAR의 한 줄). 한국이 쉬는 동안 미국장이 여러 번 열렸으면 모두 더한다. 마지막 하루만 쓰면 연휴 뒤 설명력이 0.16에서 0.07로 준다.
+//! 시가 이후의 방향은 같은 변수로 맞히지 못했다(설명력 약 0).
+//!
+//! 모든 등락은 로그 수익률(%)이다. 화면에 낼 때 [`pct`]로 바꾼다.
+
+use tossinvest_core::candle::Candle;
+
+use crate::frontier::solve;
+use crate::lasso::std_dev;
+
+/// 미국 쪽 변수의 수: S&P 500, 반도체지수, VIX, 한국 ETF(EWY)
+pub const US: usize = 4;
+/// 상수항, 미국 변수, 그 종목의 전날 등락
+const K: usize = US + 2;
+
+/// 식을 구하는 데 쓰는 거래일 수
+pub const TRAIN: usize = 1000;
+const MIN_TRAIN: usize = 250;
+/// 설명력과 예상 범위를 재는 최근 거래일 수. 그날 전 자료로만 구한 식의 예상과 실제를 견준다
+pub const TEST: usize = 500;
+const MIN_TEST: usize = 100;
+/// 식을 다시 구하는 간격
+const REFIT: usize = 20;
+/// 오차 크기의 지수이동평균 반감기(거래일)
+const HALF_LIFE: f64 = 20.0;
+/// 예상 범위가 담는 비율
+pub const BAND: f64 = 0.8;
+/// 국내 가격제한폭(±30%)을 넘는 갭은 자료 오류나 거래 재개라 쓰지 않는다
+const LIMIT: f64 = 36.0;
+
+/// 로그 수익률(%) → 보통 수익률(%)
+pub fn pct(log: f64) -> f64 {
+    ((log / 100.0).exp() - 1.0) * 100.0
+}
+
+/// 미국 변수들을 같은 거래일로 맞춘 로그 가격(×100)
+pub struct UsDays {
+    dates: Vec<String>,
+    logs: Vec<[f64; US]>,
+}
+
+impl UsDays {
+    /// 네 변수의 봉이 모두 있는 날만 남긴다
+    pub fn new(series: [&[Candle]; US]) -> Self {
+        let (mut dates, mut logs) = (Vec::new(), Vec::new());
+        for c in series[0] {
+            let at = series.map(|s| s.binary_search_by(|x| x.ts.as_str().cmp(&c.ts)).ok().map(|i| s[i].c));
+            if let [Some(a), Some(b), Some(v), Some(e)] = at {
+                dates.push(c.ts.clone());
+                logs.push([a, b, v, e].map(|x| 100.0 * x.ln()));
+            }
+        }
+        Self { dates, logs }
+    }
+
+    pub fn last(&self) -> Option<&str> {
+        self.dates.last().map(String::as_str)
+    }
+
+    /// `day`보다 앞선 미국장의 수. 한국 아침에 그 날짜의 미국장은 아직 열리지 않았다
+    fn before(&self, day: &str) -> usize {
+        self.dates.partition_point(|d| d.as_str() < day)
+    }
+
+    /// 한국 거래일 `prev`의 마감 뒤부터 `day`의 시가 전까지 열린 미국장. `day`가 None이면 지금까지
+    pub fn between(&self, prev: &str, day: Option<&str>) -> Option<Night> {
+        let from = self.before(prev).checked_sub(1)?;
+        let to = day.map_or(self.dates.len(), |d| self.before(d)).checked_sub(1)?;
+        let moves = std::array::from_fn(|i| self.logs[to][i] - self.logs[from][i]);
+        Some(Night { dates: self.dates[from + 1..=to].to_vec(), moves })
+    }
+}
+
+/// 한국 장이 닫힌 사이의 미국장
+#[derive(Clone, Debug, PartialEq)]
+pub struct Night {
+    /// 그 사이 열린 미국장 (현지 날짜)
+    pub dates: Vec<String>,
+    /// 변수마다 합친 등락
+    pub moves: [f64; US],
+}
+
+/// 날 하나의 설명 변수와 갭
+struct Row {
+    x: [f64; K],
+    gap: f64,
+}
+
+/// i번째 봉이 시가일 때의 변수. i가 봉 수와 같으면 다음 시가
+fn inputs(kr: &[Candle], i: usize, us: &UsDays) -> Option<[f64; K]> {
+    let (prev, before) = (&kr[i.checked_sub(1)?], &kr[i.checked_sub(2)?]);
+    let m = us.between(&prev.ts, kr.get(i).map(|c| c.ts.as_str()))?.moves;
+    Some([1.0, m[0], m[1], m[2], m[3], 100.0 * (prev.c / before.c).ln()])
+}
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+/// 최소제곱 계수
+fn ols<const N: usize>(rows: impl Iterator<Item = ([f64; N], f64)>) -> Option<[f64; N]> {
+    let (mut a, mut b) = (vec![vec![0.0; N]; N], vec![[0.0; 2]; N]);
+    for (x, y) in rows {
+        for i in 0..N {
+            b[i][0] += x[i] * y;
+            for j in 0..N {
+                a[i][j] += x[i] * x[j];
+            }
+        }
+    }
+    let s = solve(a, b)?;
+    Some(std::array::from_fn(|i| s[i][0]))
+}
+
+fn quantile(sorted: &[f64], q: f64) -> f64 {
+    let at = q * (sorted.len() - 1) as f64;
+    let (i, f) = (at as usize, at.fract());
+    sorted[i] + f * (sorted[(i + 1).min(sorted.len() - 1)] - sorted[i])
+}
+
+#[derive(Clone, Debug)]
+pub struct Forecast {
+    /// 예상 갭과 80% 범위
+    pub gap: f64,
+    pub low: f64,
+    pub high: f64,
+    /// 최근 [`TEST`]일 갭의 변동 중 예상이 설명한 비율. 평균 갭만 쓰는 것보다 나쁘면 음수
+    pub r2: f64,
+    /// 그 기간에 예상과 실제의 방향이 같았던 비율 (갭이 0인 날 제외)
+    pub hit: f64,
+    /// 그 기간의 거래일 수
+    pub tested: usize,
+}
+
+/// 마지막 `target`번째 봉의 시가 갭 예상 (`target`이 봉 수와 같으면 다음 시가). 그 봉과 그 뒤의 값은 쓰지 않는다.
+/// 자료가 모자라면 None
+pub fn forecast(kr: &[Candle], target: usize, us: &UsDays) -> Option<Forecast> {
+    let x = inputs(kr, target, us)?;
+    let rows: Vec<Row> = (2..target)
+        .filter_map(|i| Some(Row { x: inputs(kr, i, us)?, gap: 100.0 * (kr[i].o / kr[i - 1].c).ln() }))
+        .filter(|r| r.gap.abs() < LIMIT)
+        .collect();
+    let n = rows.len();
+    let tested = n.saturating_sub(MIN_TRAIN).min(TEST);
+    if tested < MIN_TEST {
+        return None;
+    }
+    let train = |end: usize| &rows[end.saturating_sub(TRAIN)..end];
+    let fit = |end: usize| ols(train(end).iter().map(|r| (r.x, r.gap)));
+    // 지난 날마다 그 전 자료로만 예상해 본다
+    let (mut preds, mut errs, mut base) = (Vec::new(), Vec::new(), 0.0);
+    let mut at = n - tested;
+    while at < n {
+        let (b, t) = (fit(at)?, train(at));
+        let mean = t.iter().map(|r| r.gap).sum::<f64>() / t.len() as f64;
+        for r in &rows[at..(at + REFIT).min(n)] {
+            let p = dot(&b, &r.x);
+            preds.push(p);
+            errs.push(r.gap - p);
+            base += (r.gap - mean).powi(2);
+        }
+        at += REFIT;
+    }
+    if std_dev(&errs) <= 0.0 || base <= 0.0 {
+        return None;
+    }
+    let gap = dot(&fit(n)?, &x);
+    let (low, high) = band(&preds, &errs, gap)?;
+    let moved: Vec<bool> = preds
+        .iter()
+        .zip(&rows[n - tested..])
+        .filter(|(_, r)| r.gap != 0.0)
+        .map(|(p, r)| (*p > 0.0) == (r.gap > 0.0))
+        .collect();
+    Some(Forecast {
+        gap,
+        low: gap + low,
+        high: gap + high,
+        r2: 1.0 - dot(&errs, &errs) / base,
+        hit: moved.iter().filter(|h| **h).count() as f64 / moved.len().max(1) as f64,
+        tested,
+    })
+}
+
+/// 예상이 `gap`일 때 오차의 80% 범위. 오차는 요즘 오차가 클수록, 예상 갭이 클수록 커지므로 그 크기에 맞춰 늘리고 줄인다.
+/// 지난 오차의 분위수를 그대로 쓰면 예상이 큰 날 범위가 좁아 80%가 아니라 62%만 들어갔다
+fn band(preds: &[f64], errs: &[f64], gap: f64) -> Option<(f64, f64)> {
+    let n = errs.len();
+    let keep = 0.5_f64.powf(1.0 / HALF_LIFE);
+    let avg = errs.iter().map(|e| e.abs()).sum::<f64>() / n as f64;
+    let mut recent = avg;
+    let mut xs = Vec::with_capacity(n);
+    for (p, e) in preds.iter().zip(errs) {
+        xs.push([1.0, recent, p.abs()]);
+        recent = keep * recent + (1.0 - keep) * e.abs();
+    }
+    let b = ols(xs.iter().zip(errs).map(|(x, e)| (*x, e.abs())))?;
+    let size = |x: &[f64]| dot(&b, x).max(0.2 * avg);
+    let mut z: Vec<f64> = xs.iter().zip(errs).map(|(x, e)| e / size(x)).collect();
+    z.sort_by(f64::total_cmp);
+    let s = size(&[1.0, recent, gap.abs()]);
+    let tail = (1.0 - BAND) / 2.0;
+    Some((s * quantile(&z, tail), s * quantile(&z, 1.0 - tail)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tossinvest_core::date::ymd;
+
+    fn day(i: usize) -> String {
+        ymd(i as i64 * 86_400)
+    }
+
+    fn bar(ts: String, o: f64, c: f64) -> Candle {
+        Candle { ts, o, h: o.max(c), l: o.min(c), c, v: 0.0 }
+    }
+
+    /// 재현되는 의사 난수 (-1~1)
+    fn noise() -> impl FnMut() -> f64 {
+        let mut x = 12345u64;
+        move || {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (x >> 33) as f64 / (1u64 << 30) as f64 - 1.0
+        }
+    }
+
+    /// 갭 = 0.5 × 그 사이 S&P + 잡음. 한국은 `closed`일에 쉰다
+    fn market(n: usize, noisy: f64, closed: impl Fn(usize) -> bool) -> (Vec<Candle>, [Vec<Candle>; US]) {
+        let mut r = noise();
+        let mut level = [460.0; US];
+        let mut us: [Vec<Candle>; US] = Default::default();
+        let (mut kr, mut c, mut pending) = (Vec::new(), 1000.0_f64, 0.0);
+        for i in 0..n {
+            if !closed(i) {
+                let o = c * ((0.5 * pending + noisy * r()) / 100.0).exp();
+                c = o * (r() / 100.0).exp();
+                kr.push(bar(day(i), o, c));
+                pending = 0.0;
+            }
+            for k in 0..US {
+                let m = r();
+                level[k] += m;
+                pending += if k == 0 { m } else { 0.0 };
+                let p = (level[k] / 100.0).exp();
+                us[k].push(bar(day(i), p, p));
+            }
+        }
+        (kr, us)
+    }
+
+    fn days(us: &[Vec<Candle>; US]) -> UsDays {
+        UsDays::new([&us[0], &us[1], &us[2], &us[3]])
+    }
+
+    #[test]
+    fn night_sums_sessions_while_korea_was_closed() {
+        let (_, mut us) = market(10, 0.0, |_| false);
+        us[2].remove(5); // VIX가 없는 날은 그 다음 날에 합쳐진다
+        let d = days(&us);
+        assert_eq!((d.dates.len(), d.last()), (9, Some(day(9).as_str())));
+        // 한국 3일 마감 ~ 7일 시가: 3, 4, 6일 미국장 (7일 미국장은 아직)
+        let n = d.between(&day(3), Some(&day(7))).unwrap();
+        assert_eq!(n.dates, [day(3), day(4), day(6)]);
+        assert!((n.moves[0] - 100.0 * (us[0][6].c / us[0][2].c).ln()).abs() < 1e-9);
+        assert_eq!(d.between(&day(8), None).unwrap().dates, [day(8), day(9)]);
+        // 그 사이 미국도 쉬었으면 등락 0
+        let none = d.between(&day(5), Some(&day(6))).unwrap();
+        assert_eq!((none.dates.len(), none.moves), (0, [0.0; US]));
+        assert!(d.between(&day(0), None).is_none());
+    }
+
+    #[test]
+    fn recovers_a_known_relation() {
+        let (kr, us) = market(1500, 0.3, |i| i % 7 > 4);
+        let us = days(&us);
+        let f = forecast(&kr, kr.len(), &us).unwrap();
+        let want = 0.5 * us.between(&kr[kr.len() - 1].ts, None).unwrap().moves[0];
+        assert!((f.gap - want).abs() < 0.1, "{f:?} {want}");
+        assert!(f.r2 > 0.6 && f.hit > 0.8 && f.tested == TEST, "{f:?}");
+        // 잡음은 ±0.3에 고르게 퍼져 있으므로 80% 범위는 ±0.24쯤
+        assert!((f.high - f.low - 0.48).abs() < 0.1, "{f:?}");
+    }
+
+    #[test]
+    fn later_days_do_not_change_a_forecast() {
+        let (kr, us) = market(700, 0.3, |_| false);
+        let us = days(&us);
+        let a = forecast(&kr, 600, &us).unwrap();
+        // 그날의 시가를 바꾸거나 뒤를 잘라도 예상은 같다
+        let mut cut = kr[..601].to_vec();
+        cut[600].o *= 1.2;
+        let b = forecast(&cut, 600, &us).unwrap();
+        assert_eq!((a.gap, a.low, a.high, a.r2), (b.gap, b.low, b.high, b.r2));
+    }
+
+    #[test]
+    fn short_history_has_no_forecast() {
+        let (kr, us) = market(MIN_TRAIN + MIN_TEST, 0.3, |_| false);
+        assert!(forecast(&kr, kr.len(), &days(&us)).is_none());
+        assert!((pct(100.0 * 1.1_f64.ln()) - 10.0).abs() < 1e-9);
+    }
+}

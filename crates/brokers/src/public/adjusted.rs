@@ -16,15 +16,26 @@ const SETTLE: i64 = 3600;
 /// 야후 차트 응답의 끝난 봉을 오래된 순으로. 날짜는 거래소 현지 기준 YYYY-MM-DD,
 /// `prices`는 몇 번째 칸인지를 받아 그날 봉의 (시가, 종가)를 준다
 fn bars(v: &Value, now: i64, prices: impl Fn(&Value, usize) -> Option<(f64, f64)>) -> Vec<Candle> {
+    let mut out = all_bars(v, prices);
+    // 장중이면 그날 봉은 아직 끝나지 않았다
+    if let Some(today) = running_day(v, now) {
+        out.retain(|c| c.ts != today);
+    }
+    out
+}
+
+/// 정규장이 시작했고 종가가 아직 굳지 않은 날 (현지 날짜)
+fn running_day(v: &Value, now: i64) -> Option<String> {
+    let meta = &v["chart"]["result"][0]["meta"];
+    let session = &meta["currentTradingPeriod"]["regular"];
+    let (start, end) = session["start"].as_i64().zip(session["end"].as_i64())?;
+    (start..end + SETTLE).contains(&now).then(|| ymd(start + meta["gmtoffset"].as_i64().unwrap_or(0)))
+}
+
+/// [`bars`]와 같지만 진행 중인 봉도 넣는다
+fn all_bars(v: &Value, prices: impl Fn(&Value, usize) -> Option<(f64, f64)>) -> Vec<Candle> {
     let r = &v["chart"]["result"][0];
     let offset = r["meta"]["gmtoffset"].as_i64().unwrap_or(0);
-    let session = &r["meta"]["currentTradingPeriod"]["regular"];
-    // 장중이면 그날 봉은 아직 끝나지 않았다
-    let running = session["start"]
-        .as_i64()
-        .zip(session["end"].as_i64())
-        .filter(|(start, end)| (*start..end + SETTLE).contains(&now))
-        .map(|(start, _)| ymd(start + offset));
     let mut out: Vec<Candle> = Vec::new();
     for (i, t) in r["timestamp"].as_array().into_iter().flatten().enumerate() {
         let (Some(t), Some((o, c))) = (t.as_i64(), prices(&r["indicators"], i)) else { continue };
@@ -32,9 +43,6 @@ fn bars(v: &Value, now: i64, prices: impl Fn(&Value, usize) -> Option<(f64, f64)
             continue;
         }
         let ts = ymd(t + offset);
-        if running.as_deref() == Some(ts.as_str()) {
-            continue;
-        }
         // 마지막 날이 두 번 오기도 한다
         if out.last().is_some_and(|l| l.ts == ts) {
             out.pop();
@@ -44,19 +52,27 @@ fn bars(v: &Value, now: i64, prices: impl Fn(&Value, usize) -> Option<(f64, f64)
     out
 }
 
+/// i번째 날의 수정 종가 (시가 자리에도 같은 값)
+fn adjusted(x: &Value, i: usize) -> Option<(f64, f64)> {
+    x["adjclose"][0]["adjclose"][i].as_f64().map(|c| (c, c))
+}
+
+/// i번째 날의 배당을 되돌리지 않은 시가·종가
+fn unadjusted(x: &Value, i: usize) -> Option<(f64, f64)> {
+    let q = &x["quote"][0];
+    q["open"][i].as_f64().zip(q["close"][i].as_f64())
+}
+
 /// 모든 값이 수정 종가인 봉
 fn parse(v: &Value, now: i64) -> Vec<Candle> {
-    bars(v, now, |x, i| x["adjclose"][0]["adjclose"][i].as_f64().map(|c| (c, c)))
+    bars(v, now, adjusted)
 }
 
 /// 배당을 되돌리지 않은 시가·종가와 배당. 고가와 저가는 시가와 종가 중 큰 값과 작은 값이다
 fn parse_unadjusted(v: &Value, now: i64) -> Prices {
     let r = &v["chart"]["result"][0];
     let offset = r["meta"]["gmtoffset"].as_i64().unwrap_or(0);
-    let candles = bars(v, now, |x, i| {
-        let q = &x["quote"][0];
-        q["open"][i].as_f64().zip(q["close"][i].as_f64())
-    });
+    let candles = bars(v, now, unadjusted);
     let paid = r["events"]["dividends"].as_object().into_iter().flat_map(|m| m.values());
     let mut payments: Vec<Payment> = paid
         .filter_map(|d| Some((d["date"].as_i64()?, d["amount"].as_f64().filter(|a| *a > 0.0)?)))
@@ -92,6 +108,42 @@ pub async fn fetch_unadjusted(http: &reqwest::Client, symbol: &str, days: i64) -
         return Err(anyhow!("야후에 {symbol} 일봉이 없음"));
     }
     Ok(p)
+}
+
+/// 진행 중인 날까지 넣은 일봉. `running`은 마지막 봉이 아직 끝나지 않은 날인지
+pub struct Live {
+    pub candles: Vec<Candle>,
+    pub running: bool,
+}
+
+fn parse_live(v: &Value, now: i64, prices: impl Fn(&Value, usize) -> Option<(f64, f64)>) -> Live {
+    let candles = all_bars(v, prices);
+    let running = running_day(v, now).is_some_and(|d| candles.last().is_some_and(|c| c.ts == d));
+    Live { candles, running }
+}
+
+/// 최근 `days`일(달력 기준)의 수정 종가. 장중이면 오늘 봉에 현재값이 들어간다
+pub async fn fetch_live(http: &reqwest::Client, symbol: &str, days: i64) -> Result<Live> {
+    let (v, now) = fetch_chart(http, symbol, days).await?;
+    let live = parse_live(&v, now, adjusted);
+    if live.candles.is_empty() {
+        return Err(anyhow!("야후에 {symbol} 일봉이 없음"));
+    }
+    Ok(live)
+}
+
+/// 최근 `days`일(달력 기준)의 배당을 되돌리지 않은 시가·종가. 장중이면 오늘 봉도 넣는다 (시가는 정해졌고 종가는 현재값).
+/// 첫 심볼에서 받지 못하면 다음 심볼로. 모두 실패하면 첫 오류
+pub async fn fetch_live_unadjusted(http: &reqwest::Client, symbols: &[String], days: i64) -> Result<Vec<Candle>> {
+    let mut first = None;
+    for s in symbols {
+        match fetch_chart(http, s, days).await.map(|(v, now)| parse_live(&v, now, unadjusted).candles) {
+            Ok(cs) if !cs.is_empty() => return Ok(cs),
+            Ok(_) => first = first.or(Some(anyhow!("야후에 {s} 일봉이 없음"))),
+            Err(e) => first = first.or(Some(e)),
+        }
+    }
+    Err(first.unwrap_or_else(|| anyhow!("조회할 심볼이 없음")))
 }
 
 /// 첫 심볼에서 받지 못하면 다음 심볼로. 모두 실패하면 첫 오류
@@ -133,6 +185,17 @@ mod tests {
         assert_eq!(dates(&parse(&v, 1798510000)), old);
         assert_eq!(dates(&parse(&v, 1798524000 + 1800)), old); // 15:30 KST
         assert_eq!(dates(&parse(&v, 1798524000 + SETTLE)), all);
+    }
+
+    #[test]
+    fn live_keeps_the_running_day() {
+        let v = chart(json!([1798070400, 1798416000, 1798510000]), json!([10.0, 11.0, 12.0]));
+        let live = parse_live(&v, 1798510000, adjusted);
+        assert_eq!((live.candles.len(), live.running), (3, true));
+        assert!(!parse_live(&v, 1798524000 + SETTLE, adjusted).running);
+        // 장은 열렸지만 오늘 봉이 아직 오지 않음
+        let v = chart(json!([1798070400, 1798416000]), json!([10.0, 11.0]));
+        assert!(!parse_live(&v, 1798510000, adjusted).running);
     }
 
     #[test]

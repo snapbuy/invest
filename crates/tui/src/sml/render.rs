@@ -499,7 +499,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
     // 표
     let graph = std::mem::take(&mut out);
     out += &format!(
-        "{b}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{r}\n",
+        "{b}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{r}\n",
         pad("", 3),
         pad("종목", 16),
         pad("종목코드", 10),
@@ -513,7 +513,8 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         rpad("t값", 6),
         rpad("ȳ", 8),
         rpad("x\u{304}", 8),
-        rpad("s(e)", 7)
+        rpad("s(e)", 7),
+        rpad("오늘 e", 8)
     );
     for (i, p) in s.points.iter().enumerate() {
         let exp = s.expected_for(p);
@@ -557,7 +558,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         let (t, tc) = t_cell(s.alpha_t(p));
         let tc = col(tc);
         out += &format!(
-            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{tc}{:>6}{r}{:>8}{:>8}{:>7}{}\n",
+            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{tc}{:>6}{r}{:>8}{:>8}{:>7}{:>8}{}\n",
             marker(i),
             p.beta,
             p.r2,
@@ -569,7 +570,8 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
             t,
             daily(p.means.0),
             daily(p.means.1),
-            p.resid.map_or("-".into(), |s| format!("{:.2}%", s * 100.0)),
+            p.resid.map_or("-".into(), |(s, _)| format!("{:.2}%", s * 100.0)),
+            p.resid.map_or("-".into(), |(_, e)| format!("{:+.2}%", e * 100.0 + 0.0)),
             if !plotted(s, p) {
                 String::new()
             } else if p.short && py > yhi {
@@ -610,7 +612,7 @@ mod tests {
                     beta: 1.2,
                     r2: 0.6,
                     alpha_t: Some(2.34),
-                    resid: Some(0.01523),
+                    resid: Some((0.01523, -0.0236)),
                     means: (0.001234, -0.00056),
                     ret: 0.30,
                     mret: 0.12,
@@ -627,7 +629,7 @@ mod tests {
                     beta: 0.8,
                     r2: 0.4,
                     alpha_t: Some(-1.1),
-                    resid: Some(0.01523),
+                    resid: Some((0.01523, -0.0236)),
                     means: (0.001234, -0.00056),
                     ret: -0.05,
                     mret: 0.12,
@@ -674,6 +676,7 @@ mod tests {
             ("ȳ", "+0.123%"),
             ("x\u{304}", "-0.056%"),
             ("s(e)", "1.52%"),
+            ("오늘 e", "-2.36%"),
         ] {
             assert_eq!(end(head, h), end(row, v), "{h} 열 어긋남\n{head}\n{row}");
         }

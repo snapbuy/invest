@@ -94,6 +94,8 @@ pub fn excess_means(rets: &[(f64, f64)], rf: f64) -> (f64, f64) {
 pub struct AlphaFit {
     /// 잔차 e = y − (α + β × x)의 표준편차 s = √(Σe² / (n − 2)) (하루, 소수)
     pub s: f64,
+    /// 가장 최근 거래일의 잔차 e (소수)
+    pub last_e: f64,
     /// 알파 ÷ 표준오차. 오차가 거의 없으면(시장을 그대로 따라간 종목) 나눌 수 없어 None
     pub t: Option<f64>,
 }
@@ -117,7 +119,8 @@ pub fn alpha_fit(rets: &[(f64, f64)], rf: f64) -> Option<AlphaFit> {
     }
     let s2 = sse / (n - 2.0);
     let t = (sse > vs * 1e-12).then(|| a / (s2 * (1.0 / n + mm * mm / vm)).sqrt());
-    Some(AlphaFit { s: s2.sqrt(), t })
+    let (y, x) = rets.last().map(|(s, m)| (s - rf_day, m - rf_day))?;
+    Some(AlphaFit { s: s2.sqrt(), last_e: y - a - b * x, t })
 }
 
 /// 최근 `days`거래일의 시장 대비 베타
@@ -153,17 +156,17 @@ pub struct Point {
     pub name: String,
     pub beta: f64,
     pub r2: f64,
-    pub alpha_t: Option<f64>,   // 알파의 t값 ([`alpha_fit`])
-    pub resid: Option<f64>,     // 회귀 잔차의 표준편차 s(e), 하루 (소수) ([`AlphaFit::s`])
-    pub means: (f64, f64),      // 하루 초과수익률 평균 (ȳ 종목, x̄ 시장) ([`excess_means`])
-    pub ret: f64,               // 실현수익률 (소수). periodic이면 기간 수익률, 아니면 연율화
-    pub mret: f64,              // 같은 기간 시장수익률 (ret과 같은 단위)
-    pub days: usize,            // 쓰인 일간 수익률 개수
-    pub short: bool,            // 시장보다 짧은 기간 (상장 후 기간 등)
-    pub periodic: bool,         // 기간이 짧아(MIN_ANNUALIZE_DAYS 미만) 연율화하지 않음
-    pub trail: Vec<(f64, f64)>, // 과거 (β, 알파), 오래된 것이 먼저. 지금 위치는 포함하지 않음
-    pub price: f64,             // 현재가 (종목 마지막 봉 종가, 실시간 체결 반영)
-    pub chg: Option<f64>,       // 전일 종가 대비 등락률 (소수). 봉이 하나뿐이면 None
+    pub alpha_t: Option<f64>,      // 알파의 t값 ([`alpha_fit`])
+    pub resid: Option<(f64, f64)>, // 회귀 잔차의 (표준편차 s(e), 최근 거래일 값), 하루 (소수) ([`AlphaFit`])
+    pub means: (f64, f64),         // 하루 초과수익률 평균 (ȳ 종목, x̄ 시장) ([`excess_means`])
+    pub ret: f64,                  // 실현수익률 (소수). periodic이면 기간 수익률, 아니면 연율화
+    pub mret: f64,                 // 같은 기간 시장수익률 (ret과 같은 단위)
+    pub days: usize,               // 쓰인 일간 수익률 개수
+    pub short: bool,               // 시장보다 짧은 기간 (상장 후 기간 등)
+    pub periodic: bool,            // 기간이 짧아(MIN_ANNUALIZE_DAYS 미만) 연율화하지 않음
+    pub trail: Vec<(f64, f64)>,    // 과거 (β, 알파), 오래된 것이 먼저. 지금 위치는 포함하지 않음
+    pub price: f64,                // 현재가 (종목 마지막 봉 종가, 실시간 체결 반영)
+    pub chg: Option<f64>,          // 전일 종가 대비 등락률 (소수). 봉이 하나뿐이면 None
 }
 
 /// 시장 하나의 SML
@@ -249,7 +252,7 @@ pub fn point(
         beta: b,
         r2,
         alpha_t: fit.and_then(|f| f.t),
-        resid: fit.map(|f| f.s),
+        resid: fit.map(|f| (f.s, f.last_e)),
         means: excess_means(&rets, rf),
         ret,
         mret,
@@ -445,6 +448,7 @@ mod tests {
             .collect();
         let fit = alpha_fit(&rets, 0.036).unwrap();
         let t = fit.t.unwrap();
+        assert!((fit.last_e - 0.0075693903).abs() < 1e-9, "{fit:?}");
         assert!((fit.s - 0.0058594606).abs() < 1e-9, "{fit:?}");
         assert!((t - 2.438159841).abs() < 1e-6, "{t}");
         // 같은 기준값: 회귀 절편 0.00226309 = ȳ − β × x̄

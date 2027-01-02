@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use tossinvest_core::symbol::{fmt_price, is_kr};
 
 use super::{Point, Sml};
-use crate::text::{pad, rpad};
+use crate::text::{pad, rpad, vis_w};
 
 // ───────────────────────── 그리기 ─────────────────────────
 
@@ -49,6 +49,30 @@ fn t_cell(t: Option<f64>) -> (String, &'static str) {
         _ => DIM,
     };
     (format!("{:+.1}", t + 0.0), c)
+}
+
+/// 그래프 오른쪽 아래에 넣는 회귀식. 표의 β와 t값을 이 식으로 구한다 (첫 줄은 제목, 자리가 모자라면 뺌).
+/// 표의 알파는 연율화한 복리 수익률로 구하므로 이 α(하루 수익률)와 값이 다르다
+const FORMULA: [&str; 5] = [
+    "β·t값 계산 (하루 수익률)",
+    "y = 종목 수익률 − 무위험 수익률",
+    "x = 시장 수익률 − 무위험 수익률",
+    "β = Σ(x − x\u{304})(y − ȳ) / Σ(x − x\u{304})²",
+    "α = ȳ − β × x\u{304}",
+];
+
+/// `w`×`h`칸 글 상자를 놓을 (열, 행). 오른쪽 아래부터 위로, 그다음 왼쪽으로 찾고,
+/// 점·선·궤적에 닿지 않는(좌우 한 칸 여유) 자리가 없으면 None. 보조선은 덮어도 된다
+fn free_spot(grid: &[Vec<(char, &'static str)>], w: usize, h: usize) -> Option<(usize, usize)> {
+    let (ph, pw) = (grid.len(), grid.first()?.len());
+    let last_x = pw.checked_sub(w + 1)?;
+    let last_y = ph.checked_sub(h)?;
+    let free = |x: usize, y: usize| {
+        grid[y..y + h]
+            .iter()
+            .all(|row| row[x.saturating_sub(1)..(x + w + 1).min(pw)].iter().all(|c| matches!(c.0, ' ' | '┈' | '┊')))
+    };
+    (0..=last_x).rev().flat_map(|x| (0..=last_y).rev().map(move |y| (x, y))).find(|&(x, y)| free(x, y))
 }
 
 fn plotted(s: &Sml, p: &Point) -> bool {
@@ -394,6 +418,16 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         }
     }
 
+    // 오른쪽 아래 빈 자리에 회귀식
+    let fw = FORMULA.iter().map(|l| vis_w(l)).max().unwrap_or(0);
+    let formula = [&FORMULA[..], &FORMULA[1..]]
+        .into_iter()
+        .find_map(|lines| free_spot(&grid, fw, lines.len()).map(|(x, y)| (x, y, lines)));
+    let formula_at = |ri: usize| {
+        let (x, y, lines) = formula?;
+        Some((x, *lines.get(ri.checked_sub(y)?)?))
+    };
+
     // 출력: y축 라벨은 눈금에 가장 가까운 행에
     let mut label_rows: HashMap<usize, String> = HashMap::new();
     for y in &ylabels {
@@ -402,7 +436,14 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
     for (ri, row) in grid.iter().enumerate() {
         let lab = label_rows.get(&ri).cloned().unwrap_or_default();
         out += &format!("{d}{}{r} {d}┤{r}", rpad(&lab, lw));
-        for &(ch, c) in row {
+        let text = formula_at(ri);
+        for (x, &(ch, c)) in row.iter().enumerate() {
+            if let Some((_, l)) = text.filter(|(fx, _)| (*fx..fx + fw).contains(&x)) {
+                if text.is_some_and(|(fx, _)| fx == x) {
+                    out += &format!("{d}{}{r}", pad(l, fw));
+                }
+                continue;
+            }
             if color && !c.is_empty() && ch != ' ' {
                 out.push_str(c);
                 out.push(ch);
@@ -627,6 +668,31 @@ mod tests {
         assert!(!out.contains('\x1b'));
         assert_eq!(marker(0), '1');
         assert_eq!(marker(9), 'A');
+    }
+
+    #[test]
+    fn regression_formula_sits_in_free_space_at_bottom_right() {
+        let mut p = pt("NVDA", 1.9, 0.55, 0.14, 250);
+        let plot = |p: Point, h: usize| render_parts(&sml_with(vec![p]), 120, h, false, None).0;
+        let g = plot(p.clone(), 20);
+        let rows: Vec<&str> = g.lines().filter(|l| l.contains('┤')).collect();
+        let at = |rows: &[&str], k: &str| rows.iter().position(|l| l.contains(k));
+        for l in FORMULA {
+            assert!(at(&rows, l).is_some(), "{l}\n{g}");
+        }
+        assert!(rows.last().unwrap().contains("α = ȳ − β × x\u{304}"), "{g}");
+        let line = rows[at(&rows, "y = 종목").unwrap()];
+        assert!(vis_w(&line[..line.find("y = ").unwrap()]) > 80, "{g}");
+        assert!(rows.iter().all(|l| vis_w(l) <= 120), "{g}");
+        // 그 자리에 종목이 있으면 점을 가리지 않고 비켜난다
+        p.ret = -0.30;
+        let g = plot(p, 20);
+        let rows: Vec<&str> = g.lines().filter(|l| l.contains('┤')).collect();
+        assert!(rows.iter().any(|l| l.split('┤').nth(1).unwrap().contains('1')), "{g}");
+        assert!(at(&rows, "β = Σ").is_some(), "{g}");
+        // 좁으면 넣지 않는다
+        let (g, _) = render_parts(&sml_with(vec![pt("NVDA", 1.9, 0.55, 0.14, 250)]), 36, 16, false, None);
+        assert!(!g.contains("β = Σ"), "{g}");
     }
 
     #[test]

@@ -113,6 +113,8 @@ mod tests {
             beta,
             r2: 0.5,
             alpha_t: None,
+            means: (0.0, 0.0),
+            last: (0.0, 0.0),
             ret,
             mret: 0.10,
             days: 250,

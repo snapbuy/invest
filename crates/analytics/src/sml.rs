@@ -77,6 +77,18 @@ pub fn beta(rets: &[(f64, f64)]) -> Option<(f64, f64)> {
     Some((b, r2))
 }
 
+/// 하루 무위험수익률. `rf`는 연율(소수)
+fn rf_day(rf: f64) -> f64 {
+    (1.0 + rf).powf(1.0 / TRADING_DAYS) - 1.0
+}
+
+/// 하루 초과수익률의 기간 평균 (ȳ 종목 − rf, x̄ 시장 − rf). 알파 회귀식 α = ȳ − β × x̄의 두 값
+pub fn excess_means(rets: &[(f64, f64)], rf: f64) -> (f64, f64) {
+    let n = rets.len().max(1) as f64;
+    let rf = rf_day(rf);
+    (rets.iter().map(|r| r.0 - rf).sum::<f64>() / n, rets.iter().map(|r| r.1 - rf).sum::<f64>() / n)
+}
+
 /// 알파의 t값: 하루 초과수익률 회귀 (종목 − rf) = a + β(시장 − rf) + 오차 에서 a ÷ a의 표준오차 (보통최소제곱).
 /// `rf`는 연율(소수). 오차가 거의 없으면(시장을 그대로 따라간 종목) 나눌 수 없어 None
 pub fn alpha_t(rets: &[(f64, f64)], rf: f64) -> Option<f64> {
@@ -85,9 +97,8 @@ pub fn alpha_t(rets: &[(f64, f64)], rf: f64) -> Option<f64> {
     }
     let (b, _) = beta(rets)?;
     let n = rets.len() as f64;
-    let rf_day = (1.0 + rf).powf(1.0 / TRADING_DAYS) - 1.0;
-    let ms = rets.iter().map(|r| r.0 - rf_day).sum::<f64>() / n;
-    let mm = rets.iter().map(|r| r.1 - rf_day).sum::<f64>() / n;
+    let (ms, mm) = excess_means(rets, rf);
+    let rf_day = rf_day(rf);
     let a = ms - b * mm;
     let (mut sse, mut vs, mut vm) = (0.0, 0.0, 0.0);
     for (s, m) in rets {
@@ -137,6 +148,8 @@ pub struct Point {
     pub beta: f64,
     pub r2: f64,
     pub alpha_t: Option<f64>,   // 알파의 t값 ([`alpha_t`])
+    pub means: (f64, f64),      // 하루 초과수익률 평균 (ȳ 종목, x̄ 시장) ([`excess_means`])
+    pub last: (f64, f64),       // 가장 최근 거래일의 하루 초과수익률 (y 종목, x 시장)
     pub ret: f64,               // 실현수익률 (소수). periodic이면 기간 수익률, 아니면 연율화
     pub mret: f64,              // 같은 기간 시장수익률 (ret과 같은 단위)
     pub days: usize,            // 쓰인 일간 수익률 개수
@@ -229,6 +242,8 @@ pub fn point(
         beta: b,
         r2,
         alpha_t: alpha_t(&rets, rf),
+        means: excess_means(&rets, rf),
+        last: excess_means(&rets[n - 1..], rf),
         ret,
         mret,
         days: n,
@@ -423,6 +438,9 @@ mod tests {
             .collect();
         let t = alpha_t(&rets, 0.036).unwrap();
         assert!((t - 2.438159841).abs() < 1e-6, "{t}");
+        // 같은 기준값: 회귀 절편 0.00226309 = ȳ − β × x̄
+        let (y, x) = excess_means(&rets, 0.036);
+        assert!((y - 1.40728708 * x - 0.00226309).abs() < 1e-7, "{y} {x}");
         // 시장을 그대로 따라가면 오차가 없어 t값도 없다
         let exact: Vec<(f64, f64)> = rets.iter().map(|&(_, m)| (1.5 * m, m)).collect();
         assert_eq!(alpha_t(&exact, 0.036), None);

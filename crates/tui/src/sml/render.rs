@@ -58,7 +58,7 @@ const FORMULA: [&str; 5] = [
     "y = 종목 수익률 − 무위험 수익률",
     "x = 시장 수익률 − 무위험 수익률",
     "β = Σ(x − x\u{304})(y − ȳ) / Σ(x − x\u{304})²",
-    "α = ȳ − β × x\u{304}",
+    "α = ȳ − β × x\u{304}   (ȳ·x\u{304} 기간 평균)",
 ];
 
 /// `w`×`h`칸 글 상자를 놓을 (열, 행). 오른쪽 아래부터 위로, 그다음 왼쪽으로 찾고,
@@ -108,6 +108,11 @@ pub fn marker_index(c: char) -> Option<usize> {
 
 pub fn pctf(x: f64) -> String {
     format!("{:+.1}%", x * 100.0)
+}
+
+/// 하루 평균 수익률: 값이 작아 소수 셋째 자리까지
+fn daily(x: f64) -> String {
+    format!("{:+.3}%", x * 100.0)
 }
 
 /// 눈금 간격: range를 ticks개쯤으로 나누는 1·2·2.5·5×10ⁿ
@@ -493,7 +498,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
     // 표
     let graph = std::mem::take(&mut out);
     out += &format!(
-        "{b}{}{}{}{}{}{}{}{}{}{}{}{r}\n",
+        "{b}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{r}\n",
         pad("", 3),
         pad("종목", 16),
         pad("종목코드", 10),
@@ -504,7 +509,11 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         rpad("현재가", 12),
         rpad("등락률", 9),
         rpad("알파", 10),
-        rpad("t값", 6)
+        rpad("t값", 6),
+        rpad("최근 y", 8),
+        rpad("최근 x", 8),
+        rpad("ȳ", 8),
+        rpad("x\u{304}", 8)
     );
     for (i, p) in s.points.iter().enumerate() {
         let exp = s.expected_for(p);
@@ -548,7 +557,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         let (t, tc) = t_cell(s.alpha_t(p));
         let tc = col(tc);
         out += &format!(
-            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{tc}{:>6}{r}{}\n",
+            "{c}{:<3}{r}{name_cell}{code_cell}{:>7.2}{rc}{:>6.2}{r}{:>10}{:>10}{:>12}{cc}{:>9}{r}{c}{:>10}{r}{tc}{:>6}{r}{:>8}{:>8}{:>8}{:>8}{}\n",
             marker(i),
             p.beta,
             p.r2,
@@ -558,6 +567,10 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
             chg,
             pctf(alpha),
             t,
+            format!("{:+.2}%", p.last.0 * 100.0),
+            format!("{:+.2}%", p.last.1 * 100.0),
+            daily(p.means.0),
+            daily(p.means.1),
             if !plotted(s, p) {
                 String::new()
             } else if p.short && py > yhi {
@@ -598,6 +611,8 @@ mod tests {
                     beta: 1.2,
                     r2: 0.6,
                     alpha_t: Some(2.34),
+                    means: (0.001234, -0.00056),
+                    last: (0.0312, -0.0045),
                     ret: 0.30,
                     mret: 0.12,
                     days: 250,
@@ -613,6 +628,8 @@ mod tests {
                     beta: 0.8,
                     r2: 0.4,
                     alpha_t: Some(-1.1),
+                    means: (0.001234, -0.00056),
+                    last: (0.0312, -0.0045),
                     ret: -0.05,
                     mret: 0.12,
                     days: 250,
@@ -655,6 +672,10 @@ mod tests {
             ("등락률", "+1.23%"),
             ("알파", "+16.3%"),
             ("t값", "+2.3"),
+            ("최근 y", "+3.12%"),
+            ("최근 x", "-0.45%"),
+            ("ȳ", "+0.123%"),
+            ("x\u{304}", "-0.056%"),
         ] {
             assert_eq!(end(head, h), end(row, v), "{h} 열 어긋남\n{head}\n{row}");
         }

@@ -188,6 +188,7 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 | [내 계좌가 크게 줄어들 확률](docs/toss-ticker.md#mon-account-내-계좌-전체) | `tt mon account` |
 | [내 계좌가 한쪽에 몰려 있는지](docs/toss-ticker.md#risk-계좌-쏠림-점검) | `tt risk` |
 | [시장 지도와 추천 종목](docs/toss-ticker.md#map-시장-지도) | `tt map kr`, `tt map us` |
+| [버는 힘에 비해 비싼지(ROE·PBR)](docs/toss-ticker.md#sc-roepbr-산점도) | `tt sc kr`, `tt sc us` |
 | [시장 변동성](docs/toss-ticker.md#vol-시장-변동성) | `tt vol` |
 | [변동성에 맞춘 목표 비중](docs/toss-ticker.md#wt-변동성에-맞춘-목표-비중) | `tt wt` |
 | [매매 전략 신호와 과거 성과](docs/toss-ticker.md#stg-매매-전략-신호와-백테스트) | `tt stg`, `stg bt` |

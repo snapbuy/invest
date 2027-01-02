@@ -12,10 +12,13 @@ use serde_json::Value;
 use tossinvest_core::symbol::is_kr;
 use tossinvest_core::watchlist::{valid_code, Market, KR_TOP30, US_TOP30};
 
-use super::naver::{get_json, parse_value};
+use super::naver::{get_json, parse_value, us_candidates};
 
 /// 한 번에 받을 수 있는 최대 종목 수
 const PAGE: usize = 60;
+
+/// 시세를 한 번에 묻는 코드 수
+const CODES_PER_CALL: usize = 100;
 
 /// 미국에 상장했지만 이름에 ADR이 붙지 않는 해외 기업 (네이버 응답에는 본사 국가가 없음)
 const FOREIGN: &[&str] = &[
@@ -101,6 +104,16 @@ pub async fn quotes(http: &reqwest::Client, m: Market, reuters: &[String]) -> Re
     let v = get_json(http, &url).await?;
     let list = v["datas"].as_array().context("네이버 시세 응답 형식이 바뀌었습니다")?;
     Ok(list.iter().filter_map(|x| parse_quote(x, m)).collect())
+}
+
+/// 종목코드만 아는 종목들의 시세 (적은 순서대로). 미국은 로이터 코드 후보를 한꺼번에 물으면 있는 것만 온다
+pub async fn by_codes(http: &reqwest::Client, m: Market, codes: &[String]) -> Result<Vec<Stock>> {
+    let ask: Vec<String> = match m {
+        Market::Kr => codes.to_vec(),
+        Market::Us => codes.iter().flat_map(|c| us_candidates(c)).collect(),
+    };
+    let got = try_join_all(ask.chunks(CODES_PER_CALL).map(|c| quotes(http, m, c))).await?.concat();
+    Ok(codes.iter().filter_map(|c| got.iter().find(|s| s.code == *c).cloned()).collect())
 }
 
 /// 거래소별 응답들 → 시가총액이 큰 순서로 n종목

@@ -12,6 +12,7 @@
 //! - [`prob`]: 목표·손절 가격에 닿을 확률
 //! - [`returns`]: 공통 거래일 수익률, 공분산, 상관계수
 //! - [`rules`]: 매매 전략 모음과 과거 봉에 돌려 보기 (한국투자증권 Open API 예제 참고)
+//! - [`scatter`]: ROE와 PBR의 평균적인 관계 (산점도의 회귀선)
 //! - [`sigma`]: 일간 수익률 표준편차(σ)와 σ 익절 (sd 표, toss-order·kiwoom-order σ 익절 공용)
 //! - [`sml`]: 증권시장선(베타, 알파)
 //! - [`strategy`]: 매매 신호와 백테스트
@@ -33,6 +34,7 @@ pub mod montecarlo;
 pub mod prob;
 pub mod returns;
 pub mod rules;
+pub mod scatter;
 pub mod sigma;
 pub mod sml;
 pub mod strategy;

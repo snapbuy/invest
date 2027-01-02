@@ -11,6 +11,7 @@
 //! - [`histo`]: 일간 수익률 분포
 //! - [`lasso`]: 라쏘 회귀로 함께 움직이는 종목 고르기
 //! - [`montecarlo`]: 앞으로의 가격 경로 시뮬레이션
+//! - [`prd`]: 베이지안 구조적 시계열(BSTS)로 본 앞으로의 가격 분포
 //! - [`prob`]: 목표·손절 가격에 닿을 확률
 //! - [`returns`]: 공통 거래일 수익률, 공분산, 상관계수
 //! - [`rules`]: 매매 전략 모음과 과거 봉에 돌려 보기 (한국투자증권 Open API 예제 참고)
@@ -35,6 +36,7 @@ pub mod garch;
 pub mod histo;
 pub mod lasso;
 pub mod montecarlo;
+pub mod prd;
 pub mod prob;
 pub mod returns;
 pub mod rules;

@@ -75,6 +75,8 @@
 //!   (변동성·수익률 그래프와 최대샤프·최소위험 비중 표. 자세한 옵션은 toss-ticker frontier --help)
 //! 한국 시가 갭 예상: toss-ticker gap [종목...] [--top N]
 //!   (간밤 미국장으로 다음 시가가 전날 종가보다 얼마나 벌어져 시작할지. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker gap --help)
+//! 주가 예측: toss-ticker prd <종목...> [-d 거래일]
+//!   (BSTS 모형으로 본 앞으로의 가격 범위와 분포. 토스 자격증명 없이 됨. 자세한 옵션은 toss-ticker prd --help)
 //! 라쏘 회귀: toss-ticker lasso [기간] <종목> [후보...] [--kr|--us] [--top N]
 //!   (그 종목의 하루 등락을 설명하는 종목만 골라 표로. 자세한 옵션은 toss-ticker lasso --help)
 //! 발행·유통주식수: toss-ticker ns|cs <종목...>
@@ -129,6 +131,7 @@ mod mon_account;
 mod mon_tick;
 mod mon_toss;
 mod my_account;
+mod prd;
 mod prob_toss;
 mod quote;
 mod rank;
@@ -167,8 +170,8 @@ use tossinvest_tui::finance::{balance, capex, cashflow, chart as finance_chart, 
 use tossinvest_tui::{
     anova as anova_view, beta as beta_view, bollinger, covcorl, dividend, evt as evt_view,
     evt_detail as evt_detail_view, flow as flow_view, gap as gap_view, histo, lasso, ma, market_map, montecarlo,
-    risk as risk_view, rsi, scatter, sd, shares as shares_view, short as short_view, strategy, valuation, volatility,
-    weight,
+    prd as prd_view, risk as risk_view, rsi, scatter, sd, shares as shares_view, short as short_view, strategy,
+    valuation, volatility, weight,
 };
 
 use quote::{apply_message, box_view, depth_of, seed_quotes, Quote};
@@ -370,6 +373,7 @@ async fn run_command(args: &[String]) -> Result<bool> {
         }
         "evt" | "--evt" => public_table(args, evt_view::parse_args(rest)?, evt_view::USAGE, evt::run).await?,
         "gap" | "--gap" => public_table(args, gap_view::parse_args(rest)?, gap_view::USAGE, gap::run).await?,
+        "prd" | "--prd" => public_table(args, prd_view::parse_args(rest)?, prd_view::USAGE, prd::run).await?,
         "bond" | "--bond" => bail!("채권 호가는 hantu-ticker bond로 옮겼습니다 (단축 명령 h2 bond)"),
         "flow" | "--flow" => {
             let opts = flow_view::parse_args(rest)?;
@@ -444,7 +448,7 @@ async fn main() -> Result<()> {
     let mut codes: Vec<String> = Vec::new();
     for c in args.iter().flat_map(|a| watch::split_codes(a)) {
         if !watch::valid_code(&c) || c.starts_with('-') {
-            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, rsi, ma, bol, sd, per, eps, ns, cs, flow, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, evt, gap, cov, corl, frontier, lasso, vol, wt, risk, stg, map, sc, watch, rank, doctor 는 각 --help 참고)");
+            bail!("알 수 없는 종목코드·옵션: {c}\n\n사용법: toss-ticker [종목...]  (chart, histo, prob, mon, prd, rsi, ma, bol, sd, per, eps, ns, cs, flow, short, div, cash, cpx, np, rev, inc, bal, fds, sml, alpha, beta, anova, ancova, evt, gap, cov, corl, frontier, lasso, vol, wt, risk, stg, map, sc, watch, rank, doctor 는 각 --help 참고)");
         }
         if !codes.contains(&c) {
             codes.push(c);

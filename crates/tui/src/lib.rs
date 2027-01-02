@@ -29,6 +29,7 @@ pub mod ma;
 pub mod market_map;
 pub mod montecarlo;
 pub mod picks;
+pub mod prd;
 pub mod prob;
 pub mod quotes;
 pub mod risk;

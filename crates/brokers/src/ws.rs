@@ -26,14 +26,19 @@ pub fn declaration(codes: &[String]) -> String {
 
 /// 체결(trade)만 구독하는 선언 — 종목당 1건이라 연결당 100종목. `id`는 요청 구분용
 pub fn trade_declaration(id: &str, codes: &[String]) -> String {
-    let kr: Vec<&String> = codes.iter().filter(|c| is_kr(c)).collect();
-    let us: Vec<&String> = codes.iter().filter(|c| !is_kr(c)).collect();
+    trade_book_declaration(id, codes, &[])
+}
+
+/// `trades`는 체결만, `books`는 호가도 구독하는 선언 (`books`의 체결이 필요하면 `trades`에도 넣는다)
+pub fn trade_book_declaration(id: &str, trades: &[String], books: &[String]) -> String {
     let mut body = vec![json!({"id": id})];
-    if !kr.is_empty() {
-        body.push(json!({"type": "trade:kr", "codes": kr}));
-    }
-    if !us.is_empty() {
-        body.push(json!({"type": "trade:us", "codes": us}));
+    for (kind, codes) in [("trade", trades), ("orderbook", books)] {
+        for (market, kr) in [("kr", true), ("us", false)] {
+            let codes: Vec<&String> = codes.iter().filter(|c| is_kr(c) == kr).collect();
+            if !codes.is_empty() {
+                body.push(json!({"type": format!("{kind}:{market}"), "codes": codes}));
+            }
+        }
     }
     Value::Array(body).to_string()
 }
@@ -67,6 +72,21 @@ pub fn ws_error_is_benign(err: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn books_are_declared_next_to_trades() {
+        let v = |s: String| serde_json::from_str::<Value>(&s).unwrap();
+        let codes = ["005930".to_string(), "NVDA".into()];
+        assert_eq!(
+            v(trade_book_declaration("x", &codes, &codes[1..])),
+            json!([{"id": "x"}, {"type": "trade:kr", "codes": ["005930"]}, {"type": "trade:us", "codes": ["NVDA"]},
+                {"type": "orderbook:us", "codes": ["NVDA"]}])
+        );
+        assert_eq!(
+            v(trade_declaration("x", &codes[..1])),
+            json!([{"id": "x"}, {"type": "trade:kr", "codes": ["005930"]}])
+        );
+    }
 
     #[test]
     fn benign_ws_errors_keep_connection() {

@@ -1,4 +1,4 @@
-//! 증권시장선(Security Market Line, CAPM) 옵션·계산·그래프 (`toss-ticker sml`과 `kiwoom-ticker sml` 공용)
+//! 증권시장선(Security Market Line, CAPM) 옵션·계산·그래프 (`toss-ticker sml`)
 //!
 //! 종목마다 일봉으로 시장 대비 베타(β)를 구하고, 무위험수익률 rf와 시장수익률 Rm으로
 //! SML  E(R) = rf + β·(Rm − rf)  을 그은 뒤, 같은 기간 종목의 실현수익률을 점으로 찍는다.
@@ -22,6 +22,7 @@ use crate::quotes;
 use crate::text::fit_screen;
 
 pub mod keys;
+pub mod panel;
 pub mod render;
 #[cfg(test)]
 #[path = "../../../tests/support/sml_data.rs"]

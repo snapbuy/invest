@@ -16,18 +16,20 @@ use tossinvest_brokers::kiwoom;
 use tossinvest_brokers::live::{Background, Event, Live};
 use tossinvest_brokers::public::quotes;
 use tossinvest_brokers::toss::{api_get, fetch_all};
-use tossinvest_brokers::ws::{trade_declaration, MAX_SUBS_PER_CONN};
+use tossinvest_brokers::ws::{trade_book_declaration, MAX_SUBS_PER_CONN};
 use tossinvest_core::quotes::{Board, Fx};
 use tossinvest_core::symbol::{is_kr, normalize_code};
 use tossinvest_core::value::num;
+use tossinvest_tui::quotes::render;
 use tossinvest_tui::sml::{
-    self, apply_key, collect_results, draw, pick_symbols, screen, specs, Group, Notes, Opts, Spec, TtyKeys, Window,
-    FRAME_MS,
+    self, apply_key, collect_results, draw, panel, pick_symbols, screen, specs, Group, Notes, Opts, Spec, TtyKeys,
+    Window, FRAME_MS,
 };
 
-use crate::{chart::term_size, watch};
+use crate::{chart::term_size, sml_book, watch};
 
 const FETCH_CONCURRENCY: usize = 8;
+const SUB_ID: &str = "sml-1";
 
 const NOTES: Notes = Notes {
     us_note: "         us는 맨 아래에 토스 원/달러 환율 상자(매매기준율·매수 환율, 1분마다 갱신)도 붙입니다
@@ -36,7 +38,10 @@ const NOTES: Notes = Notes {
 
   시세 상자: 토스 Open API에 지수·선물 시세가 없어 네이버 금융 공개 시세를 10초마다 받습니다.
             선물은 거래소 규정상 지연 시세(코스피200 보통 20분, CME 나스닥100 10분)이며
-            체결 시각(한국 시각)을 함께 표시합니다.",
+            체결 시각(한국 시각)을 함께 표시합니다.
+
+  호가: 실시간 화면에서 기호를 누르면 궤적 강조와 함께 그 종목의 실시간 호가가 오른쪽에 나옵니다
+        (창 너비 182칸 이상). 다른 기호를 누르면 그 종목으로 바뀌고 Esc면 해제됩니다.",
 };
 
 pub fn usage() -> String {
@@ -292,12 +297,14 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
             }
         }
     }
-    live.truncate(MAX_SUBS_PER_CONN);
+    // 고른 종목의 호가 몫(시장마다 1건)은 남겨 둔다
+    live.truncate(MAX_SUBS_PER_CONN - groups.len());
+    let trade_codes = live;
     let (dim, rst) = if color { ("\x1b[2m", "\x1b[0m") } else { ("", "") };
     let mut rest_status = String::new();
     let mut last_trade: Option<String> = None;
     let mut rest = Background::new(auth);
-    let mut live = Live::new(trade_declaration("sml-1", &live))
+    let mut live = Live::new(trade_book_declaration(SUB_ID, &trade_codes, &[]))
         .waiting_text("실시간 연결됨 · 체결 대기 중 (장이 닫혀 있으면 마지막 종가 기준)");
     let mut dirty = true;
     let mut frame = interval(Duration::from_millis(FRAME_MS));
@@ -315,12 +322,21 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
         None => (None, None),
     };
     let mut sel: Option<usize> = None;
+    // 고른 종목의 호가 (오른쪽 칸). `repick`: 기호가 가리키는 종목을 다시 확인해야 함
+    let (mut books, mut snap_rx) = sml_book::Books::new();
+    let mut repick = false;
 
     loop {
         // REST 재동기화가 토큰 캐시를 빌려 간 동안에는 재연결을 미룬다 (조회가 끝나면 곧바로)
         if let Some(auth) = rest.state() {
-            if live.ensure(auth).await.is_some() {
+            if let Some(r) = live.ensure(auth).await {
+                if r.is_ok() {
+                    books.refresh(); // 끊긴 사이 바뀐 호가
+                }
                 dirty = true;
+            }
+            if books.wants_fetch() {
+                books.start_fetch(&http, auth).await;
             }
         }
 
@@ -331,9 +347,16 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
                     if new != size {
                         size = new;
                         print!("\x1b[2J");
-                        dirty = true;
+                        (dirty, repick) = (true, true);
                     }
                     size_checked = Instant::now();
+                }
+                let left = panel::left_width(size.0);
+                if std::mem::take(&mut repick) {
+                    let codes = left.map(|_| sml_book::picked(&groups, &names, &o, sel)).unwrap_or_default();
+                    if books.select(codes, &names) {
+                        live.set_declaration(trade_book_declaration(SUB_ID, &trade_codes, books.codes()));
+                    }
                 }
                 if dirty {
                     let status = live.status();
@@ -343,7 +366,7 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
                         None => format!("○ {status}"),
                     };
                     let mut scr = format!(
-                        "{dim}{live_s} · 일봉 재동기화 {}초 · β는 일봉 기준, 오늘 체결가로 수익률·알파 갱신 · 기호 키로 종목 강조(Esc 해제) · Ctrl+C 종료{rst}\n",
+                        "{dim}{live_s} · 일봉 재동기화 {}초 · β는 일봉 기준, 오늘 체결가로 수익률·알파 갱신 · 기호 키로 종목 궤적·호가(Esc 해제) · Ctrl+C 종료{rst}\n",
                         o.every
                     );
                     if !rest_status.is_empty() {
@@ -352,14 +375,45 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
                     if !kw_status.is_empty() {
                         scr += &format!("{dim}{kw_status}{rst}\n");
                     }
+                    if sel.is_some() && left.is_none() {
+                        scr += &format!("{dim}창을 {}칸 이상으로 넓히면 고른 종목의 실시간 호가가 오른쪽에 나옵니다 (지금 {}칸){rst}\n", panel::MIN_COLS, size.0);
+                    }
+                    if !books.note().is_empty() {
+                        scr += &format!("{dim}{}{rst}\n", books.note());
+                    }
                     let top = scr.lines().count();
-                    scr += &screen(&groups, &names, &o, color, board.as_ref().map(|(m, b)| (*m, b)), size, top, sel);
-                    draw(&scr, size);
+                    let mut shown = board.as_ref().map(|(m, b)| (*m, b));
+                    let Some(left) = left else {
+                        scr += &screen(&groups, &names, &o, color, shown, size, top, sel);
+                        draw(&scr, size);
+                        dirty = false;
+                        continue;
+                    };
+                    // 지수 상자가 표 옆에 안 들어가면 호가 상자 아래로
+                    let mut below = shown.map(|(_, b)| render(b, color)).unwrap_or_default();
+                    if panel::board_fits(left, &below) {
+                        below.clear();
+                    } else {
+                        shown = None;
+                    }
+                    scr += &screen(&groups, &names, &o, color, shown, (left + 1, size.1), top, sel);
+                    let status = if live.is_connected() && !live.upstream_down() { "연결됨" } else { live.status() };
+                    let side = panel::lines(&books.views(sel), books.depth(), status, &below, size.1, color);
+                    draw(&panel::join(&scr, left, &side, size.1, color), size);
                     dirty = false;
                 }
             }
             Some(k) = async { key_rx.as_mut()?.recv().await }, if key_rx.is_some() => {
                 sel = apply_key(sel, k);
+                (dirty, repick) = (true, true);
+            }
+            Some(s) = snap_rx.recv() => {
+                // 표와 호가 칸의 현재가가 같게, 조회한 가격을 표에도 넣는다
+                if let Some((code, price, ts)) = books.on_snapshot(s, rest.state()) {
+                    for g in groups.iter_mut() {
+                        g.apply(&code, price, &ts, is_kr(&code));
+                    }
+                }
                 dirty = true;
             }
             _ = resync.tick() => {
@@ -373,7 +427,8 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
             (fresh, note) = rest.done() => {
                 groups = fresh;
                 rest_status = note;
-                dirty = true;
+                books.refresh();
+                (dirty, repick) = (true, true);
             }
             e = async { kw_rx.as_mut()?.recv().await }, if kw_rx.is_some() => {
                 match e {
@@ -409,6 +464,7 @@ pub async fn run(o: Opts, mut auth: TokenCache) -> Result<()> {
             ev = live.next() => {
                 match ev {
                     Event::Message { topic, data } => {
+                        books.on_message(&topic, &data);
                         if let Some((code, price, ts)) = parse_trade(&topic, &data) {
                             let mut hit = false;
                             for g in groups.iter_mut() {

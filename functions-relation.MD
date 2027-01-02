@@ -79,7 +79,6 @@ flowchart TD
         KD -->|prob| KP[prob::parse_args → prob::run]
         KD -->|sd| KSD[sd::parse_args → sd::run]
         KD -->|ma| KMA[ma::parse_args → ma::run]
-        KD -->|sml| KSM[sml::parse_args → sml::run: load → tossinvest_tui::sml::screen, 0B·FE·0J 실시간]
     end
     subgraph KiwoomOrder[ kiwoom-order · src/bin/kiwoom-order/ ]
         KOM[main] --> KOP[parse] --> KOL[login: 실전 서버 토큰] --> KOD{명령}
@@ -153,7 +152,7 @@ flowchart LR
 | 변동성 목표 비중 | `main → weight::parse_args → wt_toss::run → candles::fetch_daily_many` | `strategy::completed`로 끝난 봉만 남기고 `analytics::weight::from_candles`가 20일 변동성과 목표 비중을 구한다. `tui::weight::render`가 표를 그린다. 주문은 하지 않는다. |
 | 계좌 쏠림 점검 | `main → tui risk::parse_args → risk::run → my_account::load → candles::fetch_daily_many + public::sector::fetch` | 잔고는 `mon account`와 같은 `my_account::load`가 합친다. `analytics::concentration`이 업종별 합계와 실질 종목 수를, `montecarlo::account::History::correlation`과 `cluster::groups`가 함께 움직이는 묶음을 구한다. `tui::risk::render`가 표를 그린다. 주문은 하지 않는다. |
 | 매매 전략 신호·백테스트 | `main → tui::strategy::parse_args → stg_toss::run → candles::fetch_daily_many` | `strategy::completed`로 끝난 봉만 남기고 `tui::strategy::Body::new`가 `analytics::rules::ALL`의 전략마다 `check`(신호)와 `rules::engine::run`(과거 매매)을 부른다. 주문은 하지 않는다. |
-| 증권시장선 | `main → sml_toss::parse_args → sml_toss::run` | `pick_symbols → fetch_names → load_all → load_group → fetch_all`로 종목·시장 자료를 준비하고 `build / build_at → render`한다. 실시간 체결은 `parse_trade`와 `apply_live`를 거쳐 화면을 갱신한다. |
+| 증권시장선 | `main → sml_toss::parse_args → sml_toss::run` | `pick_symbols → fetch_names → load_all → load_group → fetch_all`로 종목·시장 자료를 준비하고 `build / build_at → render`한다. 실시간 체결은 `parse_trade`와 `apply_live`를 거쳐 화면을 갱신한다. 기호 키로 고른 종목의 호가는 `sml_book::Books`(REST 조회 + 같은 웹소켓)가 모아 `tui sml::panel`이 오른쪽에 그린다. |
 | 관심종목 | `main → split_market → parse_args → run_local` | 목록 편집·조회는 로컬 경로에서 완료할 수 있다. 화면 조회는 `watch::run → Fetcher::rows`로 자료를 모으고 `build_row → sort_rows → render_table`한다. 실시간 체결은 `apply_trade`, REST 보충은 `merge_rest`가 반영한다. `pick`은 `picks::run → analyst::fetch → core picks::merge → save`로 증권사 추천 종목을 목록에 반영한다. |
 
 ### 화면 모듈의 파일 구성
@@ -233,7 +232,7 @@ flowchart LR
     CND --> FI[file: 임시 파일에 쓰고 바꿔 넣기]
     ORD[toss-order 전략] --> ST[analytics::strategy: 이동평균·볼린저 하단·백테스트]
     ORD --> CND
-    TICK[src/main.rs] --> BB[book_box: 호가 상자·터미널 출력]
+    TICK[src/main.rs · quote.rs · sml_book.rs] --> BB[book_box: 호가 상자·터미널 출력]
     TICK --> CLI[cli: Ctrl-C 종료·커서 되살리기]
     LIVE[실시간 기능] --> HUB[hub: 로컬 웹소켓 허브]
     LIVE --> WS[ws: 구독 선언·오류 분류]

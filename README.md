@@ -206,7 +206,7 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 | [토스 매수·매도·취소](docs/toss-order.md#주문과-취소) | `to buy`, `sell`, `cancel` |
 | [토스 자동 익절](docs/toss-order.md#자동-익절) | `to take-profit`, `sd`, `sdma` |
 | [매매 전략과 백테스트](docs/toss-order.md#매매-전략-이동평균-교차) | `to signal`, `backtest`, `strategy` |
-| [키움 시세와 지표](docs/kiwoom-ticker.md) | `kt`, `kt sml`, `prob`, `sd`, `ma` |
+| [키움 시세와 지표](docs/kiwoom-ticker.md) | `kt`, `prob`, `sd`, `ma` |
 | [키움 계좌와 주문](docs/kiwoom-order.md) | `ko status`, `balance`, `frac`, `buy`, `sell`, `cancel`, `log`, `sdma` |
 | [한국투자증권 계좌와 주문](docs/hantu-order.md) | `h2o status`, `balance`, `buy`, `sell`, `cancel`, `log` |
 | [선물·옵션 호가](docs/hantu-ticker.md#선물옵션-호가-fu-op) | `h2 fu`, `h2 op` |
@@ -219,7 +219,7 @@ tt doctor kiwoom     # 한 곳만 (toss, kiwoom, kis)
 
 `tt vol`은 공포지수 VIX와 코스피·나스닥의 변동성을 평온(초록)·주의(노랑)·불안(빨강)으로 보여 주고, 켜 두면 10초마다 갱신합니다. `tt vol 60`이면 60일 변동성, `-m 3`이면 3개월, `-y 1`이면 1년 변동성입니다. 토스 키 없이도 됩니다.
 
-`tt sml`은 종목마다 베타(시장이 움직일 때 함께 움직이는 정도)와 수익률을 그래프에 찍고, 그만한 베타에 기대되는 수익률을 선(증권시장선)으로 긋습니다. 선보다 위에 있으면 위험에 비해 더 번 것이고, 그 차이가 표의 알파입니다. `tt sml kr`이나 `tt sml us`면 그 시장의 관심종목, `tt sml 005930 NVDA`면 적은 종목이 나옵니다. 기간은 기본 250거래일이며 `-n 500`처럼 바꿉니다. 토스 키가 필요합니다. 키움 키로 보려면 `kt sml`을 씁니다.
+`tt sml`은 종목마다 베타(시장이 움직일 때 함께 움직이는 정도)와 수익률을 그래프에 찍고, 그만한 베타에 기대되는 수익률을 선(증권시장선)으로 긋습니다. 선보다 위에 있으면 위험에 비해 더 번 것이고, 그 차이가 표의 알파입니다. `tt sml kr`이나 `tt sml us`면 그 시장의 관심종목, `tt sml 005930 NVDA`면 적은 종목이 나옵니다. 기간은 기본 250거래일이며 `-n 500`처럼 바꿉니다. 화면에서 종목 앞 기호(1~9, A~Z)를 누르면 그래프의 궤적과 오른쪽의 실시간 호가가 그 종목으로 함께 바뀝니다(창 너비 182칸 이상). 토스 키가 필요합니다.
 
 표의 t값은 알파가 우연히 나온 값인지 가늠하는 숫자로, ±2 이상이면 우연으로 보기 어렵습니다. 다음 순서로 계산합니다.
 

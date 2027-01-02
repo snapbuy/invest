@@ -517,17 +517,17 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
     let graph = std::mem::take(&mut out);
     out += &format!(
         "{b}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}{r}\n",
-        pad("", 3),
+        pad("", 2),
         pad("종목", 15),
-        pad("종목코드", 9),
+        pad("코드", 7),
         rpad("β", 6),
-        rpad("R²", 6),
+        rpad("R²", 5),
         rpad("실현(연)", 9),
-        rpad("SML기대", 9),
+        rpad("SML기대", 8),
         rpad("현재가", 10),
         rpad("등락률", 8),
         rpad("알파", 8),
-        rpad("t값", 6),
+        rpad("t값", 5),
         rpad("ȳ", 8),
         rpad("x\u{304}", 8),
         rpad("s(e)", 7),
@@ -546,7 +546,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         };
         let name: String = p.name.chars().take(7).collect();
         let name_cell = pad(&name, 15);
-        let code_cell = pad(&p.code, 9);
+        let code_cell = pad(&p.code, 7);
         let krw = is_kr(&p.code);
         let price = if p.price > 0.0 {
             let v = fmt_price(p.price, krw);
@@ -587,7 +587,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         let (ret, rtc) = signed(p.ret, 1);
         let (xpc, rtc) = (col(xpc), col(rtc));
         out += &format!(
-            "{c}{:<3}{r}{name_cell}{code_cell}{bc}{:>6.2}{r}{rc}{:>6.2}{r}{rtc}{:>9}{r}{xpc}{:>9}{r}{:>10}{cc}{:>8}{r}{c}{:>8}{r}{tc}{:>6}{r}{yc}{:>8}{r}{xc}{:>8}{r}{:>7}{ec}{:>8}{r}{}\n",
+            "{c}{:<2}{r}{name_cell}{code_cell}{bc}{:>6.2}{r}{rc}{:>5.2}{r}{rtc}{:>9}{r}{xpc}{:>8}{r}{:>10}{cc}{:>8}{r}{c}{:>8}{r}{tc}{:>5}{r}{yc}{:>8}{r}{xc}{:>8}{r}{:>7}{ec}{:>8}{r}{}\n",
             marker(i),
             p.beta,
             p.r2,
@@ -613,7 +613,7 @@ pub fn render_parts(s: &Sml, width: usize, height: usize, color: bool, sel: Opti
         );
     }
     for (code, why) in &s.skipped {
-        out += &format!("{d}   {code:<10}제외: {why}{r}\n");
+        out += &format!("{d}  {code:<10}제외: {why}{r}\n");
     }
     (graph, out)
 }
@@ -709,11 +709,12 @@ mod tests {
         ] {
             assert_eq!(end(head, h), end(row, v), "{h} 열 어긋남\n{head}\n{row}");
         }
-        // 종목·종목코드는 따로 열 (제목과 값의 왼쪽 끝이 맞음)
+        assert_eq!(vis_w(head), super::super::panel::TABLE_W, "호가 칸 배치가 쓰는 표 폭");
+        // 종목·코드는 따로 열 (제목과 값의 왼쪽 끝이 맞음)
         let start = |l: &str, k: &str| vis_w(&l[..l.find(k).unwrap()]);
         assert_eq!(start(head, "종목"), start(row, "삼성전자"));
-        assert_eq!(start(head, "종목코드"), start(row, "005930"));
-        assert!(start(head, "종목") < start(head, "종목코드"));
+        assert_eq!(start(head, "코드"), start(row, "005930"));
+        assert!(start(head, "종목") < start(head, "코드"));
         assert!(!out.contains("(005930)") && !out.contains("(035420)"));
         assert!(out.contains("제외: 겹치는 거래일 부족"));
         assert!(!out.contains('\x1b'));
@@ -749,12 +750,12 @@ mod tests {
     #[test]
     fn shows_alpha_formula_and_t_value() {
         for (t, cell) in [
-            (Some(2.04), "\x1b[31m  +2.0"),
-            (Some(1.96), "\x1b[31m  +2.0"),
-            (Some(-2.5), "\x1b[34m  -2.5"),
-            (Some(1.94), "\x1b[2m  +1.9"),
-            (Some(-0.04), "\x1b[2m  +0.0"),
-            (None, "\x1b[2m     -"),
+            (Some(2.04), "\x1b[31m +2.0"),
+            (Some(1.96), "\x1b[31m +2.0"),
+            (Some(-2.5), "\x1b[34m -2.5"),
+            (Some(1.94), "\x1b[2m +1.9"),
+            (Some(-0.04), "\x1b[2m +0.0"),
+            (None, "\x1b[2m    -"),
         ] {
             let mut p = pt("NVDA", 1.9, 0.55, 0.14, 250);
             p.alpha_t = t;
@@ -765,7 +766,7 @@ mod tests {
             // 시장수익률을 직접 지정하면 t값을 보이지 않는다
             s.rm_given = true;
             let (graph, table) = render_parts(&s, 80, 16, true, None);
-            assert!(graph.contains("t값 없음") && table.contains("\x1b[2m     -\x1b[0m"), "{table:?}");
+            assert!(graph.contains("t값 없음") && table.contains("\x1b[2m    -\x1b[0m"), "{table:?}");
         }
     }
 
@@ -780,9 +781,9 @@ mod tests {
             "{table:?}"
         );
         // SML기대: 4.3 + 1.2 × 9.7 = +15.9%, 베타 −1이면 −5.4%
-        assert!(table.contains("\x1b[31m   +10.0%\x1b[0m\x1b[31m   +15.9%\x1b[0m"), "{table:?}");
+        assert!(table.contains("\x1b[31m   +10.0%\x1b[0m\x1b[31m  +15.9%\x1b[0m"), "{table:?}");
         let (_, t) = render_parts(&sml_with(vec![pt("INV", -1.0, -0.1, 0.14, 250)]), 80, 16, true, None);
-        assert!(t.contains("\x1b[34m   -10.0%\x1b[0m\x1b[34m    -5.4%\x1b[0m"), "{t:?}");
+        assert!(t.contains("\x1b[34m   -10.0%\x1b[0m\x1b[34m   -5.4%\x1b[0m"), "{t:?}");
         // ȳ·x̄는 양수면 색이 없다
         p.means = (-0.00123, 0.00056);
         let (_, table) = render_parts(&sml_with(vec![p.clone()]), 80, 16, true, None);
@@ -825,7 +826,7 @@ mod tests {
             let s = sml_with(vec![p]);
             let (_, table) = render_parts(&s, 80, 16, true, None);
             // 바로 앞 칸은 빨간 β (1 이상)
-            assert!(table.contains(&format!("\x1b[31m  1.90\x1b[0m{color}  {shown}\x1b[0m")), "{r2}\n{table}");
+            assert!(table.contains(&format!("\x1b[31m  1.90\x1b[0m{color} {shown}\x1b[0m")), "{r2}\n{table}");
             // 색을 끄면 색 코드가 없다
             assert!(!render_parts(&s, 80, 16, false, None).1.contains('\x1b'));
         }

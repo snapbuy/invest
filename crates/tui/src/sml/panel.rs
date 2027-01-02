@@ -5,7 +5,7 @@ use crate::book_box::{book_box, BoxView, BOLD, BOX_W, DIM, RST};
 use crate::text::{clip_ansi, pad, short, vis_w};
 
 /// 종목 표의 폭. 왼쪽이 이보다 좁아지면 호가 칸을 두지 않는다
-const TABLE_W: usize = 120;
+pub const TABLE_W: usize = 114;
 const SEP_W: usize = 3; // " │ "
 
 /// 호가 칸이 들어가는 가장 좁은 창 (마지막 칸은 비운다, `fit_screen`)
